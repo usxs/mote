@@ -53,6 +53,13 @@ docker run -d --name mote \
 docker compose up -d
 ```
 
+镜像尚未发布时，可以直接从源码构建：
+
+```bash
+docker build -t mote .
+docker run -d --name mote -p 8787:8787 -v mote-data:/data mote
+```
+
 ### 二进制
 
 从 [Releases](https://github.com/usxs/mote/releases) 下载对应平台文件，或自行编译：

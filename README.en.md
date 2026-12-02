@@ -51,6 +51,13 @@ Or with Compose:
 docker compose up -d
 ```
 
+If the image is not published yet, build it from source:
+
+```bash
+docker build -t mote .
+docker run -d --name mote -p 8787:8787 -v mote-data:/data mote
+```
+
 ### Binary
 
 Download a build from [Releases](https://github.com/usxs/mote/releases), or compile it:
