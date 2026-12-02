@@ -1,0 +1,114 @@
+# 配置说明
+
+Mote 的配置分两层：**启动参数/环境变量**决定进程怎么跑，**`data/config.json` 与数据库 settings** 决定站点长什么样。前者优先。
+
+## 启动参数
+
+| 参数 | 说明 | 默认 |
+| --- | --- | --- |
+| `-data-dir` | 数据目录 | `./data`，或 `MOTE_DATA_DIR` |
+| `-listen` | HTTP 监听地址 | `:8787`，或 `MOTE_LISTEN` |
+| `-version` | 打印版本后退出 | — |
+
+## 环境变量
+
+| 变量 | 作用 |
+| --- | --- |
+| `MOTE_DATA_DIR` | 数据目录；存放 `config.json`、SQLite、`uploads/` |
+| `MOTE_LISTEN` | 监听地址，如 `127.0.0.1:8787` |
+| `MOTE_DB_DRIVER` | `sqlite` 或 `mysql`，覆盖 `config.json` 中的数据库类型 |
+| `MOTE_DB_DSN` | 覆盖数据库连接串。SQLite 为文件路径；MySQL 为 Go DSN |
+| `MOTE_SETUP_TOKEN` | 非空时，初始化向导要求 `X-Setup-Token`（或 `?token=`） |
+| `MOTE_UPDATE_TOKEN` | 可选的 GitHub Token，仅用于更新检查，提高 API 限额 |
+| `MOTE_DEBUG` | 非空时日志级别为 debug |
+
+优先级：命令行参数 > 环境变量 > `config.json` > 默认值。
+
+## 目录结构
+
+```
+data/
+├── config.json         # 0600，含数据库 DSN（MySQL 密码明文），请保护
+├── mote.db             # SQLite（WAL 模式，另有 -wal/-shm）
+└── uploads/            # 媒体文件，通过 /media/<文件名> 访问
+```
+
+`config.json` 的主要字段：
+
+```json
+{
+  "listen": ":8787",
+  "data_dir": "/data",
+  "database": { "driver": "sqlite", "dsn": "" },
+  "initialized": true,
+  "setup_stage": "done",
+  "pending_site": {
+    "name": "My Site",
+    "description": "",
+    "logo": "",
+    "frontend_url": "https://blog.example.com",
+    "backend_url": "https://api.example.com"
+  }
+}
+```
+
+`database.dsn` 为空表示使用 `<data_dir>/mote.db`。MySQL DSN 形如：
+
+```
+user:password@tcp(127.0.0.1:3306)/mote?charset=utf8mb4&parseTime=false&loc=Local
+```
+
+## 站点设置（数据库 settings）
+
+初始化完成后，站点级配置保存在数据库的 `settings` 表，可在后台「设置」里改：
+
+| 键 | 说明 |
+| --- | --- |
+| `site.title` | 网站名 |
+| `site.description` | 描述/副标题 |
+| `site.logo` | Logo URL（可为 `/media/...`） |
+| `site.frontend_url` | 前端域名，用于 CORS、RSS、sitemap 的绝对链接 |
+| `site.backend_url` | 后端域名，用于生成的 `config.js` |
+| `site.footer` / `site.icp` | 页脚文案与备案号 |
+| `site.analytics` | 统计代码（原样插入页脚，仅管理员可写） |
+| `site.cors_origins` | 额外允许的来源，逗号分隔 |
+| `site.comments_enabled` | 总评论开关 |
+| `site.comments_moderation` | 新评论是否需要审核 |
+| `site.posts_per_page` | 列表每页数量（1–50） |
+| `site.timezone` | IANA 时区，默认 `Asia/Shanghai` |
+
+前端/后端域名会自动加入 CORS 白名单，不需要在 `cors_origins` 里重复填。
+
+## 数据库选择
+
+### SQLite
+
+- 默认，零配置；适合单机、个人站点、低并发。
+- 使用 `modernc.org/sqlite`（纯 Go），因此可以在 `CGO_ENABLED=0` 下交叉编译。
+- 已启用 WAL 与 busy timeout；不要多个进程同时写同一个库文件。
+
+### MySQL
+
+- 适合已有 MySQL、或希望数据库与机器分离的场景。
+- 需要 MySQL 8+（MariaDB 10.6+ 亦可），库字符集 `utf8mb4`。
+- 启动时会自动建表/迁移；不会自动建库，请先创建库和用户。
+- 迁移记录在 `schema_migrations` 表。
+
+从 SQLite 切到 MySQL 不会自动搬数据：请在新库初始化后重新导入内容（或直接继续用 SQLite）。切换前备份整个 `data/`。
+
+## 反代相关
+
+- 后端读取 `CF-Connecting-IP` → `X-Real-IP` → `X-Forwarded-For` 作为客户端 IP，用于限流。
+- 判定 HTTPS 时读取 `X-Forwarded-Proto` / `CF-Visitor`，以便设置安全 Cookie。
+- 请让反代传递 `Host` 头；CORS 与同源判断依赖它。
+- 上传大小上限 25MB；Nginx 的 `client_max_body_size` 要大于它。
+
+## 重置
+
+想重新走初始化：
+
+1. 停服。
+2. 备份后删除 `data/config.json`（SQLite 还要删 `mote.db*`，上传可保留）。
+3. 启动，访问 `/admin/setup`。
+
+只想改管理员密码：后台「设置 → 修改密码」，或用 API `POST /api/auth/password`。

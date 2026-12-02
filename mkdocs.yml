@@ -1,0 +1,67 @@
+site_name: Mote 文档
+site_description: 可自托管的博客、瞬间与导航站，Go + SQLite/MySQL，前后端分离。
+site_author: usxs
+
+repo_name: usxs/mote
+repo_url: https://github.com/usxs/mote
+edit_uri: edit/main/docs/
+
+theme:
+  name: material
+  language: zh
+  logo: assets/logo.svg
+  favicon: assets/logo.svg
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: indigo
+      accent: indigo
+      toggle:
+        icon: material/weather-night
+        name: 切换到深色
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: indigo
+      accent: indigo
+      toggle:
+        icon: material/weather-sunny
+        name: 切换到浅色
+  features:
+    - navigation.instant
+    - navigation.tracking
+    - navigation.top
+    - content.code.copy
+    - search.suggest
+    - search.highlight
+
+nav:
+  - 首页: index.md
+  - 快速开始: quickstart.md
+  - 部署指南: deployment.md
+  - 配置说明: configuration.md
+  - 导航与图标: navigation.md
+  - 前端模板: frontend.md
+  - API: api.md
+  - 更新检查: updates.md
+  - 开发: development.md
+  - 常见问题: faq.md
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - def_list
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.highlight
+  - pymdownx.superfences
+  - pymdownx.tabbed:
+      alternate_style: true
+
+plugins:
+  - search
+
+extra:
+  social:
+    - icon: fontawesome/brands/github
+      link: https://github.com/usxs/mote

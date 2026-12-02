@@ -1,0 +1,578 @@
+// Package store is Mote's persistence layer. It speaks both SQLite (the
+// default, via the pure-Go modernc driver) and MySQL, using portable SQL and a
+// small dialect switch only where the two engines genuinely differ.
+package store
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"net/url"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/go-sql-driver/mysql"
+	_ "github.com/go-sql-driver/mysql"
+	_ "modernc.org/sqlite"
+
+	"github.com/usxs/mote/internal/config"
+)
+
+// Store wraps a SQL database and caches site settings for hot paths.
+type Store struct {
+	db      *sql.DB
+	dialect string // "sqlite" or "mysql"
+
+	settingsMu sync.RWMutex
+	settings   map[string]string
+}
+
+// Open connects to the configured database, checks connectivity and applies
+// migrations. It is safe to call repeatedly with different configs; the caller
+// owns the returned store and must Close it.
+func Open(cfg config.Database, dataDir string) (*Store, error) {
+	driver := strings.ToLower(strings.TrimSpace(cfg.Driver))
+	if driver == "" {
+		driver = "sqlite"
+	}
+	var (
+		db  *sql.DB
+		err error
+	)
+	switch driver {
+	case "sqlite":
+		dsn := strings.TrimSpace(cfg.DSN)
+		var u *url.URL
+		if dsn == "" {
+			u = &url.URL{Scheme: "file", Path: filepath.Join(dataDir, "mote.db")}
+		} else if strings.HasPrefix(dsn, "file:") {
+			u, err = url.Parse(dsn)
+			if err != nil {
+				return nil, fmt.Errorf("parse sqlite dsn: %w", err)
+			}
+		} else {
+			u = &url.URL{Scheme: "file", Path: dsn}
+		}
+		q := u.Query()
+		if q.Get("_pragma") == "" {
+			q.Add("_pragma", "busy_timeout(5000)")
+			q.Add("_pragma", "journal_mode(WAL)")
+			q.Add("_pragma", "foreign_keys(1)")
+			q.Add("_pragma", "synchronous(NORMAL)")
+		}
+		u.RawQuery = q.Encode()
+		db, err = sql.Open("sqlite", u.String())
+		if err != nil {
+			return nil, fmt.Errorf("open sqlite: %w", err)
+		}
+		db.SetMaxOpenConns(4)
+		db.SetMaxIdleConns(4)
+		db.SetConnMaxLifetime(0)
+	case "mysql":
+		raw := strings.TrimSpace(cfg.DSN)
+		if raw == "" {
+			return nil, fmt.Errorf("mysql dsn is empty")
+		}
+		mc, err := mysql.ParseDSN(raw)
+		if err != nil {
+			return nil, fmt.Errorf("parse mysql dsn: %w", err)
+		}
+		if mc.Params == nil {
+			mc.Params = map[string]string{}
+		}
+		if _, ok := mc.Params["charset"]; !ok {
+			mc.Params["charset"] = "utf8mb4"
+		}
+		if mc.Collation == "" {
+			mc.Collation = "utf8mb4_unicode_ci"
+		}
+		mc.ParseTime = false
+		db, err = sql.Open("mysql", mc.FormatDSN())
+		if err != nil {
+			return nil, fmt.Errorf("open mysql: %w", err)
+		}
+		db.SetMaxOpenConns(20)
+		db.SetMaxIdleConns(10)
+		db.SetConnMaxLifetime(5 * time.Minute)
+	default:
+		return nil, fmt.Errorf("unsupported database driver %q", driver)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	if err := db.PingContext(ctx); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("connect %s: %w", driver, err)
+	}
+
+	s := &Store{db: db, dialect: driver, settings: map[string]string{}}
+	if err := s.Migrate(ctx); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	if err := s.LoadSettings(ctx); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	return s, nil
+}
+
+// Close closes the underlying database.
+func (s *Store) Close() error {
+	if s == nil || s.db == nil {
+		return nil
+	}
+	return s.db.Close()
+}
+
+// DB exposes the raw connection for health checks and tests.
+func (s *Store) DB() *sql.DB { return s.db }
+
+// Dialect returns "sqlite" or "mysql".
+func (s *Store) Dialect() string { return s.dialect }
+
+// Ping verifies the database is reachable.
+func (s *Store) Ping(ctx context.Context) error { return s.db.PingContext(ctx) }
+
+// Migrate creates the schema when needed and records the migration version.
+func (s *Store) Migrate(ctx context.Context) error {
+	if _, err := s.db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (
+		version INTEGER PRIMARY KEY,
+		applied_at BIGINT NOT NULL
+	)`); err != nil {
+		return fmt.Errorf("create schema_migrations: %w", err)
+	}
+	var current int
+	if err := s.db.QueryRowContext(ctx, `SELECT COALESCE(MAX(version), 0) FROM schema_migrations`).Scan(&current); err != nil {
+		return fmt.Errorf("read schema version: %w", err)
+	}
+	schema := schemaSQLite
+	if s.dialect == "mysql" {
+		schema = schemaMySQL
+	}
+	if current < 1 {
+		for _, stmt := range splitStatements(schema) {
+			if _, err := s.db.ExecContext(ctx, stmt); err != nil {
+				return fmt.Errorf("apply schema: %w\nstatement: %s", err, firstLine(stmt))
+			}
+		}
+		if _, err := s.db.ExecContext(ctx, `INSERT INTO schema_migrations (version, applied_at) VALUES (1, ?)`, time.Now().Unix()); err != nil {
+			return fmt.Errorf("record schema version: %w", err)
+		}
+	}
+	return nil
+}
+
+func firstLine(s string) string {
+	s = strings.TrimSpace(s)
+	if i := strings.IndexByte(s, '\n'); i >= 0 {
+		return s[:i]
+	}
+	return s
+}
+
+func splitStatements(s string) []string {
+	parts := strings.Split(s, ";")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		p = strings.TrimSpace(p)
+		if p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// LoadSettings refreshes the in-memory settings cache.
+func (s *Store) LoadSettings(ctx context.Context) error {
+	rows, err := s.db.QueryContext(ctx, `SELECT k, v FROM settings`)
+	if err != nil {
+		return fmt.Errorf("load settings: %w", err)
+	}
+	defer rows.Close()
+	next := make(map[string]string, 32)
+	for rows.Next() {
+		var k, v string
+		if err := rows.Scan(&k, &v); err != nil {
+			return err
+		}
+		next[k] = v
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	s.settingsMu.Lock()
+	s.settings = next
+	s.settingsMu.Unlock()
+	return nil
+}
+
+// Setting returns a cached setting or the fallback.
+func (s *Store) Setting(key, fallback string) string {
+	s.settingsMu.RLock()
+	defer s.settingsMu.RUnlock()
+	if v, ok := s.settings[key]; ok && v != "" {
+		return v
+	}
+	return fallback
+}
+
+// Settings returns a copy of the cached settings.
+func (s *Store) Settings() map[string]string {
+	s.settingsMu.RLock()
+	defer s.settingsMu.RUnlock()
+	out := make(map[string]string, len(s.settings))
+	for k, v := range s.settings {
+		out[k] = v
+	}
+	return out
+}
+
+// SetSettings upserts a batch of settings inside one transaction and refreshes
+// the cache.
+func (s *Store) SetSettings(ctx context.Context, values map[string]string) error {
+	if len(values) == 0 {
+		return nil
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	query := `INSERT INTO settings (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v`
+	if s.dialect == "mysql" {
+		query = `INSERT INTO settings (k, v) VALUES (?, ?) ON DUPLICATE KEY UPDATE v = VALUES(v)`
+	}
+	for k, v := range values {
+		if _, err := tx.ExecContext(ctx, query, k, v); err != nil {
+			return fmt.Errorf("save setting %s: %w", k, err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	return s.LoadSettings(ctx)
+}
+
+const schemaSQLite = `
+CREATE TABLE IF NOT EXISTS admins (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  username TEXT NOT NULL UNIQUE,
+  password_hash TEXT NOT NULL,
+  created_at INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+  token_hash TEXT PRIMARY KEY,
+  admin_id INTEGER NOT NULL,
+  name TEXT NOT NULL DEFAULT '',
+  ip TEXT NOT NULL DEFAULT '',
+  user_agent TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL DEFAULT 0,
+  last_seen_at INTEGER NOT NULL DEFAULT 0,
+  expires_at INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS api_keys (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL DEFAULT '',
+  prefix TEXT NOT NULL DEFAULT '',
+  key_hash TEXT NOT NULL UNIQUE,
+  scope TEXT NOT NULL DEFAULT 'read',
+  created_at INTEGER NOT NULL DEFAULT 0,
+  last_used_at INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS settings (
+  k TEXT PRIMARY KEY,
+  v TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS categories (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  slug TEXT NOT NULL UNIQUE,
+  description TEXT NOT NULL DEFAULT '',
+  sort INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS tags (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  slug TEXT NOT NULL UNIQUE,
+  created_at INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS posts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  slug TEXT NOT NULL UNIQUE,
+  title TEXT NOT NULL DEFAULT '',
+  excerpt TEXT NOT NULL DEFAULT '',
+  content TEXT NOT NULL DEFAULT '',
+  content_html TEXT NOT NULL DEFAULT '',
+  cover TEXT NOT NULL DEFAULT '',
+  category_id INTEGER,
+  status TEXT NOT NULL DEFAULT 'draft',
+  pinned INTEGER NOT NULL DEFAULT 0,
+  allow_comments INTEGER NOT NULL DEFAULT 1,
+  views INTEGER NOT NULL DEFAULT 0,
+  published_at INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL DEFAULT 0,
+  FOREIGN KEY (category_id) REFERENCES categories(id) ON DELETE SET NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_posts_status ON posts (status, published_at);
+CREATE INDEX IF NOT EXISTS idx_posts_category ON posts (category_id);
+
+CREATE TABLE IF NOT EXISTS post_tags (
+  post_id INTEGER NOT NULL,
+  tag_id INTEGER NOT NULL,
+  PRIMARY KEY (post_id, tag_id),
+  FOREIGN KEY (post_id) REFERENCES posts(id) ON DELETE CASCADE,
+  FOREIGN KEY (tag_id) REFERENCES tags(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_post_tags_tag ON post_tags (tag_id);
+
+CREATE TABLE IF NOT EXISTS moments (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  content TEXT NOT NULL DEFAULT '',
+  content_html TEXT NOT NULL DEFAULT '',
+  images TEXT NOT NULL DEFAULT '[]',
+  status TEXT NOT NULL DEFAULT 'published',
+  created_at INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE INDEX IF NOT EXISTS idx_moments_status ON moments (status, created_at);
+
+CREATE TABLE IF NOT EXISTS pages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  slug TEXT NOT NULL UNIQUE,
+  title TEXT NOT NULL DEFAULT '',
+  content TEXT NOT NULL DEFAULT '',
+  content_html TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'published',
+  created_at INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS nav_groups (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  slug TEXT NOT NULL UNIQUE,
+  description TEXT NOT NULL DEFAULT '',
+  sort INTEGER NOT NULL DEFAULT 0,
+  collapsed INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS nav_items (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  group_id INTEGER NOT NULL,
+  name TEXT NOT NULL,
+  url TEXT NOT NULL,
+  icon TEXT NOT NULL DEFAULT '',
+  description TEXT NOT NULL DEFAULT '',
+  sort INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL DEFAULT 0,
+  FOREIGN KEY (group_id) REFERENCES nav_groups(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_nav_items_group ON nav_items (group_id, sort);
+
+CREATE TABLE IF NOT EXISTS comments (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  post_id INTEGER NOT NULL,
+  parent_id INTEGER,
+  name TEXT NOT NULL,
+  email TEXT NOT NULL DEFAULT '',
+  content TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending',
+  ip TEXT NOT NULL DEFAULT '',
+  user_agent TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL DEFAULT 0,
+  FOREIGN KEY (post_id) REFERENCES posts(id) ON DELETE CASCADE,
+  FOREIGN KEY (parent_id) REFERENCES comments(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_comments_post ON comments (post_id, status, created_at);
+CREATE INDEX IF NOT EXISTS idx_comments_status ON comments (status, created_at);
+
+CREATE TABLE IF NOT EXISTS media (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  path TEXT NOT NULL UNIQUE,
+  filename TEXT NOT NULL DEFAULT '',
+  mime TEXT NOT NULL DEFAULT '',
+  size INTEGER NOT NULL DEFAULT 0,
+  width INTEGER NOT NULL DEFAULT 0,
+  height INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL DEFAULT 0
+);
+`
+
+const schemaMySQL = `
+CREATE TABLE IF NOT EXISTS admins (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  username VARCHAR(191) NOT NULL UNIQUE,
+  password_hash VARCHAR(255) NOT NULL,
+  created_at BIGINT NOT NULL DEFAULT 0,
+  updated_at BIGINT NOT NULL DEFAULT 0
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS sessions (
+  token_hash VARCHAR(64) PRIMARY KEY,
+  admin_id BIGINT NOT NULL,
+  name VARCHAR(191) NOT NULL DEFAULT '',
+  ip VARCHAR(64) NOT NULL DEFAULT '',
+  user_agent VARCHAR(500) NOT NULL DEFAULT '',
+  created_at BIGINT NOT NULL DEFAULT 0,
+  last_seen_at BIGINT NOT NULL DEFAULT 0,
+  expires_at BIGINT NOT NULL DEFAULT 0
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS api_keys (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  name VARCHAR(191) NOT NULL DEFAULT '',
+  prefix VARCHAR(32) NOT NULL DEFAULT '',
+  key_hash VARCHAR(64) NOT NULL UNIQUE,
+  scope VARCHAR(16) NOT NULL DEFAULT 'read',
+  created_at BIGINT NOT NULL DEFAULT 0,
+  last_used_at BIGINT NOT NULL DEFAULT 0
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS settings (
+  k VARCHAR(191) PRIMARY KEY,
+  v LONGTEXT NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS categories (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  name VARCHAR(191) NOT NULL,
+  slug VARCHAR(191) NOT NULL UNIQUE,
+  description TEXT NOT NULL,
+  sort INT NOT NULL DEFAULT 0,
+  created_at BIGINT NOT NULL DEFAULT 0,
+  updated_at BIGINT NOT NULL DEFAULT 0
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS tags (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  name VARCHAR(191) NOT NULL,
+  slug VARCHAR(191) NOT NULL UNIQUE,
+  created_at BIGINT NOT NULL DEFAULT 0
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS posts (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  slug VARCHAR(191) NOT NULL UNIQUE,
+  title VARCHAR(255) NOT NULL DEFAULT '',
+  excerpt TEXT NOT NULL,
+  content LONGTEXT NOT NULL,
+  content_html LONGTEXT NOT NULL,
+  cover VARCHAR(500) NOT NULL DEFAULT '',
+  category_id BIGINT NULL,
+  status VARCHAR(16) NOT NULL DEFAULT 'draft',
+  pinned TINYINT NOT NULL DEFAULT 0,
+  allow_comments TINYINT NOT NULL DEFAULT 1,
+  views BIGINT NOT NULL DEFAULT 0,
+  published_at BIGINT NOT NULL DEFAULT 0,
+  created_at BIGINT NOT NULL DEFAULT 0,
+  updated_at BIGINT NOT NULL DEFAULT 0,
+  KEY idx_posts_status (status, published_at),
+  KEY idx_posts_category (category_id),
+  CONSTRAINT fk_posts_category FOREIGN KEY (category_id) REFERENCES categories(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS post_tags (
+  post_id BIGINT NOT NULL,
+  tag_id BIGINT NOT NULL,
+  PRIMARY KEY (post_id, tag_id),
+  KEY idx_post_tags_tag (tag_id),
+  CONSTRAINT fk_pt_post FOREIGN KEY (post_id) REFERENCES posts(id) ON DELETE CASCADE,
+  CONSTRAINT fk_pt_tag FOREIGN KEY (tag_id) REFERENCES tags(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS moments (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  content LONGTEXT NOT NULL,
+  content_html LONGTEXT NOT NULL,
+  images TEXT NOT NULL,
+  status VARCHAR(16) NOT NULL DEFAULT 'published',
+  created_at BIGINT NOT NULL DEFAULT 0,
+  updated_at BIGINT NOT NULL DEFAULT 0,
+  KEY idx_moments_status (status, created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS pages (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  slug VARCHAR(191) NOT NULL UNIQUE,
+  title VARCHAR(255) NOT NULL DEFAULT '',
+  content LONGTEXT NOT NULL,
+  content_html LONGTEXT NOT NULL,
+  status VARCHAR(16) NOT NULL DEFAULT 'published',
+  created_at BIGINT NOT NULL DEFAULT 0,
+  updated_at BIGINT NOT NULL DEFAULT 0
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS nav_groups (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  name VARCHAR(191) NOT NULL,
+  slug VARCHAR(191) NOT NULL UNIQUE,
+  description TEXT NOT NULL,
+  sort INT NOT NULL DEFAULT 0,
+  collapsed TINYINT NOT NULL DEFAULT 0,
+  created_at BIGINT NOT NULL DEFAULT 0,
+  updated_at BIGINT NOT NULL DEFAULT 0
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS nav_items (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  group_id BIGINT NOT NULL,
+  name VARCHAR(191) NOT NULL,
+  url VARCHAR(500) NOT NULL,
+  icon VARCHAR(500) NOT NULL DEFAULT '',
+  description TEXT NOT NULL,
+  sort INT NOT NULL DEFAULT 0,
+  created_at BIGINT NOT NULL DEFAULT 0,
+  updated_at BIGINT NOT NULL DEFAULT 0,
+  KEY idx_nav_items_group (group_id, sort),
+  CONSTRAINT fk_nav_group FOREIGN KEY (group_id) REFERENCES nav_groups(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS comments (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  post_id BIGINT NOT NULL,
+  parent_id BIGINT NULL,
+  name VARCHAR(100) NOT NULL,
+  email VARCHAR(191) NOT NULL DEFAULT '',
+  content TEXT NOT NULL,
+  status VARCHAR(16) NOT NULL DEFAULT 'pending',
+  ip VARCHAR(64) NOT NULL DEFAULT '',
+  user_agent VARCHAR(500) NOT NULL DEFAULT '',
+  created_at BIGINT NOT NULL DEFAULT 0,
+  KEY idx_comments_post (post_id, status, created_at),
+  KEY idx_comments_status (status, created_at),
+  CONSTRAINT fk_comments_post FOREIGN KEY (post_id) REFERENCES posts(id) ON DELETE CASCADE,
+  CONSTRAINT fk_comments_parent FOREIGN KEY (parent_id) REFERENCES comments(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS media (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  path VARCHAR(255) NOT NULL UNIQUE,
+  filename VARCHAR(255) NOT NULL DEFAULT '',
+  mime VARCHAR(100) NOT NULL DEFAULT '',
+  size BIGINT NOT NULL DEFAULT 0,
+  width INT NOT NULL DEFAULT 0,
+  height INT NOT NULL DEFAULT 0,
+  created_at BIGINT NOT NULL DEFAULT 0
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+`

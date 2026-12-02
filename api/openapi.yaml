@@ -1,0 +1,282 @@
+openapi: 3.1.0
+info:
+  title: Mote Open API
+  version: 1.0.0
+  description: |
+    Mote 是一个自托管的博客与导航系统。本文件描述公开只读 API、评论接口和
+    管理员写接口。所有接口返回统一信封：
+
+        {"ok": true, "data": ..., "meta": ...}
+        {"ok": false, "error": {"code": "...", "message": "..."}}
+
+    浏览器会话使用 HttpOnly Cookie `mote_session`；程序化访问使用
+    `Authorization: Bearer msk_...` 或 `X-API-Key: msk_...`。
+servers:
+  - url: /api
+paths:
+  /v1/site:
+    get:
+      summary: 站点信息与统计
+      responses:
+        '200': {description: OK}
+  /v1/posts:
+    get:
+      summary: 文章列表
+      parameters:
+        - {name: page, in: query, schema: {type: integer, default: 1}}
+        - {name: limit, in: query, schema: {type: integer, default: 10, maximum: 50}}
+        - {name: q, in: query, schema: {type: string}}
+        - {name: category, in: query, schema: {type: string}, description: 分类 slug}
+        - {name: tag, in: query, schema: {type: string}, description: 标签 slug}
+      responses:
+        '200': {description: OK}
+  /v1/posts/{slug}:
+    get:
+      summary: 文章详情
+      parameters:
+        - {name: slug, in: path, required: true, schema: {type: string}}
+      responses:
+        '200': {description: 文章内容、上一篇/下一篇和评论数}
+        '404': {description: 文章不存在}
+  /v1/posts/{slug}/comments:
+    get:
+      summary: 已审核评论列表
+      parameters:
+        - {name: slug, in: path, required: true, schema: {type: string}}
+      responses:
+        '200': {description: OK}
+    post:
+      summary: 提交评论
+      parameters:
+        - {name: slug, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, content]
+              properties:
+                name: {type: string, maxLength: 40}
+                email: {type: string, maxLength: 160}
+                content: {type: string, maxLength: 2000}
+                parent_id: {type: [integer, 'null']}
+                website: {type: string, description: 蜜罐字段，必须留空}
+      responses:
+        '201': {description: 已提交，可能等待审核}
+        '403': {description: 评论已关闭}
+  /v1/categories:
+    get: {summary: 分类列表, responses: {'200': {description: OK}}}
+  /v1/tags:
+    get: {summary: 标签列表, responses: {'200': {description: OK}}}
+  /v1/moments:
+    get: {summary: 瞬间（短动态）列表, responses: {'200': {description: OK}}}
+  /v1/pages:
+    get: {summary: 独立页面列表（不含正文）, responses: {'200': {description: OK}}}
+  /v1/pages/{slug}:
+    get:
+      summary: 独立页面详情
+      parameters:
+        - {name: slug, in: path, required: true, schema: {type: string}}
+      responses:
+        '200': {description: OK}
+  /v1/nav:
+    get:
+      summary: 导航分组与链接
+      description: |
+        每个链接包含 icon_kind（custom / favicon / initial）、favicon 与 initial。
+        前端按 icon_kind 渲染：自定义图标 → favicon.ico → 名称首字。
+      responses:
+        '200': {description: OK}
+  /v1/nav/{slug}:
+    get:
+      summary: 单个导航分组
+      parameters:
+        - {name: slug, in: path, required: true, schema: {type: string}}
+      responses:
+        '200': {description: OK}
+  /v1/search:
+    get:
+      summary: 混合搜索（文章、页面、瞬间、导航）
+      parameters:
+        - {name: q, in: query, required: true, schema: {type: string, maxLength: 100}}
+        - {name: limit, in: query, schema: {type: integer, default: 20, maximum: 50}}
+      responses:
+        '200': {description: OK}
+  /v1/archive:
+    get: {summary: 按年月归档计数, responses: {'200': {description: OK}}}
+  /v1/version:
+    get: {summary: 版本信息, responses: {'200': {description: OK}}}
+  /v1/ai-prompt.md:
+    get: {summary: 前端生成提示词（Markdown）, responses: {'200': {description: OK}}}
+  /v1/openapi.yaml:
+    get: {summary: 本文件, responses: {'200': {description: OK}}}
+  /auth/login:
+    post:
+      summary: 管理员登录
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username: {type: string}
+                password: {type: string}
+      responses:
+        '200': {description: 登录成功，下发 Cookie}
+        '401': {description: 用户名或密码错误}
+  /auth/logout:
+    post: {summary: 退出登录, responses: {'200': {description: OK}}}
+  /auth/me:
+    get: {summary: 当前登录状态, responses: {'200': {description: OK}}}
+  /auth/password:
+    post: {summary: 修改密码, responses: {'200': {description: OK}}}
+  /auth/sessions:
+    get: {summary: 登录设备列表, responses: {'200': {description: OK}}}
+  /auth/sessions/{id}:
+    delete:
+      summary: 注销某个设备
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        '200': {description: OK}
+  /admin/stats:
+    get: {summary: 仪表盘统计, responses: {'200': {description: OK}}}
+  /admin/posts:
+    get: {summary: 后台文章列表, responses: {'200': {description: OK}}}
+    post: {summary: 新建文章, responses: {'201': {description: OK}}}
+  /admin/posts/{id}:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: integer}}
+    get: {summary: 文章详情, responses: {'200': {description: OK}}}
+    put: {summary: 更新文章, responses: {'200': {description: OK}}}
+    delete: {summary: 删除文章, responses: {'200': {description: OK}}}
+  /admin/categories:
+    get: {summary: 分类列表, responses: {'200': {description: OK}}}
+    post: {summary: 新建分类, responses: {'201': {description: OK}}}
+  /admin/categories/{id}:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: integer}}
+    put: {summary: 更新分类, responses: {'200': {description: OK}}}
+    delete: {summary: 删除分类, responses: {'200': {description: OK}}}
+  /admin/tags:
+    get: {summary: 标签列表, responses: {'200': {description: OK}}}
+    post: {summary: 新建标签, responses: {'201': {description: OK}}}
+  /admin/tags/{id}:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: integer}}
+    put: {summary: 更新标签, responses: {'200': {description: OK}}}
+    delete: {summary: 删除标签, responses: {'200': {description: OK}}}
+  /admin/moments:
+    get: {summary: 瞬间列表, responses: {'200': {description: OK}}}
+    post: {summary: 新建瞬间, responses: {'201': {description: OK}}}
+  /admin/moments/{id}:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: integer}}
+    get: {summary: 瞬间详情, responses: {'200': {description: OK}}}
+    put: {summary: 更新瞬间, responses: {'200': {description: OK}}}
+    delete: {summary: 删除瞬间, responses: {'200': {description: OK}}}
+  /admin/pages:
+    get: {summary: 页面列表, responses: {'200': {description: OK}}}
+    post: {summary: 新建页面, responses: {'201': {description: OK}}}
+  /admin/pages/{id}:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: integer}}
+    get: {summary: 页面详情, responses: {'200': {description: OK}}}
+    put: {summary: 更新页面, responses: {'200': {description: OK}}}
+    delete: {summary: 删除页面, responses: {'200': {description: OK}}}
+  /admin/nav:
+    get: {summary: 导航分组与链接, responses: {'200': {description: OK}}}
+  /admin/nav/groups:
+    post: {summary: 新建导航分组, responses: {'201': {description: OK}}}
+  /admin/nav/groups/{id}:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: integer}}
+    put: {summary: 更新导航分组, responses: {'200': {description: OK}}}
+    delete: {summary: 删除导航分组, responses: {'200': {description: OK}}}
+  /admin/nav/items:
+    post: {summary: 新建导航链接, responses: {'201': {description: OK}}}
+  /admin/nav/items/{id}:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: integer}}
+    put: {summary: 更新导航链接, responses: {'200': {description: OK}}}
+    delete: {summary: 删除导航链接, responses: {'200': {description: OK}}}
+  /admin/nav/reorder:
+    post: {summary: 保存分组/链接排序, responses: {'200': {description: OK}}}
+  /admin/comments:
+    get: {summary: 评论收件箱, responses: {'200': {description: OK}}}
+  /admin/comments/{id}:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: integer}}
+    put: {summary: 审核评论, responses: {'200': {description: OK}}}
+    delete: {summary: 删除评论, responses: {'200': {description: OK}}}
+  /admin/media:
+    get: {summary: 媒体列表, responses: {'200': {description: OK}}}
+    post:
+      summary: 上传媒体（multipart/form-data，字段名 file）
+      responses:
+        '201': {description: OK}
+  /admin/media/{id}:
+    delete:
+      summary: 删除媒体
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: integer}}
+      responses:
+        '200': {description: OK}
+  /admin/settings:
+    get: {summary: 读取站点设置, responses: {'200': {description: OK}}}
+    put: {summary: 保存站点设置, responses: {'200': {description: OK}}}
+  /admin/update:
+    get: {summary: 更新检查状态, responses: {'200': {description: OK}}}
+  /admin/update/check:
+    post: {summary: 立即检查更新, responses: {'200': {description: OK}}}
+components:
+  schemas:
+    Envelope:
+      type: object
+      properties:
+        ok: {type: boolean}
+        data: {}
+        meta: {type: object}
+    Error:
+      type: object
+      properties:
+        ok: {type: boolean, const: false}
+        error:
+          type: object
+          properties:
+            code: {type: string}
+            message: {type: string}
+    Post:
+      type: object
+      properties:
+        id: {type: integer}
+        slug: {type: string}
+        title: {type: string}
+        excerpt: {type: string}
+        content: {type: string, description: Markdown 原文（列表接口不含）}
+        content_html: {type: string, description: 服务端渲染后的 HTML}
+        cover: {type: string}
+        category: {type: object, nullable: true}
+        tags: {type: array, items: {type: object}}
+        status: {type: string, enum: [draft, published]}
+        pinned: {type: boolean}
+        allow_comments: {type: boolean}
+        views: {type: integer}
+        published_at: {type: integer}
+        reading_minutes: {type: integer}
+    NavItem:
+      type: object
+      properties:
+        id: {type: integer}
+        group_id: {type: integer}
+        name: {type: string}
+        url: {type: string}
+        icon: {type: string, description: 自定义图标}
+        favicon: {type: string, description: 由 URL 推导的 favicon.ico}
+        initial: {type: string, description: 名称首字}
+        icon_kind: {type: string, enum: [custom, favicon, initial]}
+        description: {type: string}
+        sort: {type: integer}

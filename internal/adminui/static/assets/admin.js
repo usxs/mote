@@ -1,0 +1,1212 @@
+/* Mote admin — application shell, authentication, dashboard, setup wizard and router. */
+
+import {
+  api, state, setSetupToken, h, svgIcon, button, linkButton, field,
+  setFieldError, toast, confirmDialog, emptyState, errorState, loadingState,
+  formatNumber, formatDateTime, formatRelative, safeHref, isHttpUrl,
+  setButtonBusy, statusBadge,
+} from './js/core.js';
+import { contentRoutes } from './js/content.js';
+import { navRoutes } from './js/nav.js';
+import { systemRoutes } from './js/system.js';
+
+/* ------------------------------------------------------------------ */
+/* Helpers                                                             */
+/* ------------------------------------------------------------------ */
+
+function appRoot() {
+  return document.getElementById('app');
+}
+
+function isSetupPath() {
+  const path = location.pathname.replace(/\/+$/, '') || '/';
+  return path === '/admin/setup';
+}
+
+function currentHashPath() {
+  const raw = location.hash.replace(/^#/, '');
+  const path = raw.split('?')[0].replace(/^\/+|\/+$/g, '');
+  return path || 'dashboard';
+}
+
+function parseHash() {
+  const raw = location.hash.replace(/^#/, '');
+  const [pathPart, queryPart = ''] = raw.split('?');
+  const segments = pathPart.split('/').filter(Boolean);
+  return {
+    segments: segments.length ? segments : ['dashboard'],
+    query: new URLSearchParams(queryPart),
+  };
+}
+
+function navigate(hash) {
+  if (location.hash === hash) return;
+  location.hash = hash;
+}
+
+function setDocumentTitle(title) {
+  document.title = title ? `${title} · Mote 管理后台` : 'Mote 管理后台';
+}
+
+function describeSummary(value) {
+  if (value === null || value === undefined || value === '') return '—';
+  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
+    return String(value);
+  }
+  if (typeof value === 'object') {
+    return Object.entries(value)
+      .filter(([, v]) => v !== null && v !== undefined && v !== '')
+      .map(([k, v]) => `${k}: ${v}`)
+      .join(' · ');
+  }
+  return String(value);
+}
+
+function loginPath() {
+  return '/admin/';
+}
+
+/* ------------------------------------------------------------------ */
+/* Login                                                               */
+/* ------------------------------------------------------------------ */
+
+function renderLogin({ message = '', error = '' } = {}) {
+  setDocumentTitle('登录');
+  state.me = null;
+
+  const usernameInput = h('input', {
+    class: 'input',
+    type: 'text',
+    name: 'username',
+    autocomplete: 'username',
+    placeholder: '管理员用户名',
+    required: true,
+    autofocus: true,
+  });
+  const passwordInput = h('input', {
+    class: 'input',
+    type: 'password',
+    name: 'password',
+    autocomplete: 'current-password',
+    placeholder: '密码',
+    required: true,
+  });
+  const usernameField = field('用户名', usernameInput, { required: true });
+  const passwordField = field('密码', passwordInput, { required: true });
+  const formError = h('div', { class: 'form-error', role: 'alert', hidden: !error }, error);
+  const submitBtn = button('登录', { variant: 'primary', type: 'submit', className: 'btn-block' });
+
+  const form = h('form', { class: 'login-form', novalidate: true },
+    formError,
+    usernameField,
+    passwordField,
+    submitBtn);
+
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    formError.hidden = true;
+    setFieldError(usernameField, '');
+    setFieldError(passwordField, '');
+    if (!usernameInput.value.trim()) {
+      setFieldError(usernameField, '请输入用户名。');
+      usernameInput.focus();
+      return;
+    }
+    if (!passwordInput.value) {
+      setFieldError(passwordField, '请输入密码。');
+      passwordInput.focus();
+      return;
+    }
+    setButtonBusy(submitBtn, true, '登录中…');
+    try {
+      const res = await api('/api/auth/login', {
+        method: 'POST',
+        body: {
+          username: usernameInput.value.trim(),
+          password: passwordInput.value,
+        },
+      });
+      state.me = (res.data && res.data.admin) || { username: usernameInput.value.trim() };
+      if (!location.hash || location.hash === '#') {
+        history.replaceState(null, '', `${loginPath()}#/dashboard`);
+      }
+      renderShell();
+    } catch (err) {
+      formError.textContent = err.message;
+      formError.hidden = false;
+      passwordInput.focus();
+      passwordInput.select();
+      if (err.code === 'setup_required') {
+        formError.append(h('br'), h('a', { href: '/admin/setup' }, '前往初始化向导 →'));
+      }
+      setButtonBusy(submitBtn, false);
+    }
+  });
+
+  const notice = message
+    ? h('div', { class: 'notice notice-info' }, svgIcon('info'), h('span', {}, message))
+    : null;
+
+  const view = h('div', { class: 'auth-page' },
+    h('div', { class: 'auth-grid' },
+      h('section', { class: 'auth-brand' },
+        h('a', { class: 'brand brand-large', href: loginPath() },
+          h('span', { class: 'brand-mark', 'aria-hidden': 'true' }, 'M'),
+          h('span', { class: 'brand-copy' },
+            h('strong', { class: 'brand-name' }, 'Mote'),
+            h('span', { class: 'brand-sub' }, '轻量、开放、AI 友好的内容系统'))),
+        h('h1', { class: 'auth-headline' }, '管理你的内容，', h('br'), '保持专注。'),
+        h('p', { class: 'auth-lede' },
+          '文章、瞬间、页面、导航与评论，都在一个干净、快速的后台里完成。'),
+        h('ul', { class: 'auth-points' },
+          h('li', {}, svgIcon('check'), '零构建、离线可用的管理界面'),
+          h('li', {}, svgIcon('check'), 'Markdown 写作与即时发布'),
+          h('li', {}, svgIcon('check'), '自托管，数据完全由你掌控'))),
+      h('section', { class: 'auth-card card' },
+        h('div', { class: 'auth-card-head' },
+          h('h2', {}, '登录管理后台'),
+          h('p', { class: 'muted' }, '使用初始化时创建的管理员账号登录。')),
+        notice,
+        form,
+        h('div', { class: 'auth-foot' },
+          h('span', { class: 'muted small' }, '还没有初始化站点？'),
+          h('a', { href: '/admin/setup' }, '运行初始化向导')))));
+
+  appRoot().replaceChildren(view);
+  window.setTimeout(() => usernameInput.focus(), 30);
+}
+
+/* ------------------------------------------------------------------ */
+/* Setup wizard                                                        */
+/* ------------------------------------------------------------------ */
+
+const SETUP_STEPS = [
+  { key: 'site', title: '网站信息', icon: 'sliders' },
+  { key: 'database', title: '数据库', icon: 'database' },
+  { key: 'admin', title: '管理员', icon: 'shield' },
+  { key: 'frontend', title: '前端部署', icon: 'upload' },
+];
+
+function stageIndex(stage) {
+  const index = SETUP_STEPS.findIndex((step) => step.key === stage);
+  if (index >= 0) return index;
+  return stage === 'done' ? SETUP_STEPS.length : 0;
+}
+
+async function fetchSetupStatus() {
+  const res = await api('/api/setup/status');
+  return res.data;
+}
+
+function setupErrorText(err) {
+  if (err && err.code === 'setup_token_required') {
+    return '需要安装令牌。请在页面上方的「安装令牌」输入框填写令牌后重试。';
+  }
+  if (err && err.code === 'already_initialized') {
+    return '站点已经完成初始化，正在前往管理后台。';
+  }
+  return err && err.message ? err.message : '操作失败，请稍后重试。';
+}
+
+function setupPageShell(body) {
+  return h('div', { class: 'setup-page' },
+    h('header', { class: 'setup-header' },
+      h('a', { class: 'brand', href: loginPath() },
+        h('span', { class: 'brand-mark', 'aria-hidden': 'true' }, 'M'),
+        h('span', { class: 'brand-copy' },
+          h('strong', { class: 'brand-name' }, 'Mote'),
+          h('span', { class: 'brand-sub' }, '初始化向导'))),
+      h('span', { class: 'muted small' }, '整个流程大约需要 3 分钟')),
+    h('main', { class: 'setup-main' }, body));
+}
+
+function renderSetupLoading() {
+  setDocumentTitle('初始化');
+  appRoot().replaceChildren(setupPageShell(h('div', { class: 'setup-card card' }, loadingState('正在读取初始化状态…'))));
+}
+
+function renderBootLoading() {
+  setDocumentTitle('加载中');
+  appRoot().replaceChildren(h('div', { class: 'boot-screen', role: 'status' },
+    h('span', { class: 'boot-mark', 'aria-hidden': 'true' }, 'M'),
+    h('span', { class: 'spinner', 'aria-hidden': 'true' }),
+    h('p', {}, '正在加载管理后台…')));
+}
+
+function renderSetupError(err, retry) {
+  setDocumentTitle('初始化');
+  const body = h('div', { class: 'setup-card card' },
+    errorState(err, retry),
+    h('div', { class: 'setup-foot' },
+      h('a', { href: '/admin/' }, '返回管理后台')));
+  appRoot().replaceChildren(setupPageShell(body));
+}
+
+async function renderSetup() {
+  renderSetupLoading();
+  let status;
+  try {
+    status = await fetchSetupStatus();
+  } catch (err) {
+    renderSetupError(err, renderSetup);
+    return;
+  }
+  renderSetupWizard(status, stageIndex(status.stage));
+}
+
+function renderSetupWizard(status, active) {
+  setDocumentTitle('初始化');
+  if (status.initialized) {
+    renderSetupComplete(status);
+    return;
+  }
+  if (active < 0 || active > SETUP_STEPS.length) active = 0;
+  const reached = stageIndex(status.stage);
+  let current = Math.min(active, reached);
+
+  const tokenPanel = status.setup_token_required ? buildSetupTokenPanel() : null;
+
+  function rerender(nextStatus, nextActive) {
+    renderSetupWizard(nextStatus, nextActive === undefined ? nextActiveIn(nextStatus) : nextActive);
+  }
+
+  function nextActiveIn(nextStatus) {
+    const index = stageIndex(nextStatus.stage);
+    return Math.min(index, SETUP_STEPS.length - 1);
+  }
+
+  function applyStatus(nextStatus) {
+    if (nextStatus && nextStatus.initialized) {
+      renderSetupComplete(nextStatus);
+      return;
+    }
+    if (nextStatus && nextStatus.stage === 'done') {
+      renderSetupComplete(nextStatus);
+      return;
+    }
+    const nextActive = nextActiveIn(nextStatus);
+    renderSetupWizard(nextStatus, nextActive);
+  }
+
+  function goTo(index) {
+    if (index < 0 || index >= SETUP_STEPS.length) return;
+    const allowed = index <= reached || SETUP_STEPS[index].key === 'frontend';
+    if (!allowed) return;
+    renderSetupWizard(status, index);
+  }
+
+  const stepper = h('ol', { class: 'setup-steps', 'aria-label': '初始化步骤' },
+    SETUP_STEPS.map((step, index) => {
+      const done = index < reached;
+      const isActive = index === current;
+      const enabled = index <= reached;
+      return h('li', { class: `setup-step ${done ? 'is-done' : ''} ${isActive ? 'is-active' : ''}`.trim() },
+        h('button', {
+          type: 'button',
+          class: 'setup-step-btn',
+          disabled: !enabled,
+          'aria-current': isActive ? 'step' : undefined,
+          onClick: () => goTo(index),
+        },
+        h('span', { class: 'setup-step-dot', 'aria-hidden': 'true' },
+          done ? svgIcon('check') : String(index + 1)),
+        h('span', { class: 'setup-step-label' },
+          h('span', { class: 'setup-step-title' }, step.title),
+          h('span', { class: 'setup-step-state' }, done ? '已完成' : isActive ? '进行中' : '待进行'))));
+    }));
+
+  const errorBox = h('div', { class: 'form-error setup-error', role: 'alert', hidden: true });
+  const bodyCard = h('section', { class: 'setup-card card' },
+    h('div', { class: 'setup-card-head' },
+      h('div', { class: 'setup-card-eyebrow' }, `第 ${current + 1} 步 / 共 ${SETUP_STEPS.length} 步`),
+      h('h1', { class: 'setup-card-title' }, SETUP_STEPS[current].title),
+      h('p', { class: 'setup-card-desc' }, SETUP_STEP_DESCRIPTIONS[SETUP_STEPS[current].key])),
+    errorBox,
+    buildSetupStep(current));
+
+  function setError(message) {
+    errorBox.textContent = message || '';
+    errorBox.hidden = !message;
+    if (message) errorBox.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+
+  function handleError(err) {
+    setError(setupErrorText(err));
+    if (err && err.code === 'already_initialized') {
+      window.setTimeout(() => { location.href = '/admin/'; }, 800);
+    }
+  }
+
+  function buildSetupStep(index) {
+    const key = SETUP_STEPS[index].key;
+    if (key === 'site') return buildSiteStep();
+    if (key === 'database') return buildDatabaseStep();
+    if (key === 'admin') return buildAdminStep();
+    return buildFrontendStep();
+  }
+
+  function buildSiteStep() {
+    const site = status.site || {};
+    const nameInput = h('input', { class: 'input', type: 'text', value: site.name || 'Mote', maxlength: '80', required: true });
+    const nameField = field('网站名称', nameInput, { required: true, hint: '显示在浏览器标题、页头和 RSS 中。' });
+    const descInput = h('textarea', { class: 'input', rows: 3, maxlength: '500', placeholder: '一句话介绍你的站点' }, site.description || '');
+    const logoInput = h('input', { class: 'input', type: 'text', value: site.logo || '', placeholder: 'https://example.com/logo.png 或 /logo.svg' });
+    const logoField = field('Logo URL', logoInput, { hint: '可选，支持 http(s) 地址或站内 / 路径。' });
+    const frontendInput = h('input', {
+      class: 'input',
+      type: 'url',
+      value: site.frontend_url || '',
+      placeholder: 'https://your-site.pages.dev',
+    });
+    const frontendField = field('前端域名', frontendInput, {
+      hint: status.suggested_frontend
+        ? `推荐：${status.suggested_frontend}`
+        : '部署 Cloudflare Pages 后得到的域名；不确定可以先留空。',
+    });
+    const backendInput = h('input', {
+      class: 'input',
+      type: 'url',
+      value: site.backend_url || status.suggested_backend || '',
+      placeholder: 'https://api.example.com',
+    });
+    const backendField = field('后端域名', backendInput, {
+      hint: status.suggested_backend ? `当前访问地址：${status.suggested_backend}` : 'Mote 服务的公开访问地址。',
+    });
+
+    const form = h('form', { class: 'form-stack', novalidate: true },
+      nameField,
+      field('站点描述', descInput, { hint: '最多 500 个字符，用于 SEO 与页脚。' }),
+      h('div', { class: 'form-grid' }, logoField, frontendField),
+      backendField,
+      h('div', { class: 'setup-actions' },
+        button('保存并继续', { variant: 'primary', icon: 'arrow-right', type: 'submit', className: 'btn-next' })));
+
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      setError('');
+      const name = nameInput.value.trim();
+      if (!name) {
+        setFieldError(nameField, '请填写网站名称。');
+        nameInput.focus();
+        return;
+      }
+      if (name.length > 80) {
+        setFieldError(nameField, '网站名称不能超过 80 个字符。');
+        return;
+      }
+      setFieldError(nameField, '');
+      for (const [wrap, input] of [[frontendField, frontendInput], [backendField, backendInput]]) {
+        const value = input.value.trim();
+        if (value && !isHttpUrl(value)) {
+          setFieldError(wrap, '请输入完整的 http(s) 地址。');
+          input.focus();
+          return;
+        }
+        setFieldError(wrap, '');
+      }
+      const logo = logoInput.value.trim();
+      if (logo && !isHttpUrl(logo) && !(logo.startsWith('/') && !logo.startsWith('//'))) {
+        setFieldError(logoField, 'Logo 必须是 http(s) 地址或站内 / 路径。');
+        return;
+      }
+      setFieldError(logoField, '');
+      const submit = form.querySelector('button[type="submit"]');
+      setButtonBusy(submit, true, '保存中…');
+      try {
+        const res = await api('/api/setup/site', {
+          method: 'POST',
+          body: {
+            name,
+            description: descInput.value.trim(),
+            logo,
+            frontend_url: frontendInput.value.trim(),
+            backend_url: backendInput.value.trim(),
+          },
+        });
+        toast('网站信息已保存', 'success');
+        applyStatus(res.data);
+      } catch (err) {
+        handleError(err);
+        setButtonBusy(submit, false);
+      }
+    });
+    return form;
+  }
+
+  function buildDatabaseStep() {
+    const db = status.database || {};
+    const currentDriver = db.driver === 'mysql' ? 'mysql' : 'sqlite';
+    const driver = h('input', { type: 'radio', name: 'db-driver', value: 'sqlite', checked: currentDriver === 'sqlite' });
+    const mysqlRadio = h('input', { type: 'radio', name: 'db-driver', value: 'mysql', checked: currentDriver === 'mysql' });
+
+    const hostInput = h('input', { class: 'input', type: 'text', value: '127.0.0.1', placeholder: '127.0.0.1' });
+    const portInput = h('input', { class: 'input', type: 'number', min: '1', max: '65535', value: '3306' });
+    const dbInput = h('input', { class: 'input', type: 'text', placeholder: 'mote' });
+    const userInput = h('input', { class: 'input', type: 'text', placeholder: 'root' });
+    const passInput = h('input', { class: 'input', type: 'password', autocomplete: 'new-password' });
+    const dsnInput = h('input', { class: 'input mono', type: 'text', placeholder: '可选：user:pass@tcp(127.0.0.1:3306)/mote?charset=utf8mb4' });
+
+    const mysqlFields = h('div', { class: 'form-stack' },
+      h('div', { class: 'form-grid' },
+        field('主机', hostInput),
+        field('端口', portInput)),
+      h('div', { class: 'form-grid' },
+        field('数据库名', dbInput),
+        field('用户名', userInput)),
+      field('密码', passInput, { hint: '会随配置保存在数据目录中，请确保目录权限安全。' }),
+      field('DSN（可选）', dsnInput, { hint: '填写后将忽略上面的连接字段，直接使用此 DSN。' }));
+    mysqlFields.hidden = currentDriver !== 'mysql';
+
+    driver.addEventListener('change', () => { mysqlFields.hidden = true; });
+    mysqlRadio.addEventListener('change', () => { mysqlFields.hidden = false; });
+
+    const sqliteNote = h('div', { class: 'notice notice-info' }, svgIcon('info'),
+      h('span', {}, 'SQLite 无需额外配置，数据库文件会创建在后端数据目录中。适合单机部署和小型站点。'));
+
+    const testResult = h('div', { class: 'db-test-result', 'aria-live': 'polite' });
+    const testBtn = button('测试连接', { icon: 'refresh', onClick: testConnection });
+    const saveBtn = button('保存并继续', { variant: 'primary', icon: 'arrow-right', type: 'submit' });
+    const dbSummary = db.connected && db.summary
+      ? h('div', { class: 'notice notice-success' }, svgIcon('check-circle'),
+        h('span', {}, `当前数据库已连接：${describeSummary(db.summary)}`))
+      : null;
+
+    const form = h('form', { class: 'form-stack', novalidate: true },
+      dbSummary,
+      h('div', { class: 'radio-cards' },
+        h('label', { class: 'radio-card' }, driver,
+          h('span', { class: 'radio-card-body' },
+            h('strong', {}, 'SQLite'),
+            h('span', {}, '零配置、单文件，推荐个人博客使用。'))),
+        h('label', { class: 'radio-card' }, mysqlRadio,
+          h('span', { class: 'radio-card-body' },
+            h('strong', {}, 'MySQL'),
+            h('span', {}, '适合已有数据库或需要多实例连接的场景。')))),
+      sqliteNote,
+      mysqlFields,
+      testResult,
+      h('div', { class: 'setup-actions' },
+        h('div', { class: 'setup-actions-left' }, testBtn),
+        h('div', { class: 'setup-actions-right' },
+          h('a', { class: 'btn btn-ghost', href: '#', onClick: (event) => { event.preventDefault(); renderSetupWizard(status, current - 1); } }, '上一步'),
+          saveBtn)));
+
+    function dbPayload() {
+      const selected = mysqlRadio.checked ? 'mysql' : 'sqlite';
+      return {
+        driver: selected,
+        dsn: selected === 'mysql' ? dsnInput.value.trim() : '',
+        host: selected === 'mysql' ? hostInput.value.trim() : '',
+        port: selected === 'mysql' ? (Number(portInput.value) || 0) : 0,
+        database: selected === 'mysql' ? dbInput.value.trim() : '',
+        username: selected === 'mysql' ? userInput.value.trim() : '',
+        password: selected === 'mysql' ? passInput.value : '',
+      };
+    }
+
+    async function testConnection() {
+      testResult.replaceChildren();
+      testResult.className = 'db-test-result';
+      if (mysqlRadio.checked && !dbInput.value.trim() && !dsnInput.value.trim()) {
+        testResult.className = 'db-test-result is-error';
+        testResult.textContent = '请填写 MySQL 数据库名，或直接填写 DSN。';
+        return;
+      }
+      setButtonBusy(testBtn, true, '连接中…');
+      try {
+        const res = await api('/api/setup/database/test', { method: 'POST', body: dbPayload() });
+        const data = res.data || {};
+        testResult.className = 'db-test-result is-success';
+        testResult.textContent = `${data.message || '连接成功'}${data.summary ? ` · ${describeSummary(data.summary)}` : ''}`;
+      } catch (err) {
+        testResult.className = 'db-test-result is-error';
+        testResult.textContent = err.message;
+      } finally {
+        setButtonBusy(testBtn, false);
+      }
+    }
+
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      setError('');
+      if (mysqlRadio.checked && !dbInput.value.trim() && !dsnInput.value.trim()) {
+        setError('请填写 MySQL 数据库名，或直接填写 DSN。');
+        return;
+      }
+      setButtonBusy(saveBtn, true, '保存中…');
+      try {
+        const res = await api('/api/setup/database', { method: 'POST', body: dbPayload() });
+        toast('数据库已配置', 'success');
+        applyStatus(res.data);
+      } catch (err) {
+        handleError(err);
+        setButtonBusy(saveBtn, false);
+      }
+    });
+
+    return form;
+  }
+
+  function buildAdminStep() {
+    if (status.admin_exists) {
+      return h('div', { class: 'form-stack' },
+        h('div', { class: 'notice notice-success' }, svgIcon('check-circle'),
+          h('span', {}, '管理员账号已创建。继续完成前端部署后即可开始使用。')),
+        h('div', { class: 'setup-actions' },
+          h('div', { class: 'setup-actions-left' }),
+          h('div', { class: 'setup-actions-right' },
+            button('继续：前端部署', {
+              variant: 'primary',
+              icon: 'arrow-left',
+              onClick: () => goTo(3),
+            }))));
+    }
+
+    const usernameInput = h('input', {
+      class: 'input',
+      type: 'text',
+      autocomplete: 'username',
+      placeholder: '3-32 位字母、数字或 _ . -',
+      required: true,
+    });
+    const usernameField = field('管理员用户名', usernameInput, { required: true });
+    const passwordInput = h('input', { class: 'input', type: 'password', autocomplete: 'new-password', required: true });
+    const passwordField = field('密码', passwordInput, { required: true, hint: '至少 8 个字符，建议使用长密码。' });
+    const confirmInput = h('input', { class: 'input', type: 'password', autocomplete: 'new-password', required: true });
+    const confirmField = field('确认密码', confirmInput, { required: true });
+    const saveBtn = button('创建管理员并继续', { variant: 'primary', icon: 'shield', type: 'submit' });
+
+    const form = h('form', { class: 'form-stack', novalidate: true },
+      h('div', { class: 'notice notice-warning' }, svgIcon('shield'),
+        h('span', {}, '这是站点的唯一管理员账号，请使用强密码并妥善保管。')),
+      usernameField,
+      h('div', { class: 'form-grid' }, passwordField, confirmField),
+      h('div', { class: 'setup-actions' },
+        h('div', { class: 'setup-actions-left' },
+          h('a', { class: 'btn btn-ghost', href: '#', onClick: (event) => { event.preventDefault(); goTo(1); } }, '上一步')),
+        h('div', { class: 'setup-actions-right' }, saveBtn)));
+
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      setError('');
+      const username = usernameInput.value.trim();
+      if (!/^[A-Za-z0-9_.-]{3,32}$/.test(username)) {
+        setFieldError(usernameField, '用户名需为 3-32 位字母、数字或 _ . -。');
+        usernameInput.focus();
+        return;
+      }
+      setFieldError(usernameField, '');
+      if (passwordInput.value.length < 8) {
+        setFieldError(passwordField, '密码至少需要 8 个字符。');
+        passwordInput.focus();
+        return;
+      }
+      if (passwordInput.value.length > 128) {
+        setFieldError(passwordField, '密码不能超过 128 个字符。');
+        return;
+      }
+      if (passwordInput.value !== confirmInput.value) {
+        setFieldError(confirmField, '两次输入的密码不一致。');
+        confirmInput.focus();
+        return;
+      }
+      setFieldError(passwordField, '');
+      setFieldError(confirmField, '');
+      setButtonBusy(saveBtn, true, '创建中…');
+      try {
+        const res = await api('/api/setup/admin', {
+          method: 'POST',
+          body: { username, password: passwordInput.value },
+        });
+        const next = (res.data && res.data.status) || null;
+        if (next) state.me = (res.data && res.data.admin) || null;
+        toast('管理员已创建，已自动登录', 'success');
+        applyStatus(next);
+      } catch (err) {
+        handleError(err);
+        setButtonBusy(saveBtn, false);
+      }
+    });
+    return form;
+  }
+
+  function buildFrontendStep() {
+    const token = state.setupToken;
+    const zipHref = `/api/setup/frontend.zip${token ? `?token=${encodeURIComponent(token)}` : ''}`;
+    const finishBtn = button('我已上传，完成初始化', { variant: 'primary', icon: 'check', onClick: finishSetup });
+    const downloadLink = h('a', {
+      class: 'btn btn-primary btn-lg',
+      href: zipHref,
+      download: 'mote-frontend.zip',
+    }, svgIcon('download'), h('span', {}, '下载前端部署包'));
+
+    const form = h('div', { class: 'form-stack' },
+      h('div', { class: 'deploy-step' },
+        h('span', { class: 'deploy-step-icon' }, svgIcon('upload')),
+        h('div', {},
+          h('h3', {}, '下载并部署前端'),
+          h('p', { class: 'muted' },
+            '部署包包含前端静态文件与当前站点配置。解压后上传到 Cloudflare Pages，或任意静态托管服务。'))),
+      h('ol', { class: 'deploy-steps' },
+        h('li', {}, h('strong', {}, '下载部署包'), h('span', {}, '点击下方按钮，保存 mote-frontend.zip。')),
+        h('li', {}, h('strong', {}, '上传到 Cloudflare Pages'),
+          h('span', {}, '在 Cloudflare Dashboard 创建 Pages 项目，上传解压后的文件夹；构建命令留空，输出目录为根目录。')),
+        h('li', {}, h('strong', {}, '绑定域名并填写到设置'),
+          h('span', {}, '首次部署完成后，将 Pages 域名填入「前端域名」。稍后也可以在设置页修改。'))),
+      h('div', { class: 'deploy-actions' },
+        downloadLink,
+        h('a', {
+          class: 'btn btn-secondary',
+          href: 'https://dash.cloudflare.com/',
+          target: '_blank',
+          rel: 'noopener noreferrer',
+        }, svgIcon('external'), h('span', {}, '打开 Cloudflare Dashboard'))),
+      h('div', { class: 'notice notice-info' }, svgIcon('info'),
+        h('span', {}, '如果前端暂时不部署，也可以先完成后台初始化，之后随时在设置页重新下载部署包。')),
+      h('div', { class: 'setup-actions' },
+        h('div', { class: 'setup-actions-left' },
+          h('a', { class: 'btn btn-ghost', href: '#', onClick: (event) => { event.preventDefault(); goTo(2); } }, '上一步')),
+        h('div', { class: 'setup-actions-right' }, finishBtn)));
+
+    async function finishSetup() {
+      const ok = await confirmDialog({
+        title: '完成初始化',
+        message: '完成初始化后，初始化向导将不再可用。请确认已经下载并妥善保存前端部署包。',
+        confirmText: '完成初始化',
+        cancelText: '再检查一下',
+      });
+      if (!ok) return;
+      setButtonBusy(finishBtn, true, '正在完成…');
+      try {
+        const res = await api('/api/setup/finish', { method: 'POST' });
+        toast('初始化完成，欢迎使用 Mote！', 'success');
+        const redirect = (res.data && res.data.redirect) || '/admin/';
+        window.setTimeout(() => { location.href = redirect; }, 450);
+      } catch (err) {
+        if (err.code === 'already_initialized') {
+          location.href = '/admin/';
+          return;
+        }
+        handleError(err);
+        setButtonBusy(finishBtn, false);
+      }
+    }
+
+    return form;
+  }
+
+  const layout = h('div', { class: 'setup-layout' },
+    tokenPanel,
+    h('div', { class: 'setup-progress card' }, stepper),
+    bodyCard);
+
+  appRoot().replaceChildren(setupPageShell(layout));
+}
+
+const SETUP_STEP_DESCRIPTIONS = {
+  site: '先告诉 Mote 你的站点叫什么、从哪里访问。之后都可以在设置里修改。',
+  database: '选择数据存储方式。SQLite 适合大多数个人站点，MySQL 适合已有数据库的环境。',
+  admin: '创建用于登录管理后台的账号。这是唯一的超级管理员。',
+  frontend: '下载前端部署包并上传到 Cloudflare Pages，然后完成初始化。',
+};
+
+function buildSetupTokenPanel() {
+  const input = h('input', {
+    class: 'input',
+    type: 'password',
+    value: state.setupToken,
+    placeholder: '启动服务时配置的安装令牌',
+    autocomplete: 'off',
+  });
+  const saveBtn = button('保存令牌', {
+    variant: 'secondary',
+    size: 'sm',
+    onClick: () => {
+      setSetupToken(input.value);
+      toast(state.setupToken ? '安装令牌已保存' : '已清除安装令牌', 'success');
+      renderSetup();
+    },
+  });
+  return h('div', { class: 'notice notice-warning setup-token' },
+    svgIcon('key'),
+    h('div', { class: 'setup-token-body' },
+      h('strong', {}, '需要安装令牌'),
+      h('p', { class: 'muted small' }, '服务端启用了安装令牌保护。请填写启动时设置的令牌，所有初始化请求会自动携带。'),
+      h('div', { class: 'setup-token-input' }, input, saveBtn)));
+}
+
+function renderSetupComplete(status) {
+  setDocumentTitle('初始化完成');
+  const card = h('div', { class: 'setup-card card setup-complete' },
+    h('span', { class: 'setup-complete-icon' }, svgIcon('check-circle')),
+    h('h1', {}, '初始化完成'),
+    h('p', { class: 'muted' }, 'Mote 已经准备就绪。现在可以登录管理后台，开始写第一篇文章。'),
+    h('dl', { class: 'info-list compact' },
+      h('div', { class: 'info-item' }, h('dt', {}, '版本'), h('dd', { class: 'mono' }, status.version || '—')),
+      h('div', { class: 'info-item' }, h('dt', {}, '站点'), h('dd', {}, (status.site && status.site.name) || 'Mote'))),
+    h('div', { class: 'setup-actions setup-complete-actions' },
+      h('a', { class: 'btn btn-primary btn-lg', href: '/admin/' }, '进入管理后台')));
+  appRoot().replaceChildren(setupPageShell(card));
+}
+
+/* ------------------------------------------------------------------ */
+/* Shell                                                               */
+/* ------------------------------------------------------------------ */
+
+const NAV_SECTIONS = [
+  {
+    label: '概览',
+    items: [{ key: 'dashboard', label: '仪表盘', icon: 'grid', href: '#/dashboard' }],
+  },
+  {
+    label: '内容',
+    items: [
+      { key: 'posts', label: '文章', icon: 'file', href: '#/posts' },
+      { key: 'categories', label: '分类', icon: 'folder', href: '#/categories' },
+      { key: 'tags', label: '标签', icon: 'tag', href: '#/tags' },
+      { key: 'moments', label: '瞬间', icon: 'zap', href: '#/moments' },
+      { key: 'pages', label: '页面', icon: 'page', href: '#/pages' },
+      { key: 'nav', label: '导航', icon: 'compass', href: '#/nav' },
+    ],
+  },
+  {
+    label: '互动',
+    items: [{ key: 'comments', label: '评论', icon: 'message', href: '#/comments' }],
+  },
+  {
+    label: '媒体',
+    items: [{ key: 'media', label: '媒体库', icon: 'image', href: '#/media' }],
+  },
+  {
+    label: '系统',
+    items: [{ key: 'settings', label: '设置', icon: 'sliders', href: '#/settings' }],
+  },
+];
+
+let shell = null;
+let routeToken = 0;
+
+function renderShell() {
+  if (!state.me) {
+    renderLogin();
+    return;
+  }
+
+  const sidebar = h('aside', { class: 'sidebar', id: 'admin-sidebar', 'aria-label': '管理导航' },
+    h('div', { class: 'sidebar-head' },
+      h('a', { class: 'brand', href: '#/dashboard' },
+        h('span', { class: 'brand-mark', 'aria-hidden': 'true' }, 'M'),
+        h('span', { class: 'brand-copy' },
+          h('strong', { class: 'brand-name' }, 'Mote'),
+          h('span', { class: 'brand-sub' }, '管理后台')))),
+    h('nav', { class: 'sidebar-nav' },
+      NAV_SECTIONS.map((section) => h('div', { class: 'nav-section' },
+        h('p', { class: 'nav-section-label' }, section.label),
+        section.items.map((item) => h('a', {
+          class: 'nav-link',
+          href: item.href,
+          dataset: { nav: item.key },
+        }, svgIcon(item.icon), h('span', {}, item.label)))))),
+    h('div', { class: 'sidebar-foot' },
+      h('div', { class: 'user-chip' },
+        h('span', { class: 'avatar', 'aria-hidden': 'true' }, (state.me.username || 'A').slice(0, 1).toUpperCase()),
+        h('div', { class: 'user-meta' },
+          h('strong', {}, state.me.username || '管理员'),
+          h('span', { class: 'muted small' }, '超级管理员'))),
+      button('退出登录', {
+        icon: 'logout',
+        variant: 'ghost',
+        size: 'sm',
+        className: 'logout-btn',
+        ariaLabel: '退出登录',
+        title: '退出登录',
+        onClick: logout,
+      })));
+
+  const scrim = h('div', { class: 'sidebar-scrim', hidden: true });
+  const menuBtn = h('button', {
+    type: 'button',
+    class: 'icon-btn menu-btn',
+    'aria-label': '打开导航菜单',
+    'aria-controls': 'admin-sidebar',
+    'aria-expanded': 'false',
+    onClick: () => toggleDrawer(true),
+  }, svgIcon('menu'));
+
+  const titleEl = h('h1', { class: 'topbar-title' }, '仪表盘');
+  const subtitleEl = h('p', { class: 'topbar-sub' }, '');
+  const topbar = h('header', { class: 'topbar' },
+    h('div', { class: 'topbar-left' }, menuBtn,
+      h('div', { class: 'topbar-heading' },
+        h('span', { class: 'topbar-kicker' }, '管理后台'),
+        titleEl,
+        subtitleEl)),
+    h('div', { class: 'topbar-actions' },
+      h('a', {
+        class: 'btn btn-secondary btn-sm',
+        href: '/',
+        target: '_blank',
+        rel: 'noopener noreferrer',
+      }, svgIcon('external'), h('span', { class: 'btn-label' }, '查看站点'))));
+
+  const main = h('main', { class: 'content', id: 'main-content', tabindex: '-1' });
+  const shellEl = h('div', { class: 'admin-shell' }, sidebar, scrim,
+    h('div', { class: 'main-wrap' }, topbar, main));
+  appRoot().replaceChildren(shellEl);
+
+  shell = { shellEl, sidebar, scrim, menuBtn, main, titleEl, subtitleEl };
+
+  menuBtn.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') toggleDrawer(false);
+  });
+  scrim.addEventListener('click', () => toggleDrawer(false));
+  document.addEventListener('keydown', onShellKeydown);
+
+  renderRoute();
+}
+
+function onShellKeydown(event) {
+  if (event.key === 'Escape' && shell && shell.shellEl.classList.contains('nav-open')) {
+    toggleDrawer(false);
+    if (shell.menuBtn) shell.menuBtn.focus();
+  }
+}
+
+function toggleDrawer(open) {
+  if (!shell) return;
+  shell.shellEl.classList.toggle('nav-open', open);
+  shell.scrim.hidden = !open;
+  shell.menuBtn.setAttribute('aria-expanded', String(open));
+  shell.menuBtn.setAttribute('aria-label', open ? '关闭导航菜单' : '打开导航菜单');
+  if (open) {
+    const first = shell.sidebar.querySelector('.nav-link');
+    if (first) first.focus();
+  }
+}
+
+function closeDrawer() {
+  if (!shell) return;
+  shell.shellEl.classList.remove('nav-open');
+  shell.scrim.hidden = true;
+  shell.menuBtn.setAttribute('aria-expanded', 'false');
+  shell.menuBtn.setAttribute('aria-label', '打开导航菜单');
+}
+
+async function logout() {
+  try {
+    await api('/api/auth/logout', { method: 'POST' });
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+  state.me = null;
+  shell = null;
+  history.replaceState(null, '', loginPath());
+  renderLogin({ message: '已安全退出登录。' });
+}
+
+/* ------------------------------------------------------------------ */
+/* Router                                                              */
+/* ------------------------------------------------------------------ */
+
+function matchRoute(segments) {
+  for (const route of ROUTES) {
+    if (route.path.length !== segments.length) continue;
+    const params = {};
+    let matched = true;
+    for (let i = 0; i < route.path.length; i += 1) {
+      const part = route.path[i];
+      if (part.startsWith(':')) {
+        params[part.slice(1)] = decodeURIComponent(segments[i]);
+      } else if (part !== segments[i]) {
+        matched = false;
+        break;
+      }
+    }
+    if (matched) return { route, params };
+  }
+  return null;
+}
+
+function routeForNav(navKey) {
+  for (const section of NAV_SECTIONS) {
+    for (const item of section.items) {
+      if (item.key === navKey) return item;
+    }
+  }
+  return null;
+}
+
+async function renderRoute() {
+  if (!shell) return;
+  const token = ++routeToken;
+  const parsed = parseHash();
+  const match = matchRoute(parsed.segments);
+  const route = match ? match.route : null;
+
+  const navItem = route ? routeForNav(route.nav) : null;
+  shell.titleEl.textContent = route ? route.title : '页面不存在';
+  shell.subtitleEl.textContent = route ? route.subtitle || '' : '';
+  shell.subtitleEl.hidden = !route || !route.subtitle;
+  document.title = route ? `${route.title} · Mote 管理后台` : '页面不存在 · Mote 管理后台';
+
+  for (const link of shell.sidebar.querySelectorAll('.nav-link')) {
+    const active = Boolean(navItem && link.dataset.nav === navItem.key);
+    link.classList.toggle('is-active', active);
+    if (active) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
+  }
+
+  if (!route) {
+    shell.main.replaceChildren(h('div', { class: 'state-block state-empty' },
+      h('span', { class: 'state-icon' }, svgIcon('compass')),
+      h('h2', { class: 'state-title' }, '页面不存在'),
+      h('p', { class: 'state-desc' }, '你访问的后台页面可能已被移动或删除。'),
+      h('div', { class: 'state-action' },
+        button('返回仪表盘', { variant: 'primary', onClick: () => navigate('#/dashboard') }))));
+    return;
+  }
+
+  shell.main.replaceChildren(loadingState('正在加载…'));
+  try {
+    const node = await route.render({
+      query: parsed.query,
+      params: match.params,
+      ctx: {
+        reload: () => renderRoute(),
+        navigate,
+      },
+    });
+    if (token !== routeToken) return;
+    shell.main.replaceChildren(node);
+  } catch (err) {
+    if (token !== routeToken) return;
+    if (err && err.status === 401) return;
+    shell.main.replaceChildren(errorState(err, () => renderRoute()));
+  }
+  shell.main.focus({ preventScroll: true });
+  window.scrollTo({ top: 0, behavior: 'auto' });
+  closeDrawer();
+}
+
+/* ------------------------------------------------------------------ */
+/* Dashboard                                                           */
+/* ------------------------------------------------------------------ */
+
+const STAT_DEFS = [
+  { key: 'posts', label: '文章', icon: 'file', href: '#/posts', tone: 'blue' },
+  { key: 'drafts', label: '草稿', icon: 'edit', href: '#/posts?status=draft', tone: 'amber' },
+  { key: 'moments', label: '瞬间', icon: 'zap', href: '#/moments', tone: 'violet' },
+  { key: 'pages', label: '页面', icon: 'page', href: '#/pages', tone: 'teal' },
+  { key: 'categories', label: '分类', icon: 'folder', href: '#/categories', tone: 'blue' },
+  { key: 'tags', label: '标签', icon: 'tag', href: '#/tags', tone: 'violet' },
+  { key: 'nav_groups', label: '导航分组', icon: 'compass', href: '#/nav', tone: 'teal' },
+  { key: 'nav_items', label: '导航链接', icon: 'link', href: '#/nav', tone: 'amber' },
+  { key: 'comments_pending', label: '待审评论', icon: 'message', href: '#/comments?status=pending', tone: 'rose' },
+  { key: 'media', label: '媒体', icon: 'image', href: '#/media', tone: 'blue' },
+];
+
+function dashboardIntro(username) {
+  return h('section', { class: 'page-intro' },
+    h('div', {},
+      h('p', { class: 'eyebrow' }, '欢迎回来'),
+      h('h2', {}, `你好，${username || '管理员'}`),
+      h('p', { class: 'muted' }, '这是站点的实时概览。可以从下方快速进入内容管理。')),
+    h('div', { class: 'quick-actions' },
+      linkButton('写文章', '#/posts/new', { variant: 'primary', icon: 'plus' }),
+      linkButton('上传媒体', '#/media', { icon: 'upload' }),
+      linkButton('查看站点', '/', { icon: 'external', target: '_blank' })));
+}
+
+function updateBanner(update) {
+  const release = safeHref(update.release_url);
+  return h('section', { class: 'update-banner' },
+    h('span', { class: 'update-banner-icon' }, svgIcon('spark')),
+    h('div', { class: 'update-banner-body' },
+      h('strong', {}, `发现新版本 ${update.latest || ''}`),
+      h('p', {}, '建议先阅读发布说明并备份数据，再进行升级。'),
+      update.release_notes
+        ? h('details', { class: 'release-notes' },
+          h('summary', {}, '查看发布说明'),
+          h('pre', {}, update.release_notes))
+        : null),
+    h('div', { class: 'update-banner-action' },
+      release ? linkButton('前往 Release', release, {
+        variant: 'primary',
+        icon: 'external',
+        target: '_blank',
+      }) : null,
+      update.checked_at ? h('span', { class: 'muted small' }, `检查于 ${formatRelative(update.checked_at)}`) : null));
+}
+
+function statsGrid(stats) {
+  return h('div', { class: 'stats-grid' }, STAT_DEFS.map((def) => {
+    const value = Number(stats[def.key] || 0);
+    const highlight = def.key === 'comments_pending' && value > 0;
+    return h('a', {
+      class: `stat-card card tone-${def.tone} ${highlight ? 'is-alert' : ''}`.trim(),
+      href: def.href,
+    },
+    h('span', { class: 'stat-icon' }, svgIcon(def.icon)),
+    h('span', { class: 'stat-value' }, formatNumber(value)),
+    h('span', { class: 'stat-label' }, def.label),
+    highlight ? h('span', { class: 'stat-hint' }, '需要处理') : null);
+  }));
+}
+
+function versionCard(version, ctx) {
+  const resultLine = h('p', { class: 'muted small update-check-line', 'aria-live': 'polite' });
+  const checkBtn = button('检查更新', { icon: 'refresh', size: 'sm' });
+  checkBtn.addEventListener('click', async () => {
+    setButtonBusy(checkBtn, true, '检查中…');
+    resultLine.textContent = '';
+    try {
+      const res = await api('/api/admin/update/check', { method: 'POST' });
+      const data = res.data || {};
+      if (!data.enabled) {
+        resultLine.textContent = '当前构建未启用更新检查。';
+      } else if (data.state && data.state.has_update) {
+        resultLine.textContent = `发现新版本 ${data.state.latest || ''}，正在刷新…`;
+        toast('发现新版本', 'success');
+        ctx.reload();
+      } else if (data.state && data.state.error) {
+        resultLine.textContent = `检查失败：${data.state.error}`;
+      } else {
+        resultLine.textContent = '当前已是最新版本。';
+        toast('已是最新版本', 'success');
+      }
+    } catch (err) {
+      resultLine.textContent = err.message;
+      toast(err.message, 'error');
+    } finally {
+      setButtonBusy(checkBtn, false);
+    }
+  });
+
+  return h('section', { class: 'card info-card' },
+    h('div', { class: 'card-header' },
+      h('div', {},
+        h('h2', { class: 'card-title' }, '版本信息'),
+        h('p', { class: 'card-desc' }, '当前运行的 Mote 构建。')),
+      h('div', { class: 'card-actions' }, checkBtn)),
+    h('div', { class: 'card-body' },
+      h('dl', { class: 'info-list' },
+        h('div', { class: 'info-item' }, h('dt', {}, '版本'), h('dd', { class: 'mono' }, version.display || version.version || '—')),
+        h('div', { class: 'info-item' }, h('dt', {}, '提交'), h('dd', { class: 'mono' }, (version.commit || '—').slice(0, 12))),
+        h('div', { class: 'info-item' }, h('dt', {}, '构建时间'), h('dd', { class: 'mono' }, version.build_date || '—'))),
+      resultLine));
+}
+
+function systemCard(system) {
+  return h('section', { class: 'card info-card' },
+    h('div', { class: 'card-header' },
+      h('div', {},
+        h('h2', { class: 'card-title' }, '系统信息'),
+        h('p', { class: 'card-desc' }, '数据库与运行环境。'))),
+    h('div', { class: 'card-body' },
+      h('dl', { class: 'info-list' },
+        h('div', { class: 'info-item' }, h('dt', {}, '数据库'), h('dd', {}, system.database || '—')),
+        h('div', { class: 'info-item' }, h('dt', {}, '连接'), h('dd', {}, describeSummary(system.database_summary))),
+        h('div', { class: 'info-item' }, h('dt', {}, '运行环境'), h('dd', { class: 'mono' }, system.go_version || '—')),
+        h('div', { class: 'info-item' }, h('dt', {}, '时区'), h('dd', {}, system.timezone || '—')),
+        h('div', { class: 'info-item' }, h('dt', {}, '服务器时间'), h('dd', {}, formatDateTime(system.server_time))),
+        h('div', { class: 'info-item' }, h('dt', {}, '数据目录'), h('dd', { class: 'mono break-all' }, system.data_dir || '—')))));
+}
+
+async function dashboardPage({ ctx }) {
+  const res = await api('/api/admin/stats');
+  const data = res.data || {};
+  const stats = data.stats || {};
+  const version = data.version || {};
+  const system = data.system || {};
+  const update = data.update;
+
+  const root = h('div', { class: 'page-stack dashboard' });
+  if (update && update.has_update) root.append(updateBanner(update));
+  root.append(dashboardIntro(state.me && state.me.username));
+  root.append(statsGrid(stats));
+
+  const lower = h('div', { class: 'dashboard-grid' });
+  lower.append(versionCard(version, ctx));
+  lower.append(systemCard(system));
+  root.append(lower);
+
+  if (update && update.error) {
+    root.append(h('div', { class: 'notice notice-warning' }, svgIcon('alert-circle'),
+      h('span', {}, `更新检查失败：${update.error}`)));
+  }
+  return root;
+}
+
+/* ------------------------------------------------------------------ */
+/* Boot                                                                */
+/* ------------------------------------------------------------------ */
+
+const ROUTES = [
+  {
+    path: ['dashboard'],
+    title: '仪表盘',
+    subtitle: '站点内容与运行状态概览',
+    nav: 'dashboard',
+    render: dashboardPage,
+  },
+  ...contentRoutes,
+  ...navRoutes,
+  ...systemRoutes,
+];
+
+let booted = false;
+
+function onUnauthorized() {
+  if (!state.me) return;
+  state.me = null;
+  shell = null;
+  toast('登录已过期，请重新登录。', 'error');
+  renderLogin({ error: '登录已过期，请重新登录。' });
+}
+
+function onHashChange() {
+  if (isSetupPath()) return;
+  if (!state.me) return;
+  if (!shell) renderShell();
+  else renderRoute();
+}
+
+function onSkipLinkClick(event) {
+  const link = event.target instanceof Element ? event.target.closest('.skip-link') : null;
+  if (!link) return;
+  event.preventDefault();
+  const main = document.getElementById('main-content');
+  if (main) main.focus();
+}
+
+async function boot() {
+  if (booted) return;
+  booted = true;
+  window.addEventListener('mote:unauthorized', onUnauthorized);
+  window.addEventListener('hashchange', onHashChange);
+  document.addEventListener('click', onSkipLinkClick);
+
+  if (isSetupPath()) {
+    await renderSetup();
+    return;
+  }
+
+  renderBootLoading();
+  try {
+    const res = await api('/api/auth/me');
+    const data = res.data || {};
+    if (!data.authenticated) {
+      renderLogin();
+      return;
+    }
+    state.me = data.admin || { username: data.username || '管理员' };
+    if (!location.hash || location.hash === '#') {
+      history.replaceState(null, '', `${location.pathname}${location.search}#/dashboard`);
+    }
+    renderShell();
+  } catch (err) {
+    renderLogin({ error: err.message });
+  }
+}
+
+boot();

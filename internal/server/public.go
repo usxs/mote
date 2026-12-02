@@ -1,0 +1,441 @@
+package server
+
+import (
+	"errors"
+	"fmt"
+	"net/http"
+	"net/mail"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/usxs/mote/internal/store"
+	"github.com/usxs/mote/internal/textutil"
+)
+
+// ---------------- Site / metadata ----------------
+
+func (s *Server) handlePublicSite(w http.ResponseWriter, r *http.Request) {
+	sc, err := s.siteSettings()
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	st := s.db()
+	payload := map[string]any{
+		"site":        sc,
+		"version":     versionPayload(),
+		"initialized": s.configSnapshot().Initialized,
+	}
+	if st != nil {
+		if stats, err := st.Stats(r.Context()); err == nil {
+			payload["counts"] = map[string]any{
+				"posts": stats.Posts, "moments": stats.Moments, "pages": stats.Pages,
+				"categories": stats.Categories, "tags": stats.Tags,
+			}
+		}
+	}
+	writeOK(w, payload, nil)
+}
+
+// ---------------- Posts ----------------
+
+func (s *Server) handlePublicPosts(w http.ResponseWriter, r *http.Request) {
+	st := s.requireStore(w)
+	if st == nil {
+		return
+	}
+	sc, _ := s.siteSettings()
+	page := queryInt(r, "page", 1, 1, 100000)
+	limit := queryInt(r, "limit", sc.PostsPerPage, 1, 50)
+	opt := store.ListOptions{
+		Page: page, Limit: limit,
+		Query:    strings.TrimSpace(r.URL.Query().Get("q")),
+		Category: strings.TrimSpace(r.URL.Query().Get("category")),
+		Tag:      strings.TrimSpace(r.URL.Query().Get("tag")),
+	}
+	posts, meta, err := st.ListPosts(r.Context(), opt, true)
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	writeOK(w, posts, map[string]any{"pagination": meta, "filters": map[string]string{
+		"category": opt.Category, "tag": opt.Tag, "q": opt.Query,
+	}})
+}
+
+func (s *Server) handlePublicPost(w http.ResponseWriter, r *http.Request) {
+	st := s.requireStore(w)
+	if st == nil {
+		return
+	}
+	slug := strings.TrimSpace(r.PathValue("slug"))
+	post, err := st.GetPost(r.Context(), slug, true)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			writeFail(w, http.StatusNotFound, "not_found", "文章不存在")
+			return
+		}
+		writeStoreError(w, err)
+		return
+	}
+	st.IncrementPostViews(r.Context(), post.ID)
+	post.Views++
+	neighbors, err := st.PostNeighbors(r.Context(), post)
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	comments, err := st.CountApprovedComments(r.Context(), post.ID)
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	sc, _ := s.siteSettings()
+	writeOK(w, post, map[string]any{
+		"neighbors":        neighbors,
+		"comments_count":   comments,
+		"comments_enabled": sc.CommentsEnabled && post.AllowComments,
+	})
+}
+
+// ---------------- Comments ----------------
+
+type publicComment struct {
+	ID        int64  `json:"id"`
+	PostID    int64  `json:"post_id"`
+	ParentID  *int64 `json:"parent_id"`
+	Name      string `json:"name"`
+	Content   string `json:"content"`
+	CreatedAt int64  `json:"created_at"`
+}
+
+func (s *Server) handlePublicComments(w http.ResponseWriter, r *http.Request) {
+	st := s.requireStore(w)
+	if st == nil {
+		return
+	}
+	post, err := st.GetPost(r.Context(), strings.TrimSpace(r.PathValue("slug")), true)
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	comments, err := st.ListPostComments(r.Context(), post.ID)
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	out := make([]publicComment, 0, len(comments))
+	for _, c := range comments {
+		out = append(out, publicComment{ID: c.ID, PostID: c.PostID, ParentID: c.ParentID, Name: c.Name, Content: c.Content, CreatedAt: c.CreatedAt})
+	}
+	sc, _ := s.siteSettings()
+	writeOK(w, out, map[string]any{
+		"comments_enabled":    sc.CommentsEnabled && post.AllowComments,
+		"moderation_required": sc.CommentsModeration,
+	})
+}
+
+type commentSubmission struct {
+	Name     string `json:"name"`
+	Email    string `json:"email"`
+	Content  string `json:"content"`
+	ParentID *int64 `json:"parent_id"`
+	Website  string `json:"website"` // honeypot, must stay empty
+}
+
+func (s *Server) handlePublicCommentCreate(w http.ResponseWriter, r *http.Request) {
+	st := s.requireStore(w)
+	if st == nil {
+		return
+	}
+	sc, _ := s.siteSettings()
+	if !sc.CommentsEnabled {
+		s.forbidden(w, "comments_disabled")
+		return
+	}
+	post, err := st.GetPost(r.Context(), strings.TrimSpace(r.PathValue("slug")), true)
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	if !post.AllowComments {
+		s.forbidden(w, "comments_disabled")
+		return
+	}
+	ip := clientIP(r)
+	if !s.commentLimiter.allow("comment:" + ip) {
+		writeFail(w, http.StatusTooManyRequests, "rate_limited", "留言太频繁，请稍后再试")
+		return
+	}
+	var req commentSubmission
+	if !decodeJSON(w, r, &req, 16<<10) {
+		return
+	}
+	if strings.TrimSpace(req.Website) != "" {
+		// Silently accept bots into a dead end.
+		writeCreated(w, map[string]any{"status": "pending", "message": "留言已提交，等待审核。"})
+		return
+	}
+	req.Name = strings.TrimSpace(req.Name)
+	req.Content = strings.TrimSpace(req.Content)
+	if n := len([]rune(req.Name)); n < 1 || n > 40 {
+		s.badRequest(w, "昵称长度需在 1 到 40 个字符之间")
+		return
+	}
+	if n := len([]rune(req.Content)); n < 2 || n > 2000 {
+		s.badRequest(w, "留言长度需在 2 到 2000 个字符之间")
+		return
+	}
+	if req.Email != "" {
+		if len(req.Email) > 160 {
+			s.badRequest(w, "邮箱地址过长")
+			return
+		}
+		if _, err := mail.ParseAddress(req.Email); err != nil {
+			s.badRequest(w, "邮箱格式不正确")
+			return
+		}
+	}
+	if req.ParentID != nil {
+		parent, err := st.GetComment(r.Context(), *req.ParentID)
+		if err != nil || parent.PostID != post.ID || parent.Status != "approved" {
+			s.badRequest(w, "回复的留言不存在")
+			return
+		}
+	}
+	comment, err := st.CreateComment(r.Context(), post.ID, store.CommentInput{
+		Name: req.Name, Email: req.Email, Content: req.Content, ParentID: req.ParentID,
+	}, ip, textTruncate(r.UserAgent(), 180))
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	if !sc.CommentsModeration {
+		if err := st.UpdateCommentStatus(r.Context(), comment.ID, "approved"); err == nil {
+			comment.Status = "approved"
+		}
+	}
+	message := "留言已提交，等待审核。"
+	if comment.Status == "approved" {
+		message = "留言已发布。"
+	}
+	writeCreated(w, map[string]any{"status": comment.Status, "message": message})
+}
+
+// ---------------- Taxonomy ----------------
+
+func (s *Server) handlePublicCategories(w http.ResponseWriter, r *http.Request) {
+	st := s.requireStore(w)
+	if st == nil {
+		return
+	}
+	items, err := st.ListCategories(r.Context(), true)
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	writeOK(w, items, nil)
+}
+
+func (s *Server) handlePublicTags(w http.ResponseWriter, r *http.Request) {
+	st := s.requireStore(w)
+	if st == nil {
+		return
+	}
+	items, err := st.ListTags(r.Context(), true)
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	writeOK(w, items, nil)
+}
+
+// ---------------- Moments / pages ----------------
+
+func (s *Server) handlePublicMoments(w http.ResponseWriter, r *http.Request) {
+	st := s.requireStore(w)
+	if st == nil {
+		return
+	}
+	items, err := st.ListMoments(r.Context(), true)
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	writeOK(w, items, nil)
+}
+
+func (s *Server) handlePublicPages(w http.ResponseWriter, r *http.Request) {
+	st := s.requireStore(w)
+	if st == nil {
+		return
+	}
+	items, err := st.ListPages(r.Context(), true)
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	writeOK(w, items, nil)
+}
+
+func (s *Server) handlePublicPage(w http.ResponseWriter, r *http.Request) {
+	st := s.requireStore(w)
+	if st == nil {
+		return
+	}
+	page, err := st.GetPage(r.Context(), strings.TrimSpace(r.PathValue("slug")), true)
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	writeOK(w, page, nil)
+}
+
+// ---------------- Navigation ----------------
+
+type navItemView struct {
+	ID          int64  `json:"id"`
+	GroupID     int64  `json:"group_id"`
+	Name        string `json:"name"`
+	URL         string `json:"url"`
+	Icon        string `json:"icon"`
+	Favicon     string `json:"favicon,omitempty"`
+	Initial     string `json:"initial"`
+	IconKind    string `json:"icon_kind"` // custom | favicon | initial
+	Description string `json:"description"`
+	Sort        int    `json:"sort"`
+}
+
+type navGroupView struct {
+	ID          int64         `json:"id"`
+	Name        string        `json:"name"`
+	Slug        string        `json:"slug"`
+	Description string        `json:"description"`
+	Sort        int           `json:"sort"`
+	Collapsed   bool          `json:"collapsed"`
+	ItemCount   int           `json:"item_count"`
+	Items       []navItemView `json:"items"`
+}
+
+func resolveNavItem(item store.NavItem) navItemView {
+	view := navItemView{
+		ID: item.ID, GroupID: item.GroupID, Name: item.Name, URL: item.URL,
+		Icon: item.Icon, Description: item.Description, Sort: item.Sort,
+		Initial: textutil.Initial(item.Name),
+	}
+	switch {
+	case strings.TrimSpace(item.Icon) != "":
+		view.IconKind = "custom"
+	case faviconURL(item.URL) != "":
+		view.Favicon = faviconURL(item.URL)
+		view.IconKind = "favicon"
+	default:
+		view.IconKind = "initial"
+	}
+	return view
+}
+
+func faviconURL(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" || strings.HasPrefix(raw, "/") || strings.HasPrefix(raw, "#") {
+		return ""
+	}
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return ""
+	}
+	return u.Scheme + "://" + u.Host + "/favicon.ico"
+}
+
+func (s *Server) handlePublicNav(w http.ResponseWriter, r *http.Request) {
+	st := s.requireStore(w)
+	if st == nil {
+		return
+	}
+	groups, err := st.ListNavGroups(r.Context())
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	out := make([]navGroupView, 0, len(groups))
+	for _, g := range groups {
+		view := navGroupView{ID: g.ID, Name: g.Name, Slug: g.Slug, Description: g.Description, Sort: g.Sort, Collapsed: g.Collapsed, ItemCount: len(g.Items)}
+		view.Items = make([]navItemView, 0, len(g.Items))
+		for _, item := range g.Items {
+			view.Items = append(view.Items, resolveNavItem(item))
+		}
+		out = append(out, view)
+	}
+	writeOK(w, out, nil)
+}
+
+func (s *Server) handlePublicNavGroup(w http.ResponseWriter, r *http.Request) {
+	st := s.requireStore(w)
+	if st == nil {
+		return
+	}
+	group, err := st.GetNavGroupBySlug(r.Context(), strings.TrimSpace(r.PathValue("slug")))
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	view := navGroupView{ID: group.ID, Name: group.Name, Slug: group.Slug, Description: group.Description, Sort: group.Sort, Collapsed: group.Collapsed, ItemCount: len(group.Items)}
+	view.Items = make([]navItemView, 0, len(group.Items))
+	for _, item := range group.Items {
+		view.Items = append(view.Items, resolveNavItem(item))
+	}
+	writeOK(w, view, nil)
+}
+
+// ---------------- Search / archive ----------------
+
+func (s *Server) handlePublicSearch(w http.ResponseWriter, r *http.Request) {
+	st := s.requireStore(w)
+	if st == nil {
+		return
+	}
+	q := strings.TrimSpace(r.URL.Query().Get("q"))
+	if q == "" {
+		s.badRequest(w, "请输入搜索关键词")
+		return
+	}
+	if n := len([]rune(q)); n > 100 {
+		s.badRequest(w, "搜索关键词不能超过 100 个字符")
+		return
+	}
+	limit := queryInt(r, "limit", 20, 1, 50)
+	items, err := st.Search(r.Context(), q, limit)
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	writeOK(w, items, map[string]any{"query": q, "count": len(items)})
+}
+
+func (s *Server) handlePublicArchive(w http.ResponseWriter, r *http.Request) {
+	st := s.requireStore(w)
+	if st == nil {
+		return
+	}
+	buckets, err := st.Archive(r.Context())
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	writeOK(w, buckets, nil)
+}
+
+// requireStore writes a consistent 503 and returns nil when the database is not
+// ready yet (fresh install before the database step).
+func (s *Server) requireStore(w http.ResponseWriter) *store.Store {
+	st := s.db()
+	if st == nil {
+		writeFail(w, http.StatusServiceUnavailable, "setup_required", "站点尚未初始化")
+	}
+	return st
+}
+
+func utcNow() time.Time { return time.Now().UTC() }
+
+var _ = fmt.Sprintf

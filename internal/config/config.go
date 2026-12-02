@@ -1,0 +1,201 @@
+// Package config loads and persists the small amount of state needed before and
+// around the database: where data lives, which database to use, and how far the
+// first-run wizard has progressed.
+package config
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+// Setup stages, in order. "done" means the instance is initialized.
+const (
+	StageSite     = "site"
+	StageDatabase = "database"
+	StageAdmin    = "admin"
+	StageFrontend = "frontend"
+	StageDone     = "done"
+)
+
+// Database describes the persistence backend. DSN is empty for the default
+// SQLite database (DataDir/mote.db).
+type Database struct {
+	Driver string `json:"driver"`
+	DSN    string `json:"dsn,omitempty"`
+}
+
+// SiteSetup is collected in step 1 of the wizard, before a database may exist.
+type SiteSetup struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Logo        string `json:"logo"`
+	FrontendURL string `json:"frontend_url"`
+	BackendURL  string `json:"backend_url"`
+}
+
+// Config is stored as JSON in DataDir/config.json.
+type Config struct {
+	Listen      string     `json:"listen"`
+	DataDir     string     `json:"data_dir"`
+	Database    Database   `json:"database"`
+	Initialized bool       `json:"initialized"`
+	SetupStage  string     `json:"setup_stage"`
+	PendingSite *SiteSetup `json:"pending_site,omitempty"`
+	CreatedAt   int64      `json:"created_at"`
+	UpdatedAt   int64      `json:"updated_at"`
+
+	path string
+}
+
+// Load reads config.json, creating an in-memory default on first run.
+// MOTE_DATA_DIR, MOTE_LISTEN, MOTE_DB_DRIVER and MOTE_DB_DSN take precedence.
+func Load() (*Config, error) {
+	dataDir := strings.TrimSpace(os.Getenv("MOTE_DATA_DIR"))
+	if dataDir == "" {
+		dataDir = "./data"
+	}
+	abs, err := filepath.Abs(dataDir)
+	if err != nil {
+		return nil, fmt.Errorf("resolve data dir: %w", err)
+	}
+	if err := os.MkdirAll(abs, 0o755); err != nil {
+		return nil, fmt.Errorf("create data dir %s: %w", abs, err)
+	}
+
+	cfg := &Config{
+		Listen:     ":8787",
+		DataDir:    abs,
+		Database:   Database{Driver: "sqlite"},
+		SetupStage: StageSite,
+		CreatedAt:  time.Now().Unix(),
+		UpdatedAt:  time.Now().Unix(),
+		path:       filepath.Join(abs, "config.json"),
+	}
+
+	raw, err := os.ReadFile(cfg.path)
+	switch {
+	case err == nil:
+		if len(strings.TrimSpace(string(raw))) > 0 {
+			if err := json.Unmarshal(raw, cfg); err != nil {
+				return nil, fmt.Errorf("parse %s: %w", cfg.path, err)
+			}
+		}
+	case errors.Is(err, os.ErrNotExist):
+		// First run.
+	default:
+		return nil, fmt.Errorf("read %s: %w", cfg.path, err)
+	}
+
+	// The data directory is authoritative for this process; it must not be
+	// silently inherited from a copied config file.
+	cfg.DataDir = abs
+	cfg.path = filepath.Join(abs, "config.json")
+	if cfg.CreatedAt == 0 {
+		cfg.CreatedAt = time.Now().Unix()
+	}
+	if cfg.UpdatedAt == 0 {
+		cfg.UpdatedAt = cfg.CreatedAt
+	}
+	if cfg.Listen == "" {
+		cfg.Listen = ":8787"
+	}
+	if cfg.Database.Driver == "" {
+		cfg.Database.Driver = "sqlite"
+	}
+	cfg.Database.Driver = strings.ToLower(strings.TrimSpace(cfg.Database.Driver))
+	if cfg.Database.Driver != "sqlite" && cfg.Database.Driver != "mysql" {
+		return nil, fmt.Errorf("unsupported database driver %q (want sqlite or mysql)", cfg.Database.Driver)
+	}
+	if cfg.Initialized {
+		cfg.SetupStage = StageDone
+	}
+	if cfg.SetupStage == "" {
+		cfg.SetupStage = StageSite
+	}
+
+	if v := strings.TrimSpace(os.Getenv("MOTE_LISTEN")); v != "" {
+		cfg.Listen = v
+	}
+	if v := strings.TrimSpace(os.Getenv("MOTE_DB_DRIVER")); v != "" {
+		v = strings.ToLower(v)
+		if v != "sqlite" && v != "mysql" {
+			return nil, fmt.Errorf("MOTE_DB_DRIVER=%q is not supported", v)
+		}
+		cfg.Database.Driver = v
+	}
+	if v, ok := os.LookupEnv("MOTE_DB_DSN"); ok {
+		cfg.Database.DSN = strings.TrimSpace(v)
+	}
+	return cfg, nil
+}
+
+// Save writes config.json atomically with owner-only permissions.
+func (c *Config) Save() error {
+	c.UpdatedAt = time.Now().Unix()
+	data, err := json.MarshalIndent(c, "", "  ")
+	if err != nil {
+		return err
+	}
+	data = append(data, '\n')
+	tmp := c.path + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, c.path); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	return nil
+}
+
+// Path returns the absolute config.json path.
+func (c *Config) Path() string { return c.path }
+
+// UploadsDir is where user media is stored.
+func (c *Config) UploadsDir() string { return filepath.Join(c.DataDir, "uploads") }
+
+// SQLitePath is the default database file used when DSN is empty.
+func (c *Config) SQLitePath() string { return filepath.Join(c.DataDir, "mote.db") }
+
+// DBSummary is safe for API responses (never includes credentials).
+func (c *Config) DBSummary() map[string]any {
+	summary := map[string]any{"driver": c.Database.Driver}
+	switch c.Database.Driver {
+	case "mysql":
+		summary["database"] = mysqlDatabaseName(c.Database.DSN)
+	case "sqlite":
+		name := c.SQLitePath()
+		if c.Database.DSN != "" && !strings.HasPrefix(c.Database.DSN, "file:") {
+			name = c.Database.DSN
+		}
+		summary["database"] = filepath.Base(name)
+	}
+	return summary
+}
+
+func mysqlDatabaseName(dsn string) string {
+	// DSN form: user:pass@tcp(host:port)/dbname?params
+	slash := strings.LastIndex(dsn, "/")
+	if slash < 0 || slash == len(dsn)-1 {
+		return "mysql"
+	}
+	name := dsn[slash+1:]
+	if q := strings.IndexByte(name, '?'); q >= 0 {
+		name = name[:q]
+	}
+	if name == "" {
+		return "mysql"
+	}
+	return name
+}
+
+// MarkInitialized advances the wizard to its terminal state.
+func (c *Config) MarkInitialized() {
+	c.Initialized = true
+	c.SetupStage = StageDone
+}

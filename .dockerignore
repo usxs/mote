@@ -1,0 +1,15 @@
+# Local build output and runtime data must never enter the image.
+.git
+.github
+.gitignore
+bin/
+data/
+dist/
+docs/
+*.db
+*.db-shm
+*.db-wal
+*.log
+.DS_Store
+node_modules/
+frontend/config.js

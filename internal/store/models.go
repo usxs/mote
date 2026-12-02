@@ -1,0 +1,274 @@
+package store
+
+// Content models. JSON field names are part of the public API contract and are
+// documented in docs/API.md and api/openapi.yaml.
+
+// Category groups posts.
+type Category struct {
+	ID          int64  `json:"id"`
+	Name        string `json:"name"`
+	Slug        string `json:"slug"`
+	Description string `json:"description"`
+	Sort        int    `json:"sort"`
+	PostCount   int    `json:"post_count"`
+	CreatedAt   int64  `json:"created_at"`
+	UpdatedAt   int64  `json:"updated_at"`
+}
+
+// Tag is a lightweight post label.
+type Tag struct {
+	ID        int64  `json:"id"`
+	Name      string `json:"name"`
+	Slug      string `json:"slug"`
+	PostCount int    `json:"post_count,omitempty"`
+	CreatedAt int64  `json:"created_at,omitempty"`
+}
+
+// Post is a long-form article.
+type Post struct {
+	ID             int64     `json:"id"`
+	Slug           string    `json:"slug"`
+	Title          string    `json:"title"`
+	Excerpt        string    `json:"excerpt"`
+	Content        string    `json:"content,omitempty"`
+	ContentHTML    string    `json:"content_html,omitempty"`
+	Cover          string    `json:"cover"`
+	CategoryID     *int64    `json:"category_id"`
+	Category       *Category `json:"category,omitempty"`
+	Tags           []Tag     `json:"tags"`
+	Status         string    `json:"status"`
+	Pinned         bool      `json:"pinned"`
+	AllowComments  bool      `json:"allow_comments"`
+	Views          int64     `json:"views"`
+	PublishedAt    int64     `json:"published_at"`
+	CreatedAt      int64     `json:"created_at"`
+	UpdatedAt      int64     `json:"updated_at"`
+	ReadingMinutes int       `json:"reading_minutes,omitempty"`
+}
+
+// PostInput is the writable shape accepted by admin endpoints.
+type PostInput struct {
+	Slug          string   `json:"slug"`
+	Title         string   `json:"title"`
+	Excerpt       string   `json:"excerpt"`
+	Content       string   `json:"content"`
+	Cover         string   `json:"cover"`
+	CategoryID    *int64   `json:"category_id"`
+	Tags          []string `json:"tags"`
+	Status        string   `json:"status"`
+	Pinned        bool     `json:"pinned"`
+	AllowComments *bool    `json:"allow_comments"`
+	PublishedAt   int64    `json:"published_at"`
+}
+
+// Moment is a short, social-style update.
+type Moment struct {
+	ID          int64    `json:"id"`
+	Content     string   `json:"content,omitempty"`
+	ContentHTML string   `json:"content_html,omitempty"`
+	Images      []string `json:"images"`
+	Status      string   `json:"status"`
+	CreatedAt   int64    `json:"created_at"`
+	UpdatedAt   int64    `json:"updated_at"`
+}
+
+// MomentInput is the writable moment shape.
+type MomentInput struct {
+	Content string   `json:"content"`
+	Images  []string `json:"images"`
+	Status  string   `json:"status"`
+}
+
+// Page is a standalone page such as About or Contact.
+type Page struct {
+	ID          int64  `json:"id"`
+	Slug        string `json:"slug"`
+	Title       string `json:"title"`
+	Content     string `json:"content,omitempty"`
+	ContentHTML string `json:"content_html,omitempty"`
+	Status      string `json:"status"`
+	CreatedAt   int64  `json:"created_at"`
+	UpdatedAt   int64  `json:"updated_at"`
+}
+
+// PageInput is the writable page shape.
+type PageInput struct {
+	Slug    string `json:"slug"`
+	Title   string `json:"title"`
+	Content string `json:"content"`
+	Status  string `json:"status"`
+}
+
+// NavGroup is a collapsible folder on the navigation page.
+type NavGroup struct {
+	ID          int64     `json:"id"`
+	Name        string    `json:"name"`
+	Slug        string    `json:"slug"`
+	Description string    `json:"description"`
+	Sort        int       `json:"sort"`
+	Collapsed   bool      `json:"collapsed"`
+	Items       []NavItem `json:"items,omitempty"`
+	ItemCount   int       `json:"item_count,omitempty"`
+	CreatedAt   int64     `json:"created_at"`
+	UpdatedAt   int64     `json:"updated_at"`
+}
+
+// NavItem is a link inside a navigation group. Icon resolution happens in the
+// API layer: custom icon -> site favicon.ico -> name initial.
+type NavItem struct {
+	ID          int64  `json:"id"`
+	GroupID     int64  `json:"group_id"`
+	Name        string `json:"name"`
+	URL         string `json:"url"`
+	Icon        string `json:"icon"`
+	Description string `json:"description"`
+	Sort        int    `json:"sort"`
+	CreatedAt   int64  `json:"created_at"`
+	UpdatedAt   int64  `json:"updated_at"`
+}
+
+// NavGroupInput is the writable group shape.
+type NavGroupInput struct {
+	Name        string `json:"name"`
+	Slug        string `json:"slug"`
+	Description string `json:"description"`
+	Sort        int    `json:"sort"`
+	Collapsed   bool   `json:"collapsed"`
+}
+
+// NavItemInput is the writable item shape.
+type NavItemInput struct {
+	GroupID     int64  `json:"group_id"`
+	Name        string `json:"name"`
+	URL         string `json:"url"`
+	Icon        string `json:"icon"`
+	Description string `json:"description"`
+	Sort        int    `json:"sort"`
+}
+
+// NavReorder carries the visual order from the drag-and-drop editor.
+type NavReorder struct {
+	GroupIDs []int64 `json:"group_ids"`
+	ItemIDs  []int64 `json:"item_ids"`
+}
+
+// Comment is a public comment or a pending submission.
+type Comment struct {
+	ID        int64  `json:"id"`
+	PostID    int64  `json:"post_id"`
+	PostTitle string `json:"post_title,omitempty"`
+	PostSlug  string `json:"post_slug,omitempty"`
+	ParentID  *int64 `json:"parent_id"`
+	Name      string `json:"name"`
+	Email     string `json:"email,omitempty"`
+	Content   string `json:"content"`
+	Status    string `json:"status"`
+	IP        string `json:"ip,omitempty"`
+	UserAgent string `json:"user_agent,omitempty"`
+	CreatedAt int64  `json:"created_at"`
+}
+
+// CommentInput is a public submission.
+type CommentInput struct {
+	PostID   int64  `json:"-"`
+	ParentID *int64 `json:"parent_id"`
+	Name     string `json:"name"`
+	Email    string `json:"email"`
+	Content  string `json:"content"`
+}
+
+// Media is an uploaded file.
+type Media struct {
+	ID        int64  `json:"id"`
+	Path      string `json:"path"`
+	Filename  string `json:"filename"`
+	MIME      string `json:"mime"`
+	Size      int64  `json:"size"`
+	Width     int    `json:"width,omitempty"`
+	Height    int    `json:"height,omitempty"`
+	CreatedAt int64  `json:"created_at"`
+}
+
+// Admin is the single-site administrator account.
+type Admin struct {
+	ID           int64  `json:"id"`
+	Username     string `json:"username"`
+	PasswordHash string `json:"-"`
+	CreatedAt    int64  `json:"created_at"`
+	UpdatedAt    int64  `json:"updated_at"`
+}
+
+// Session is a browser login session (token hashes only).
+type Session struct {
+	TokenHash  string `json:"-"`
+	AdminID    int64  `json:"-"`
+	Name       string `json:"name"`
+	IP         string `json:"ip"`
+	UserAgent  string `json:"user_agent"`
+	CreatedAt  int64  `json:"created_at"`
+	LastSeenAt int64  `json:"last_seen_at"`
+	ExpiresAt  int64  `json:"expires_at"`
+	Current    bool   `json:"current,omitempty"`
+}
+
+// APIKey is a machine credential for the admin API.
+type APIKey struct {
+	ID         int64  `json:"id"`
+	Name       string `json:"name"`
+	Prefix     string `json:"prefix"`
+	KeyHash    string `json:"-"`
+	Scope      string `json:"scope"`
+	CreatedAt  int64  `json:"created_at"`
+	LastUsedAt int64  `json:"last_used_at"`
+}
+
+// PageMeta is pagination metadata returned with list endpoints.
+type PageMeta struct {
+	Page       int `json:"page"`
+	Limit      int `json:"limit"`
+	Total      int `json:"total"`
+	TotalPages int `json:"total_pages"`
+}
+
+// ListOptions is shared by public and admin list endpoints.
+type ListOptions struct {
+	Page     int
+	Limit    int
+	Query    string
+	Status   string
+	Category string // category slug
+	Tag      string // tag slug
+}
+
+// Stats powers the admin dashboard.
+type Stats struct {
+	Posts           int64 `json:"posts"`
+	Drafts          int64 `json:"drafts"`
+	Moments         int64 `json:"moments"`
+	Pages           int64 `json:"pages"`
+	Categories      int64 `json:"categories"`
+	Tags            int64 `json:"tags"`
+	NavGroups       int64 `json:"nav_groups"`
+	NavItems        int64 `json:"nav_items"`
+	CommentsPending int64 `json:"comments_pending"`
+	Comments        int64 `json:"comments"`
+	Media           int64 `json:"media"`
+}
+
+// SearchResult is a mixed search hit for the public site.
+type SearchResult struct {
+	Type      string `json:"type"` // post | page | moment | nav
+	Title     string `json:"title"`
+	Slug      string `json:"slug,omitempty"`
+	URL       string `json:"url,omitempty"`
+	Excerpt   string `json:"excerpt"`
+	Group     string `json:"group,omitempty"`
+	CreatedAt int64  `json:"created_at,omitempty"`
+}
+
+// ArchiveBucket is a year/month counter for the archive page.
+type ArchiveBucket struct {
+	Year  int `json:"year"`
+	Month int `json:"month"`
+	Count int `json:"count"`
+}

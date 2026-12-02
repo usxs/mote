@@ -1,0 +1,579 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/usxs/mote/internal/markdown"
+	"github.com/usxs/mote/internal/textutil"
+)
+
+// ---------------- Moments ----------------
+
+func scanMoment(sc rowScanner) (*Moment, error) {
+	var (
+		m      Moment
+		images string
+	)
+	if err := sc.Scan(&m.ID, &m.Content, &m.ContentHTML, &images, &m.Status, &m.CreatedAt, &m.UpdatedAt); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	m.Images = []string{}
+	if images != "" {
+		_ = json.Unmarshal([]byte(images), &m.Images)
+	}
+	return &m, nil
+}
+
+func normalizeImages(images []string) []string {
+	out := make([]string, 0, len(images))
+	seen := map[string]bool{}
+	for _, raw := range images {
+		raw = strings.TrimSpace(raw)
+		if raw == "" || seen[raw] {
+			continue
+		}
+		seen[raw] = true
+		out = append(out, raw)
+		if len(out) >= 9 {
+			break
+		}
+	}
+	return out
+}
+
+// ListMoments returns moments, newest first.
+func (s *Store) ListMoments(ctx context.Context, public bool) ([]Moment, error) {
+	query := `SELECT id, content, content_html, images, status, created_at, updated_at FROM moments`
+	if public {
+		query += ` WHERE status = 'published'`
+	}
+	query += ` ORDER BY created_at DESC LIMIT 200`
+	rows, err := s.db.QueryContext(ctx, query)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Moment{}
+	for rows.Next() {
+		m, err := scanMoment(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *m)
+	}
+	return out, rows.Err()
+}
+
+// GetMoment returns one moment by id.
+func (s *Store) GetMoment(ctx context.Context, id int64) (*Moment, error) {
+	return scanMoment(s.db.QueryRowContext(ctx,
+		`SELECT id, content, content_html, images, status, created_at, updated_at FROM moments WHERE id = ?`, id))
+}
+
+// CreateMoment inserts a moment.
+func (s *Store) CreateMoment(ctx context.Context, in MomentInput) (*Moment, error) {
+	now := time.Now().Unix()
+	status := normalizeStatus(in.Status, "published", "draft")
+	images, _ := json.Marshal(normalizeImages(in.Images))
+	res, err := s.db.ExecContext(ctx, `
+		INSERT INTO moments (content, content_html, images, status, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?)`,
+		strings.TrimSpace(in.Content), markdown.Render(in.Content), string(images), status, now, now)
+	if err != nil {
+		return nil, err
+	}
+	id, _ := res.LastInsertId()
+	return s.GetMoment(ctx, id)
+}
+
+// UpdateMoment updates a moment.
+func (s *Store) UpdateMoment(ctx context.Context, id int64, in MomentInput) (*Moment, error) {
+	current, err := s.GetMoment(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	status := current.Status
+	if in.Status != "" {
+		status = normalizeStatus(in.Status, "published", "draft")
+	}
+	images, _ := json.Marshal(normalizeImages(in.Images))
+	_, err = s.db.ExecContext(ctx, `
+		UPDATE moments SET content = ?, content_html = ?, images = ?, status = ?, updated_at = ? WHERE id = ?`,
+		strings.TrimSpace(in.Content), markdown.Render(in.Content), string(images), status, time.Now().Unix(), id)
+	if err != nil {
+		return nil, err
+	}
+	return s.GetMoment(ctx, id)
+}
+
+// DeleteMoment removes a moment.
+func (s *Store) DeleteMoment(ctx context.Context, id int64) error {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM moments WHERE id = ?`, id)
+	if err != nil {
+		return err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// ---------------- Pages ----------------
+
+func scanPage(sc rowScanner) (*Page, error) {
+	var p Page
+	if err := sc.Scan(&p.ID, &p.Slug, &p.Title, &p.Content, &p.ContentHTML, &p.Status, &p.CreatedAt, &p.UpdatedAt); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	return &p, nil
+}
+
+// ListPages returns standalone pages.
+func (s *Store) ListPages(ctx context.Context, public bool) ([]Page, error) {
+	query := `SELECT id, slug, title, '' AS content, '' AS content_html, status, created_at, updated_at FROM pages`
+	if public {
+		query += ` WHERE status = 'published'`
+	}
+	query += ` ORDER BY id ASC`
+	rows, err := s.db.QueryContext(ctx, query)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Page{}
+	for rows.Next() {
+		p, err := scanPage(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *p)
+	}
+	return out, rows.Err()
+}
+
+// GetPage returns a full page by slug.
+func (s *Store) GetPage(ctx context.Context, slug string, public bool) (*Page, error) {
+	query := `SELECT id, slug, title, content, content_html, status, created_at, updated_at FROM pages WHERE slug = ?`
+	if public {
+		query += ` AND status = 'published'`
+	}
+	return scanPage(s.db.QueryRowContext(ctx, query, slug))
+}
+
+// GetPageByID returns a page for editing.
+func (s *Store) GetPageByID(ctx context.Context, id int64) (*Page, error) {
+	return scanPage(s.db.QueryRowContext(ctx,
+		`SELECT id, slug, title, content, content_html, status, created_at, updated_at FROM pages WHERE id = ?`, id))
+}
+
+// CreatePage inserts a page.
+func (s *Store) CreatePage(ctx context.Context, in PageInput) (*Page, error) {
+	now := time.Now().Unix()
+	base := strings.TrimSpace(in.Slug)
+	if base == "" {
+		base = LooseSlug(in.Title)
+	}
+	slug, err := s.uniqueSlug(ctx, "pages", LooseSlug(base), 0)
+	if err != nil {
+		return nil, err
+	}
+	status := normalizeStatus(in.Status, "draft", "published")
+	res, err := s.db.ExecContext(ctx, `
+		INSERT INTO pages (slug, title, content, content_html, status, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		slug, strings.TrimSpace(in.Title), in.Content, markdown.Render(in.Content), status, now, now)
+	if err != nil {
+		return nil, err
+	}
+	id, _ := res.LastInsertId()
+	return s.GetPageByID(ctx, id)
+}
+
+// UpdatePage updates a page.
+func (s *Store) UpdatePage(ctx context.Context, id int64, in PageInput) (*Page, error) {
+	current, err := s.GetPageByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	base := strings.TrimSpace(in.Slug)
+	if base == "" {
+		base = current.Slug
+	}
+	slug, err := s.uniqueSlug(ctx, "pages", LooseSlug(base), id)
+	if err != nil {
+		return nil, err
+	}
+	status := normalizeStatus(in.Status, "draft", "published")
+	_, err = s.db.ExecContext(ctx, `
+		UPDATE pages SET slug = ?, title = ?, content = ?, content_html = ?, status = ?, updated_at = ? WHERE id = ?`,
+		slug, strings.TrimSpace(in.Title), in.Content, markdown.Render(in.Content), status, time.Now().Unix(), id)
+	if err != nil {
+		return nil, err
+	}
+	return s.GetPageByID(ctx, id)
+}
+
+// DeletePage removes a page.
+func (s *Store) DeletePage(ctx context.Context, id int64) error {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM pages WHERE id = ?`, id)
+	if err != nil {
+		return err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// ---------------- Comments ----------------
+
+// ListPostComments returns approved comments for one post.
+func (s *Store) ListPostComments(ctx context.Context, postID int64) ([]Comment, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT id, post_id, parent_id, name, email, content, status, ip, user_agent, created_at
+		FROM comments WHERE post_id = ? AND status = 'approved' ORDER BY created_at ASC`, postID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Comment{}
+	for rows.Next() {
+		c := Comment{}
+		var parent sql.NullInt64
+		if err := rows.Scan(&c.ID, &c.PostID, &parent, &c.Name, &c.Email, &c.Content, &c.Status, &c.IP, &c.UserAgent, &c.CreatedAt); err != nil {
+			return nil, err
+		}
+		if parent.Valid {
+			v := parent.Int64
+			c.ParentID = &v
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// CountApprovedComments counts visible comments on a post.
+func (s *Store) CountApprovedComments(ctx context.Context, postID int64) (int64, error) {
+	var n int64
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM comments WHERE post_id = ? AND status = 'approved'`, postID).Scan(&n)
+	return n, err
+}
+
+// ListComments is the admin inbox.
+func (s *Store) ListComments(ctx context.Context, status string, page, limit int) ([]Comment, PageMeta, error) {
+	page, limit = NormalizePage(page, limit)
+	clauses := []string{"1=1"}
+	args := []any{}
+	switch status {
+	case "pending", "approved", "spam", "rejected":
+		clauses = append(clauses, "c.status = ?")
+		args = append(args, status)
+	}
+	where := strings.Join(clauses, " AND ")
+	var total int
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM comments c WHERE `+where, args...).Scan(&total); err != nil {
+		return nil, PageMeta{}, err
+	}
+	args = append(args, limit, (page-1)*limit)
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT c.id, c.post_id, p.title, p.slug, c.parent_id, c.name, c.email, c.content,
+			c.status, c.ip, c.user_agent, c.created_at
+		FROM comments c LEFT JOIN posts p ON p.id = c.post_id
+		WHERE `+where+` ORDER BY c.created_at DESC LIMIT ? OFFSET ?`, args...)
+	if err != nil {
+		return nil, PageMeta{}, err
+	}
+	defer rows.Close()
+	out := []Comment{}
+	for rows.Next() {
+		var (
+			c        Comment
+			parent   sql.NullInt64
+			postSlug sql.NullString
+		)
+		if err := rows.Scan(&c.ID, &c.PostID, &c.PostTitle, &postSlug, &parent, &c.Name, &c.Email,
+			&c.Content, &c.Status, &c.IP, &c.UserAgent, &c.CreatedAt); err != nil {
+			return nil, PageMeta{}, err
+		}
+		if parent.Valid {
+			v := parent.Int64
+			c.ParentID = &v
+		}
+		c.PostSlug = postSlug.String
+		out = append(out, c)
+	}
+	return out, PageMeta{Page: page, Limit: limit, Total: total, TotalPages: PageCount(total, limit)}, rows.Err()
+}
+
+// CreateComment stores a submission as pending moderation.
+func (s *Store) CreateComment(ctx context.Context, postID int64, in CommentInput, ip, userAgent string) (*Comment, error) {
+	now := time.Now().Unix()
+	res, err := s.db.ExecContext(ctx, `
+		INSERT INTO comments (post_id, parent_id, name, email, content, status, ip, user_agent, created_at)
+		VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, ?)`,
+		postID, in.ParentID, strings.TrimSpace(textutil.TruncateRunes(in.Name, 60)), strings.TrimSpace(in.Email),
+		strings.TrimSpace(textutil.TruncateRunes(in.Content, 4000)), ip, userAgent, now)
+	if err != nil {
+		return nil, err
+	}
+	id, _ := res.LastInsertId()
+	return &Comment{ID: id, PostID: postID, ParentID: in.ParentID, Name: in.Name, Email: in.Email,
+		Content: in.Content, Status: "pending", IP: ip, UserAgent: userAgent, CreatedAt: now}, nil
+}
+
+// UpdateCommentStatus moderates a comment.
+func (s *Store) UpdateCommentStatus(ctx context.Context, id int64, status string) error {
+	switch status {
+	case "pending", "approved", "spam", "rejected":
+	default:
+		return ErrNotFound
+	}
+	res, err := s.db.ExecContext(ctx, `UPDATE comments SET status = ? WHERE id = ?`, status, id)
+	if err != nil {
+		return err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// DeleteComment removes a comment.
+func (s *Store) DeleteComment(ctx context.Context, id int64) error {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM comments WHERE id = ?`, id)
+	if err != nil {
+		return err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// ---------------- Media ----------------
+
+// ListMedia returns uploaded media, newest first.
+func (s *Store) ListMedia(ctx context.Context, query string, page, limit int) ([]Media, PageMeta, error) {
+	page, limit = NormalizePage(page, 24)
+	clauses := []string{"1=1"}
+	args := []any{}
+	if q := strings.TrimSpace(query); q != "" {
+		clauses = append(clauses, "(LOWER(filename) LIKE ? OR LOWER(path) LIKE ?)")
+		like := "%" + strings.ToLower(q) + "%"
+		args = append(args, like, like)
+	}
+	where := strings.Join(clauses, " AND ")
+	var total int
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM media WHERE `+where, args...).Scan(&total); err != nil {
+		return nil, PageMeta{}, err
+	}
+	args = append(args, limit, (page-1)*limit)
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT id, path, filename, mime, size, width, height, created_at
+		FROM media WHERE `+where+` ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`, args...)
+	if err != nil {
+		return nil, PageMeta{}, err
+	}
+	defer rows.Close()
+	out := []Media{}
+	for rows.Next() {
+		var m Media
+		if err := rows.Scan(&m.ID, &m.Path, &m.Filename, &m.MIME, &m.Size, &m.Width, &m.Height, &m.CreatedAt); err != nil {
+			return nil, PageMeta{}, err
+		}
+		out = append(out, m)
+	}
+	return out, PageMeta{Page: page, Limit: limit, Total: total, TotalPages: PageCount(total, limit)}, rows.Err()
+}
+
+// GetMedia returns one media row.
+func (s *Store) GetMedia(ctx context.Context, id int64) (*Media, error) {
+	var m Media
+	err := s.db.QueryRowContext(ctx, `
+		SELECT id, path, filename, mime, size, width, height, created_at FROM media WHERE id = ?`, id).
+		Scan(&m.ID, &m.Path, &m.Filename, &m.MIME, &m.Size, &m.Width, &m.Height, &m.CreatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	return &m, err
+}
+
+// CreateMedia records an uploaded file.
+func (s *Store) CreateMedia(ctx context.Context, m *Media) error {
+	res, err := s.db.ExecContext(ctx, `
+		INSERT INTO media (path, filename, mime, size, width, height, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		m.Path, m.Filename, m.MIME, m.Size, m.Width, m.Height, time.Now().Unix())
+	if err != nil {
+		return err
+	}
+	m.ID, _ = res.LastInsertId()
+	m.CreatedAt = time.Now().Unix()
+	return nil
+}
+
+// DeleteMedia removes a media row.
+func (s *Store) DeleteMedia(ctx context.Context, id int64) error {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM media WHERE id = ?`, id)
+	if err != nil {
+		return err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// ---------------- Search ----------------
+
+// Search queries posts, pages, moments and navigation in one call.
+func (s *Store) Search(ctx context.Context, query string, limit int) ([]SearchResult, error) {
+	query = strings.TrimSpace(query)
+	if query == "" {
+		return []SearchResult{}, nil
+	}
+	if limit < 1 || limit > 10 {
+		limit = 5
+	}
+	like := "%" + strings.ToLower(query) + "%"
+	now := time.Now().Unix()
+	out := []SearchResult{}
+
+	postRows, err := s.db.QueryContext(ctx, `
+		SELECT slug, title, excerpt FROM posts
+		WHERE status = 'published' AND published_at <= ?
+			AND (LOWER(title) LIKE ? OR LOWER(excerpt) LIKE ? OR LOWER(content) LIKE ?)
+		ORDER BY published_at DESC LIMIT ?`, now, like, like, like, limit)
+	if err != nil {
+		return nil, err
+	}
+	for postRows.Next() {
+		var slug, title, excerpt string
+		if err := postRows.Scan(&slug, &title, &excerpt); err != nil {
+			postRows.Close()
+			return nil, err
+		}
+		out = append(out, SearchResult{Type: "post", Title: title, Slug: slug, URL: "/post/" + slug, Excerpt: excerpt})
+	}
+	postRows.Close()
+
+	pageRows, err := s.db.QueryContext(ctx, `
+		SELECT slug, title, content FROM pages
+		WHERE status = 'published' AND (LOWER(title) LIKE ? OR LOWER(content) LIKE ?)
+		ORDER BY id ASC LIMIT ?`, like, like, limit)
+	if err != nil {
+		return nil, err
+	}
+	for pageRows.Next() {
+		var slug, title, content string
+		if err := pageRows.Scan(&slug, &title, &content); err != nil {
+			pageRows.Close()
+			return nil, err
+		}
+		out = append(out, SearchResult{Type: "page", Title: title, Slug: slug, URL: "/page/" + slug, Excerpt: textutil.Excerpt(content, 160)})
+	}
+	pageRows.Close()
+
+	momentRows, err := s.db.QueryContext(ctx, `
+		SELECT id, content FROM moments WHERE status = 'published' AND LOWER(content) LIKE ?
+		ORDER BY created_at DESC LIMIT ?`, like, limit)
+	if err != nil {
+		return nil, err
+	}
+	for momentRows.Next() {
+		var id int64
+		var content string
+		if err := momentRows.Scan(&id, &content); err != nil {
+			momentRows.Close()
+			return nil, err
+		}
+		out = append(out, SearchResult{Type: "moment", Title: "瞬间", Slug: strconv.FormatInt(id, 10), URL: "/moments", Excerpt: textutil.Excerpt(content, 160)})
+	}
+	momentRows.Close()
+
+	navRows, err := s.db.QueryContext(ctx, `
+		SELECT i.name, i.url, i.description, g.name FROM nav_items i
+		JOIN nav_groups g ON g.id = i.group_id
+		WHERE LOWER(i.name) LIKE ? OR LOWER(i.description) LIKE ? OR LOWER(i.url) LIKE ?
+		ORDER BY i.sort ASC LIMIT ?`, like, like, like, limit)
+	if err != nil {
+		return nil, err
+	}
+	for navRows.Next() {
+		var name, url, desc, group string
+		if err := navRows.Scan(&name, &url, &desc, &group); err != nil {
+			navRows.Close()
+			return nil, err
+		}
+		out = append(out, SearchResult{Type: "nav", Title: name, URL: url, Excerpt: desc, Group: group})
+	}
+	navRows.Close()
+	return out, nil
+}
+
+// Archive groups published posts by year and month.
+func (s *Store) Archive(ctx context.Context) ([]ArchiveBucket, error) {
+	var yearExpr, monthExpr string
+	if s.Dialect() == "mysql" {
+		yearExpr = "YEAR(FROM_UNIXTIME(published_at))"
+		monthExpr = "MONTH(FROM_UNIXTIME(published_at))"
+	} else {
+		yearExpr = "CAST(strftime('%Y', published_at, 'unixepoch') AS INTEGER)"
+		monthExpr = "CAST(strftime('%m', published_at, 'unixepoch') AS INTEGER)"
+	}
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT `+yearExpr+` AS y, `+monthExpr+` AS m, COUNT(*) FROM posts
+		WHERE status = 'published' AND published_at <= ?
+		GROUP BY y, m ORDER BY y DESC, m DESC`, time.Now().Unix())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []ArchiveBucket{}
+	for rows.Next() {
+		var b ArchiveBucket
+		if err := rows.Scan(&b.Year, &b.Month, &b.Count); err != nil {
+			return nil, err
+		}
+		out = append(out, b)
+	}
+	return out, rows.Err()
+}
+
+// GetComment returns one comment by id.
+func (s *Store) GetComment(ctx context.Context, id int64) (*Comment, error) {
+	c := Comment{}
+	var parent sql.NullInt64
+	err := s.db.QueryRowContext(ctx, `
+		SELECT id, post_id, parent_id, name, email, content, status, ip, user_agent, created_at
+		FROM comments WHERE id = ?`, id).Scan(&c.ID, &c.PostID, &parent, &c.Name, &c.Email,
+		&c.Content, &c.Status, &c.IP, &c.UserAgent, &c.CreatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	if parent.Valid {
+		v := parent.Int64
+		c.ParentID = &v
+	}
+	return &c, nil
+}

@@ -1,0 +1,25 @@
+# Build output
+/bin/
+/dist/
+/mote
+mote.exe
+*.exe
+
+# Runtime data (database, uploads, first-run config)
+/data/
+*.db
+*.db-shm
+*.db-wal
+
+# Local frontend config injected during deploy previews
+frontend/config.js
+
+# Tooling
+.DS_Store
+.idea/
+.vscode/
+*.log
+coverage.out
+
+# MkDocs build output
+/site/

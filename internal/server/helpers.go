@@ -1,0 +1,446 @@
+package server
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"mime"
+	"net"
+	"net/http"
+	"net/url"
+	"path"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/usxs/mote/internal/store"
+	"github.com/usxs/mote/internal/version"
+)
+
+// ---------------- JSON plumbing ----------------
+
+type apiError struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+type envelope struct {
+	OK    bool      `json:"ok"`
+	Data  any       `json:"data,omitempty"`
+	Meta  any       `json:"meta,omitempty"`
+	Error *apiError `json:"error,omitempty"`
+}
+
+func writeJSON(w http.ResponseWriter, status int, payload any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	enc := json.NewEncoder(w)
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(payload)
+}
+
+func writeOK(w http.ResponseWriter, data any, meta any) {
+	writeJSON(w, http.StatusOK, envelope{OK: true, Data: data, Meta: meta})
+}
+
+func writeCreated(w http.ResponseWriter, data any) {
+	writeJSON(w, http.StatusCreated, envelope{OK: true, Data: data})
+}
+
+func writeFail(w http.ResponseWriter, status int, code, message string) {
+	writeJSON(w, status, envelope{OK: false, Error: &apiError{Code: code, Message: message}})
+}
+
+func writeStoreError(w http.ResponseWriter, err error) {
+	if errors.Is(err, store.ErrNotFound) {
+		writeFail(w, http.StatusNotFound, "not_found", "记录不存在")
+		return
+	}
+	writeFail(w, http.StatusInternalServerError, "internal_error", "服务器处理失败")
+}
+
+// decodeJSON reads a bounded, single JSON object into dst.
+func decodeJSON(w http.ResponseWriter, r *http.Request, dst any, maxBytes int64) bool {
+	if maxBytes <= 0 {
+		maxBytes = 1 << 20
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxBytes)
+	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(dst); err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			writeFail(w, http.StatusRequestEntityTooLarge, "body_too_large", "请求体过大")
+			return false
+		}
+		if errors.Is(err, io.EOF) {
+			writeFail(w, http.StatusBadRequest, "invalid_json", "请求体为空")
+			return false
+		}
+		writeFail(w, http.StatusBadRequest, "invalid_json", "JSON 格式无效: "+err.Error())
+		return false
+	}
+	if dec.More() {
+		writeFail(w, http.StatusBadRequest, "invalid_json", "请求体只能包含一个 JSON 对象")
+		return false
+	}
+	return true
+}
+
+func pathID(r *http.Request, name string) (int64, bool) {
+	raw := r.PathValue(name)
+	id, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || id <= 0 {
+		return 0, false
+	}
+	return id, true
+}
+
+func queryInt(r *http.Request, key string, def, min, max int) int {
+	raw := r.URL.Query().Get(key)
+	if raw == "" {
+		return def
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil {
+		return def
+	}
+	if n < min {
+		n = min
+	}
+	if max > 0 && n > max {
+		n = max
+	}
+	return n
+}
+
+func queryBool(r *http.Request, key string) bool {
+	v := r.URL.Query().Get(key)
+	return v == "1" || v == "true" || v == "yes"
+}
+
+// ---------------- URLs, IPs, cookies ----------------
+
+// validHTTPURL allows absolute http(s) URLs or site-relative paths.
+func validHTTPURL(raw string) bool {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return true
+	}
+	if strings.HasPrefix(raw, "/") && !strings.HasPrefix(raw, "//") {
+		return true
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return false
+	}
+	return (u.Scheme == "http" || u.Scheme == "https") && u.Host != ""
+}
+
+func normalizeOrigin(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return ""
+	}
+	return u.Scheme + "://" + u.Host
+}
+
+func requestScheme(r *http.Request) string {
+	if r.TLS != nil {
+		return "https"
+	}
+	if proto := strings.TrimSpace(strings.Split(r.Header.Get("X-Forwarded-Proto"), ",")[0]); proto == "https" || proto == "http" {
+		return proto
+	}
+	if r.URL.Scheme == "https" {
+		return "https"
+	}
+	return "http"
+}
+
+func requestBaseURL(r *http.Request) string {
+	return requestScheme(r) + "://" + r.Host
+}
+
+func clientIP(r *http.Request) string {
+	for _, key := range []string{"CF-Connecting-IP", "X-Real-IP", "X-Forwarded-For"} {
+		if raw := strings.TrimSpace(r.Header.Get(key)); raw != "" {
+			first := strings.TrimSpace(strings.Split(raw, ",")[0])
+			if host, _, err := net.SplitHostPort(first); err == nil {
+				first = host
+			}
+			if first != "" {
+				return first
+			}
+		}
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
+}
+
+func isSecureRequest(r *http.Request) bool {
+	if requestScheme(r) == "https" {
+		return true
+	}
+	return false
+}
+
+func randomHex(n int) string {
+	buf := make([]byte, n)
+	if _, err := rand.Read(buf); err != nil {
+		return strconv.FormatInt(time.Now().UnixNano(), 16)
+	}
+	return hex.EncodeToString(buf)
+}
+
+func hashToken(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
+}
+
+func (s *Server) setSessionCookie(w http.ResponseWriter, r *http.Request, token string, expires time.Time) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     sessionCookieName,
+		Value:    token,
+		Path:     "/",
+		HttpOnly: true,
+		Secure:   isSecureRequest(r),
+		SameSite: http.SameSiteLaxMode,
+		Expires:  expires,
+		MaxAge:   int(time.Until(expires).Seconds()),
+	})
+}
+
+func (s *Server) clearSessionCookie(w http.ResponseWriter, r *http.Request) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     sessionCookieName,
+		Value:    "",
+		Path:     "/",
+		HttpOnly: true,
+		Secure:   isSecureRequest(r),
+		SameSite: http.SameSiteLaxMode,
+		MaxAge:   -1,
+		Expires:  time.Unix(0, 0),
+	})
+}
+
+// ---------------- CORS ----------------
+
+func (s *Server) corsOrigins() []string {
+	out := []string{}
+	seen := map[string]bool{}
+	add := func(raw string) {
+		origin := normalizeOrigin(raw)
+		if origin == "" || seen[origin] {
+			return
+		}
+		seen[origin] = true
+		out = append(out, origin)
+	}
+	if sc, err := s.siteSettings(); err == nil {
+		add(sc.FrontendURL)
+		add(sc.BackendURL)
+		for _, extra := range strings.Split(sc.CORSOrigins, ",") {
+			add(extra)
+		}
+	}
+	return out
+}
+
+func (s *Server) originAllowed(r *http.Request, origin string) bool {
+	if origin == "" {
+		return false
+	}
+	if sameOrigin(r, origin) {
+		return true
+	}
+	for _, allowed := range s.corsOrigins() {
+		if strings.EqualFold(allowed, origin) {
+			return true
+		}
+	}
+	return false
+}
+
+func sameOrigin(r *http.Request, origin string) bool {
+	u, err := url.Parse(origin)
+	if err != nil || u.Host == "" {
+		return false
+	}
+	return strings.EqualFold(u.Host, r.Host) && (u.Scheme == "http" || u.Scheme == "https")
+}
+
+func (s *Server) applyCORS(w http.ResponseWriter, r *http.Request) bool {
+	if !strings.HasPrefix(r.URL.Path, "/api/") {
+		return false
+	}
+	origin := strings.TrimSpace(r.Header.Get("Origin"))
+	if origin == "" {
+		return false
+	}
+	allowed := s.originAllowed(r, origin)
+	if allowed {
+		w.Header().Set("Access-Control-Allow-Origin", origin)
+		w.Header().Set("Access-Control-Allow-Credentials", "true")
+		w.Header().Add("Vary", "Origin")
+		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
+		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-API-Key, X-Setup-Token")
+		w.Header().Set("Access-Control-Max-Age", "600")
+	}
+	if r.Method == http.MethodOptions {
+		if allowed {
+			w.WriteHeader(http.StatusNoContent)
+		} else {
+			w.WriteHeader(http.StatusForbidden)
+		}
+		return true
+	}
+	return false
+}
+
+// ---------------- Rate limiting ----------------
+
+type rateEntry struct {
+	tokens float64
+	last   time.Time
+}
+
+type rateLimiter struct {
+	mu      sync.Mutex
+	entries map[string]*rateEntry
+	perSec  float64
+	burst   float64
+}
+
+func newRateLimiter(perMinute, burst float64) *rateLimiter {
+	return &rateLimiter{
+		entries: map[string]*rateEntry{},
+		perSec:  perMinute / 60.0,
+		burst:   burst,
+	}
+}
+
+func (l *rateLimiter) allow(key string) bool {
+	now := time.Now()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if len(l.entries) > 5000 {
+		for k, e := range l.entries {
+			if now.Sub(e.last) > 30*time.Minute {
+				delete(l.entries, k)
+			}
+		}
+	}
+	e, ok := l.entries[key]
+	if !ok {
+		l.entries[key] = &rateEntry{tokens: l.burst - 1, last: now}
+		return true
+	}
+	e.tokens += now.Sub(e.last).Seconds() * l.perSec
+	if e.tokens > l.burst {
+		e.tokens = l.burst
+	}
+	e.last = now
+	if e.tokens < 1 {
+		return false
+	}
+	e.tokens--
+	return true
+}
+
+// ---------------- Auth context ----------------
+
+type authKind string
+
+const (
+	authCookie authKind = "session"
+	authAPIKey authKind = "api_key"
+)
+
+type authInfo struct {
+	AdminID     int64
+	Username    string
+	Kind        authKind
+	Scope       string
+	SessionHash string
+}
+
+type authCtxKey struct{}
+
+func withAuth(r *http.Request, info *authInfo) *http.Request {
+	return r.WithContext(context.WithValue(r.Context(), authCtxKey{}, info))
+}
+
+func authFrom(r *http.Request) *authInfo {
+	info, _ := r.Context().Value(authCtxKey{}).(*authInfo)
+	return info
+}
+
+// ---------------- Content types ----------------
+
+func contentTypeFor(name string) string {
+	if ct := mime.TypeByExtension(path.Ext(name)); ct != "" {
+		return ct
+	}
+	switch strings.ToLower(path.Ext(name)) {
+	case ".js":
+		return "text/javascript; charset=utf-8"
+	case ".css":
+		return "text/css; charset=utf-8"
+	case ".svg":
+		return "image/svg+xml"
+	case ".webmanifest":
+		return "application/manifest+json"
+	case ".md":
+		return "text/markdown; charset=utf-8"
+	}
+	return "application/octet-stream"
+}
+
+func versionPayload() map[string]any {
+	return map[string]any{
+		"version":    version.Version,
+		"commit":     version.Commit,
+		"build_date": version.BuildDate,
+		"display":    version.Display(),
+		"repo":       "https://github.com/usxs/mote",
+	}
+}
+
+func (s *Server) forbidden(w http.ResponseWriter, code string) {
+	writeFail(w, http.StatusForbidden, code, "没有执行该操作的权限")
+}
+
+func (s *Server) badRequest(w http.ResponseWriter, message string) {
+	writeFail(w, http.StatusBadRequest, "invalid_request", message)
+}
+
+func mustJSON(v any) string {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return "{}"
+	}
+	return string(b)
+}
+
+func int64String(v int64) string { return strconv.FormatInt(v, 10) }
+
+func fmtErr(err error) string {
+	if err == nil {
+		return ""
+	}
+	return fmt.Sprintf("%v", err)
+}

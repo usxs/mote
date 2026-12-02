@@ -1,0 +1,433 @@
+// Package server exposes the Mote HTTP API, the embedded admin console and the
+// public frontend template.
+package server
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"log/slog"
+	"net/http"
+	"os"
+	"path"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/usxs/mote/internal/config"
+	"github.com/usxs/mote/internal/store"
+	"github.com/usxs/mote/internal/update"
+	"github.com/usxs/mote/internal/version"
+)
+
+const sessionCookieName = "mote_session"
+
+// Options wires the server to its dependencies.
+type Options struct {
+	Config     *config.Config
+	Store      *store.Store
+	AdminFS    fs.FS
+	FrontendFS fs.FS
+	OpenAPI    []byte
+	Updater    *update.Checker
+	SetupToken string
+}
+
+// Server is the HTTP application.
+type Server struct {
+	mu       sync.RWMutex
+	cfg      *config.Config
+	st       *store.Store
+	uploads  string
+	adminFS  fs.FS
+	frontend fs.FS
+	openapi  []byte
+	updater  *update.Checker
+	setupTok string
+
+	loginLimiter   *rateLimiter
+	commentLimiter *rateLimiter
+	setupLimiter   *rateLimiter
+	setupMu        sync.Mutex
+	startedAt      time.Time
+
+	handler http.Handler
+}
+
+// New builds the full route table.
+func New(opt Options) (*Server, error) {
+	if opt.Config == nil {
+		return nil, errors.New("server: config is required")
+	}
+	s := &Server{
+		cfg:            opt.Config,
+		st:             opt.Store,
+		uploads:        opt.Config.UploadsDir(),
+		adminFS:        opt.AdminFS,
+		frontend:       opt.FrontendFS,
+		openapi:        opt.OpenAPI,
+		updater:        opt.Updater,
+		setupTok:       strings.TrimSpace(opt.SetupToken),
+		loginLimiter:   newRateLimiter(10, 10),
+		commentLimiter: newRateLimiter(20, 5),
+		setupLimiter:   newRateLimiter(30, 10),
+		startedAt:      time.Now(),
+	}
+	if err := os.MkdirAll(s.uploads, 0o755); err != nil {
+		return nil, fmt.Errorf("create uploads dir: %w", err)
+	}
+	s.handler = s.buildHandler()
+	return s, nil
+}
+
+// ServeHTTP implements http.Handler.
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	s.handler.ServeHTTP(w, r)
+}
+
+func (s *Server) buildHandler() http.Handler {
+	mux := http.NewServeMux()
+
+	// Meta.
+	mux.HandleFunc("GET /healthz", s.handleHealth)
+	mux.HandleFunc("GET /api/v1/version", s.handleVersion)
+	mux.HandleFunc("GET /api/v1/openapi.yaml", s.handleOpenAPI)
+	mux.HandleFunc("GET /api/v1/ai-prompt", s.handleAIPromptJSON)
+	mux.HandleFunc("GET /api/v1/ai-prompt.md", s.handleAIPromptMarkdown)
+
+	// First-run wizard.
+	mux.HandleFunc("GET /api/setup/status", s.handleSetupStatus)
+	mux.HandleFunc("POST /api/setup/site", s.handleSetupSite)
+	mux.HandleFunc("POST /api/setup/database/test", s.handleSetupDatabaseTest)
+	mux.HandleFunc("POST /api/setup/database", s.handleSetupDatabase)
+	mux.HandleFunc("POST /api/setup/admin", s.handleSetupAdmin)
+	mux.HandleFunc("GET /api/setup/frontend.zip", s.handleSetupFrontendZip)
+	mux.HandleFunc("POST /api/setup/finish", s.handleSetupFinish)
+
+	// Authentication and machine credentials.
+	mux.HandleFunc("POST /api/auth/login", s.handleLogin)
+	mux.HandleFunc("POST /api/auth/logout", s.handleLogout)
+	mux.HandleFunc("GET /api/auth/me", s.handleMe)
+	mux.HandleFunc("POST /api/auth/password", s.requireAuth(s.handleChangePassword, true))
+	mux.HandleFunc("GET /api/auth/sessions", s.requireAuth(s.handleListSessions, false))
+	mux.HandleFunc("DELETE /api/auth/sessions/{id}", s.requireAuth(s.handleDeleteSession, true))
+	mux.HandleFunc("GET /api/admin/api-keys", s.requireAuth(s.handleListAPIKeys, false))
+	mux.HandleFunc("POST /api/admin/api-keys", s.requireAuth(s.handleCreateAPIKey, true))
+	mux.HandleFunc("DELETE /api/admin/api-keys/{id}", s.requireAuth(s.handleDeleteAPIKey, true))
+
+	// Public read API.
+	mux.HandleFunc("GET /api/v1/site", s.handlePublicSite)
+	mux.HandleFunc("GET /api/v1/posts", s.handlePublicPosts)
+	mux.HandleFunc("GET /api/v1/posts/{slug}", s.handlePublicPost)
+	mux.HandleFunc("GET /api/v1/posts/{slug}/comments", s.handlePublicComments)
+	mux.HandleFunc("POST /api/v1/posts/{slug}/comments", s.handlePublicCommentCreate)
+	mux.HandleFunc("GET /api/v1/categories", s.handlePublicCategories)
+	mux.HandleFunc("GET /api/v1/tags", s.handlePublicTags)
+	mux.HandleFunc("GET /api/v1/moments", s.handlePublicMoments)
+	mux.HandleFunc("GET /api/v1/pages", s.handlePublicPages)
+	mux.HandleFunc("GET /api/v1/pages/{slug}", s.handlePublicPage)
+	mux.HandleFunc("GET /api/v1/nav", s.handlePublicNav)
+	mux.HandleFunc("GET /api/v1/nav/{slug}", s.handlePublicNavGroup)
+	mux.HandleFunc("GET /api/v1/search", s.handlePublicSearch)
+	mux.HandleFunc("GET /api/v1/archive", s.handlePublicArchive)
+	mux.HandleFunc("GET /feed.xml", s.handleFeed)
+	mux.HandleFunc("GET /rss.xml", s.handleFeed)
+	mux.HandleFunc("GET /sitemap.xml", s.handleSitemap)
+	mux.HandleFunc("GET /robots.txt", s.handleRobots)
+
+	// Admin write API.
+	mux.HandleFunc("GET /api/admin/stats", s.requireAuth(s.handleAdminStats, false))
+	mux.HandleFunc("GET /api/admin/frontend.zip", s.requireAuth(s.handleAdminFrontendZip, false))
+	mux.HandleFunc("GET /api/admin/posts", s.requireAuth(s.handleAdminListPosts, false))
+	mux.HandleFunc("POST /api/admin/posts", s.requireAuth(s.handleAdminCreatePost, true))
+	mux.HandleFunc("GET /api/admin/posts/{id}", s.requireAuth(s.handleAdminGetPost, false))
+	mux.HandleFunc("PUT /api/admin/posts/{id}", s.requireAuth(s.handleAdminUpdatePost, true))
+	mux.HandleFunc("DELETE /api/admin/posts/{id}", s.requireAuth(s.handleAdminDeletePost, true))
+
+	mux.HandleFunc("GET /api/admin/categories", s.requireAuth(s.handleAdminListCategories, false))
+	mux.HandleFunc("POST /api/admin/categories", s.requireAuth(s.handleAdminCreateCategory, true))
+	mux.HandleFunc("PUT /api/admin/categories/{id}", s.requireAuth(s.handleAdminUpdateCategory, true))
+	mux.HandleFunc("DELETE /api/admin/categories/{id}", s.requireAuth(s.handleAdminDeleteCategory, true))
+
+	mux.HandleFunc("GET /api/admin/tags", s.requireAuth(s.handleAdminListTags, false))
+	mux.HandleFunc("POST /api/admin/tags", s.requireAuth(s.handleAdminCreateTag, true))
+	mux.HandleFunc("PUT /api/admin/tags/{id}", s.requireAuth(s.handleAdminUpdateTag, true))
+	mux.HandleFunc("DELETE /api/admin/tags/{id}", s.requireAuth(s.handleAdminDeleteTag, true))
+
+	mux.HandleFunc("GET /api/admin/moments", s.requireAuth(s.handleAdminListMoments, false))
+	mux.HandleFunc("GET /api/admin/moments/{id}", s.requireAuth(s.handleAdminGetMoment, false))
+	mux.HandleFunc("POST /api/admin/moments", s.requireAuth(s.handleAdminCreateMoment, true))
+	mux.HandleFunc("PUT /api/admin/moments/{id}", s.requireAuth(s.handleAdminUpdateMoment, true))
+	mux.HandleFunc("DELETE /api/admin/moments/{id}", s.requireAuth(s.handleAdminDeleteMoment, true))
+
+	mux.HandleFunc("GET /api/admin/pages", s.requireAuth(s.handleAdminListPages, false))
+	mux.HandleFunc("GET /api/admin/pages/{id}", s.requireAuth(s.handleAdminGetPage, false))
+	mux.HandleFunc("POST /api/admin/pages", s.requireAuth(s.handleAdminCreatePage, true))
+	mux.HandleFunc("PUT /api/admin/pages/{id}", s.requireAuth(s.handleAdminUpdatePage, true))
+	mux.HandleFunc("DELETE /api/admin/pages/{id}", s.requireAuth(s.handleAdminDeletePage, true))
+
+	mux.HandleFunc("GET /api/admin/nav", s.requireAuth(s.handleAdminNav, false))
+	mux.HandleFunc("POST /api/admin/nav/groups", s.requireAuth(s.handleAdminCreateNavGroup, true))
+	mux.HandleFunc("PUT /api/admin/nav/groups/{id}", s.requireAuth(s.handleAdminUpdateNavGroup, true))
+	mux.HandleFunc("DELETE /api/admin/nav/groups/{id}", s.requireAuth(s.handleAdminDeleteNavGroup, true))
+	mux.HandleFunc("POST /api/admin/nav/items", s.requireAuth(s.handleAdminCreateNavItem, true))
+	mux.HandleFunc("PUT /api/admin/nav/items/{id}", s.requireAuth(s.handleAdminUpdateNavItem, true))
+	mux.HandleFunc("DELETE /api/admin/nav/items/{id}", s.requireAuth(s.handleAdminDeleteNavItem, true))
+	mux.HandleFunc("POST /api/admin/nav/reorder", s.requireAuth(s.handleAdminReorderNav, true))
+
+	mux.HandleFunc("GET /api/admin/comments", s.requireAuth(s.handleAdminListComments, false))
+	mux.HandleFunc("PUT /api/admin/comments/{id}", s.requireAuth(s.handleAdminUpdateComment, true))
+	mux.HandleFunc("DELETE /api/admin/comments/{id}", s.requireAuth(s.handleAdminDeleteComment, true))
+
+	mux.HandleFunc("GET /api/admin/media", s.requireAuth(s.handleAdminListMedia, false))
+	mux.HandleFunc("POST /api/admin/media", s.requireAuth(s.handleAdminUploadMedia, true))
+	mux.HandleFunc("DELETE /api/admin/media/{id}", s.requireAuth(s.handleAdminDeleteMedia, true))
+
+	mux.HandleFunc("GET /api/admin/settings", s.requireAuth(s.handleAdminGetSettings, false))
+	mux.HandleFunc("PUT /api/admin/settings", s.requireAuth(s.handleAdminSaveSettings, true))
+
+	mux.HandleFunc("GET /api/admin/update", s.requireAuth(s.handleAdminUpdateState, false))
+	mux.HandleFunc("POST /api/admin/update/check", s.requireAuth(s.handleAdminUpdateCheck, true))
+
+	// Embedded admin console, uploaded media and public frontend.
+	mux.HandleFunc("/admin/", s.handleAdminStatic)
+	mux.HandleFunc("/admin", s.redirectTo("/admin/"))
+	mux.HandleFunc("/setup", s.redirectTo("/admin/setup"))
+	mux.HandleFunc("/setup/", s.redirectTo("/admin/setup"))
+	mux.HandleFunc("/media/", s.handleMedia)
+	mux.HandleFunc("/", s.handleFrontend)
+
+	return s.middleware(mux)
+}
+
+// ---------------- Middleware ----------------
+
+func (s *Server) middleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Referrer-Policy", "strict-origin-when-cross-origin")
+		w.Header().Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+		if strings.HasPrefix(r.URL.Path, "/admin") || strings.HasPrefix(r.URL.Path, "/setup") {
+			w.Header().Set("X-Frame-Options", "DENY")
+		} else {
+			w.Header().Set("X-Frame-Options", "SAMEORIGIN")
+		}
+		if s.applyCORS(w, r) {
+			return
+		}
+		if strings.HasPrefix(r.URL.Path, "/api/") || strings.HasPrefix(r.URL.Path, "/admin") {
+			w.Header().Set("Cache-Control", "no-store")
+		}
+		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
+		defer func() {
+			if recovered := recover(); recovered != nil {
+				slog.Error("panic serving request", "path", r.URL.Path, "panic", recovered)
+				if !rec.wrote {
+					writeFail(rec, http.StatusInternalServerError, "internal_error", "服务器内部错误")
+				}
+			}
+			slog.Info("http", "method", r.Method, "path", r.URL.Path, "status", rec.status,
+				"duration_ms", time.Since(start).Milliseconds(), "ip", clientIP(r))
+		}()
+		next.ServeHTTP(rec, r)
+	})
+}
+
+type statusRecorder struct {
+	http.ResponseWriter
+	status int
+	wrote  bool
+}
+
+func (w *statusRecorder) WriteHeader(status int) {
+	if !w.wrote {
+		w.status = status
+		w.wrote = true
+	}
+	w.ResponseWriter.WriteHeader(status)
+}
+
+func (w *statusRecorder) Write(b []byte) (int, error) {
+	if !w.wrote {
+		w.wrote = true
+	}
+	return w.ResponseWriter.Write(b)
+}
+
+// ---------------- State accessors ----------------
+
+func (s *Server) db() *store.Store {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.st
+}
+
+func (s *Server) config() *config.Config {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.cfg
+}
+
+func (s *Server) configSnapshot() config.Config {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.cfg == nil {
+		return config.Config{}
+	}
+	cp := *s.cfg
+	if s.cfg.PendingSite != nil {
+		site := *s.cfg.PendingSite
+		cp.PendingSite = &site
+	}
+	return cp
+}
+
+func (s *Server) setStore(st *store.Store) {
+	s.mu.Lock()
+	old := s.st
+	s.st = st
+	s.mu.Unlock()
+	if old != nil && old != st {
+		_ = old.Close()
+	}
+}
+
+func (s *Server) replaceConfig(cfg *config.Config) {
+	s.mu.Lock()
+	s.cfg = cfg
+	s.mu.Unlock()
+}
+
+func (s *Server) updateConfig(mutate func(*config.Config)) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	mutate(s.cfg)
+	return s.cfg.Save()
+}
+
+// ---------------- Static serving ----------------
+
+func (s *Server) redirectTo(target string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, target, http.StatusFound)
+	}
+}
+
+func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
+	status := "ok"
+	dbState := "disabled"
+	if st := s.db(); st != nil {
+		dbState = "connected"
+		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+		defer cancel()
+		if err := st.Ping(ctx); err != nil {
+			status = "degraded"
+			dbState = "error"
+		}
+	}
+	writeOK(w, map[string]any{
+		"status":   status,
+		"database": dbState,
+		"version":  version.Version,
+		"time":     time.Now().Unix(),
+	}, nil)
+}
+
+func (s *Server) handleVersion(w http.ResponseWriter, r *http.Request) {
+	writeOK(w, versionPayload(), nil)
+}
+
+func (s *Server) handleAdminStatic(w http.ResponseWriter, r *http.Request) {
+	if s.adminFS == nil {
+		http.NotFound(w, r)
+		return
+	}
+	rel := strings.TrimPrefix(r.URL.Path, "/admin/")
+	rel = path.Clean("/" + rel)
+	rel = strings.TrimPrefix(rel, "/")
+	if rel == "" {
+		rel = "index.html"
+	}
+	if strings.Contains(rel, "..") {
+		http.NotFound(w, r)
+		return
+	}
+	data, err := fs.ReadFile(s.adminFS, rel)
+	if err != nil {
+		// Unknown paths belong to the SPA router; missing asset files do not.
+		if strings.Contains(path.Base(rel), ".") {
+			http.NotFound(w, r)
+			return
+		}
+		rel = "index.html"
+		data, err = fs.ReadFile(s.adminFS, rel)
+		if err != nil {
+			writeFail(w, http.StatusInternalServerError, "admin_ui_missing", "控制台资源缺失")
+			return
+		}
+	}
+	w.Header().Set("Content-Type", contentTypeFor(rel))
+	w.Header().Set("Content-Security-Policy",
+		"default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; font-src 'self' data:; frame-ancestors 'none'")
+	if rel == "index.html" {
+		w.Header().Set("Cache-Control", "no-store")
+	} else {
+		w.Header().Set("Cache-Control", "public, max-age=300")
+	}
+	_, _ = w.Write(data)
+}
+
+func (s *Server) handleFrontend(w http.ResponseWriter, r *http.Request) {
+	cfg := s.configSnapshot()
+	if !cfg.Initialized {
+		http.Redirect(w, r, "/admin/setup", http.StatusFound)
+		return
+	}
+	if s.frontend == nil {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write([]byte(`<!doctype html><meta charset="utf-8"><title>Mote</title>
+<body style="font-family:system-ui;max-width:640px;margin:80px auto;padding:0 20px">
+<h1>Mote 已初始化</h1><p>未内置前端模板。请将前端部署到 Cloudflare Pages，或重新构建包含 frontend 目录的二进制。</p>
+<p><a href="/admin/">进入管理后台</a></p>`))
+		return
+	}
+	rel := path.Clean("/" + r.URL.Path)
+	rel = strings.TrimPrefix(rel, "/")
+	if rel == "" {
+		rel = "index.html"
+	}
+	if strings.Contains(rel, "..") {
+		http.NotFound(w, r)
+		return
+	}
+	// Serve runtime configuration for the embedded template. The Cloudflare
+	// Pages bundle gets a generated assets/config.js instead.
+	if rel == "assets/config.js" {
+		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+		w.Header().Set("Cache-Control", "public, max-age=60")
+		_, _ = w.Write([]byte("window.MOTE_CONFIG = " + mustJSON(s.frontendConfig(r)) + ";\n"))
+		return
+	}
+	data, err := fs.ReadFile(s.frontend, rel)
+	if err != nil {
+		if strings.Contains(path.Base(rel), ".") {
+			http.NotFound(w, r)
+			return
+		}
+		rel = "index.html"
+		data, err = fs.ReadFile(s.frontend, rel)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+	}
+	w.Header().Set("Content-Type", contentTypeFor(rel))
+	if strings.HasPrefix(rel, "assets/") {
+		w.Header().Set("Cache-Control", "public, max-age=3600")
+	} else {
+		w.Header().Set("Cache-Control", "no-cache")
+	}
+	_, _ = w.Write(data)
+}
