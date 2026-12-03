@@ -13,8 +13,16 @@ import (
 	"unicode"
 
 	"github.com/usxs/mote/internal/markdown"
+	"github.com/usxs/mote/internal/secure"
 	"github.com/usxs/mote/internal/textutil"
 )
+
+// ErrPasswordRequired is returned when an encrypted post is saved without a
+// password and no existing ciphertext can be preserved.
+var ErrPasswordRequired = errors.New("encryption password required")
+
+// ErrWrongPassword is returned when a post cannot be decrypted.
+var ErrWrongPassword = secure.ErrWrongPassword
 
 // PostRef is a lightweight neighbour reference.
 type PostRef struct {
@@ -152,13 +160,26 @@ func (s *Store) uniqueSlug(ctx context.Context, table, base string, excludeID in
 
 // ---------------- Posts ----------------
 
+// Decrypt returns the plaintext body of an encrypted post. Unencrypted posts
+// simply return their stored content.
+func (p *Post) Decrypt(password string) (string, error) {
+	if p == nil || !p.Encrypted {
+		if p == nil {
+			return "", ErrNotFound
+		}
+		return p.Content, nil
+	}
+	return secure.Decrypt(secure.Payload{Salt: p.EncSalt, IV: p.EncIV, Tag: p.EncTag, Data: p.EncData}, password)
+}
+
 func postSelectFields(withContent bool) string {
 	content := "'' AS content, '' AS content_html,"
 	if withContent {
 		content = "p.content, p.content_html,"
 	}
 	return `p.id, p.slug, p.title, p.excerpt, ` + content + `
-		p.cover, p.category_id, p.status, p.pinned, p.allow_comments, p.views,
+		p.cover, p.category_id, p.status, p.pinned, p.allow_comments, p.hidden,
+		p.encrypted, p.enc_hint, p.enc_salt, p.enc_iv, p.enc_tag, p.enc_data, p.views,
 		p.published_at, p.created_at, p.updated_at,
 		c.id, c.name, c.slug, c.description, c.sort, c.created_at, c.updated_at`
 }
@@ -176,7 +197,8 @@ func scanPost(sc rowScanner, withContent bool) (*Post, error) {
 	)
 	dest := []any{
 		&p.ID, &p.Slug, &p.Title, &p.Excerpt, &p.Content, &p.ContentHTML,
-		&p.Cover, &catID, &p.Status, &p.Pinned, &p.AllowComments, &p.Views,
+		&p.Cover, &catID, &p.Status, &p.Pinned, &p.AllowComments, &p.Hidden,
+		&p.Encrypted, &p.EncHint, &p.EncSalt, &p.EncIV, &p.EncTag, &p.EncData, &p.Views,
 		&p.PublishedAt, &p.CreatedAt, &p.UpdatedAt,
 		&cID, &catName, &catSlug, &catDescription, &catSort, &catCreated, &catUpdated,
 	}
@@ -202,6 +224,7 @@ func scanPost(sc rowScanner, withContent bool) (*Post, error) {
 		}
 	}
 	p.Tags = []Tag{}
+	p.Locked = p.Encrypted
 	if withContent && p.ContentHTML != "" {
 		p.ReadingMinutes = textutil.ReadingMinutes(p.ContentHTML)
 	} else if p.Excerpt != "" {
@@ -216,7 +239,7 @@ func (s *Store) ListPosts(ctx context.Context, opt ListOptions, public bool) ([]
 	clauses := []string{"1=1"}
 	args := []any{}
 	if public {
-		clauses = append(clauses, "p.status = 'published'", "p.published_at <= ?")
+		clauses = append(clauses, "p.status = 'published'", "p.published_at <= ?", "p.hidden = 0")
 		args = append(args, time.Now().Unix())
 	} else if opt.Status == "published" || opt.Status == "draft" {
 		clauses = append(clauses, "p.status = ?")
@@ -311,7 +334,7 @@ func (s *Store) GetPost(ctx context.Context, slug string, public bool) (*Post, e
 		WHERE p.slug = ?`
 	args := []any{slug}
 	if public {
-		query += ` AND p.status = 'published' AND p.published_at <= ?`
+		query += ` AND p.status = 'published' AND p.published_at <= ? AND p.hidden = 0`
 		args = append(args, time.Now().Unix())
 	}
 	p, err := scanPost(s.db.QueryRowContext(ctx, query, args...), true)
@@ -348,7 +371,7 @@ func (s *Store) PostNeighbors(ctx context.Context, p *Post) (PostNeighbors, erro
 	var ref PostRef
 	err := s.db.QueryRowContext(ctx, `
 		SELECT slug, title FROM posts
-		WHERE status = 'published' AND published_at <= ? AND published_at < ?
+		WHERE status = 'published' AND hidden = 0 AND published_at <= ? AND published_at < ?
 		ORDER BY published_at DESC LIMIT 1`, time.Now().Unix(), p.PublishedAt).Scan(&ref.Slug, &ref.Title)
 	if err == nil {
 		out.Prev = &ref
@@ -358,7 +381,7 @@ func (s *Store) PostNeighbors(ctx context.Context, p *Post) (PostNeighbors, erro
 	ref = PostRef{}
 	err = s.db.QueryRowContext(ctx, `
 		SELECT slug, title FROM posts
-		WHERE status = 'published' AND published_at <= ? AND published_at > ?
+		WHERE status = 'published' AND hidden = 0 AND published_at <= ? AND published_at > ?
 		ORDER BY published_at ASC LIMIT 1`, time.Now().Unix(), p.PublishedAt).Scan(&ref.Slug, &ref.Title)
 	if err == nil {
 		out.Next = &ref
@@ -378,7 +401,23 @@ func (s *Store) CreatePost(ctx context.Context, in PostInput) (*Post, error) {
 	}
 	html := markdown.Render(in.Content)
 	excerpt := strings.TrimSpace(in.Excerpt)
-	if excerpt == "" {
+	storedContent := in.Content
+	var enc secure.Payload
+	if in.Encrypted {
+		if strings.TrimSpace(in.EncPassword) == "" {
+			return nil, ErrPasswordRequired
+		}
+		payload, err := secure.Encrypt(in.Content, in.EncPassword)
+		if err != nil {
+			return nil, err
+		}
+		enc = payload
+		storedContent = ""
+		html = ""
+		if excerpt == "" {
+			excerpt = strings.TrimSpace(in.EncHint)
+		}
+	} else if excerpt == "" {
 		excerpt = textutil.Excerpt(html, 180)
 	}
 	base := strings.TrimSpace(in.Slug)
@@ -405,10 +444,12 @@ func (s *Store) CreatePost(ctx context.Context, in PostInput) (*Post, error) {
 	defer func() { _ = tx.Rollback() }()
 	res, err := tx.ExecContext(ctx, `
 		INSERT INTO posts (slug, title, excerpt, content, content_html, cover, category_id, status, pinned,
-			allow_comments, views, published_at, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)`,
-		slug, in.Title, excerpt, in.Content, html, strings.TrimSpace(in.Cover), in.CategoryID, in.Status,
-		in.Pinned, allowComments, in.PublishedAt, now, now)
+			allow_comments, hidden, encrypted, enc_hint, enc_salt, enc_iv, enc_tag, enc_data,
+			views, published_at, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)`,
+		slug, in.Title, excerpt, storedContent, html, strings.TrimSpace(in.Cover), in.CategoryID, in.Status,
+		in.Pinned, allowComments, in.Hidden, in.Encrypted, strings.TrimSpace(in.EncHint),
+		enc.Salt, enc.IV, enc.Tag, enc.Data, in.PublishedAt, now, now)
 	if err != nil {
 		return nil, err
 	}
@@ -443,10 +484,61 @@ func (s *Store) UpdatePost(ctx context.Context, id int64, in PostInput) (*Post, 
 			publishedAt = current.PublishedAt
 		}
 	}
-	html := markdown.Render(in.Content)
+	storedContent := in.Content
+	html := markdown.Render(storedContent)
 	excerpt := strings.TrimSpace(in.Excerpt)
-	if excerpt == "" {
-		excerpt = textutil.Excerpt(html, 180)
+	enc := secure.Payload{Salt: current.EncSalt, IV: current.EncIV, Tag: current.EncTag, Data: current.EncData}
+	encrypted := in.Encrypted
+	switch {
+	case in.Encrypted:
+		if strings.TrimSpace(in.EncPassword) != "" && in.Content != "" {
+			payload, err := secure.Encrypt(in.Content, in.EncPassword)
+			if err != nil {
+				return nil, err
+			}
+			enc = payload
+			storedContent = ""
+			html = ""
+		} else if current.Encrypted {
+			// Metadata-only edit: keep the existing ciphertext when the editor
+			// was never unlocked or the author did not change the body.
+			if in.Content != "" {
+				return nil, ErrPasswordRequired
+			}
+			storedContent = ""
+			html = ""
+			if strings.TrimSpace(in.EncHint) == "" {
+				in.EncHint = current.EncHint
+			}
+		} else {
+			return nil, ErrPasswordRequired
+		}
+		encrypted = true
+		if excerpt == "" {
+			excerpt = strings.TrimSpace(in.EncHint)
+		}
+	case current.Encrypted:
+		// Turning encryption off requires the password. Use the supplied body
+		// when the editor has it; otherwise decrypt the stored body.
+		if strings.TrimSpace(in.EncPassword) == "" {
+			return nil, ErrPasswordRequired
+		}
+		plain, err := secure.Decrypt(enc, in.EncPassword)
+		if err != nil {
+			return nil, ErrWrongPassword
+		}
+		if in.Content == "" {
+			storedContent = plain
+			html = markdown.Render(plain)
+		}
+		enc = secure.Payload{}
+		if excerpt == "" {
+			excerpt = textutil.Excerpt(html, 180)
+		}
+	default:
+		if excerpt == "" {
+			excerpt = textutil.Excerpt(html, 180)
+		}
 	}
 	base := strings.TrimSpace(in.Slug)
 	if base == "" {
@@ -469,10 +561,13 @@ func (s *Store) UpdatePost(ctx context.Context, id int64, in PostInput) (*Post, 
 	defer func() { _ = tx.Rollback() }()
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE posts SET slug = ?, title = ?, excerpt = ?, content = ?, content_html = ?, cover = ?,
-			category_id = ?, status = ?, pinned = ?, allow_comments = ?, published_at = ?, updated_at = ?
+			category_id = ?, status = ?, pinned = ?, allow_comments = ?, hidden = ?, encrypted = ?,
+			enc_hint = ?, enc_salt = ?, enc_iv = ?, enc_tag = ?, enc_data = ?,
+			published_at = ?, updated_at = ?
 		WHERE id = ?`,
-		slug, in.Title, excerpt, in.Content, html, strings.TrimSpace(in.Cover), in.CategoryID, in.Status,
-		in.Pinned, allowComments, publishedAt, now, id); err != nil {
+		slug, in.Title, excerpt, storedContent, html, strings.TrimSpace(in.Cover), in.CategoryID, in.Status,
+		in.Pinned, allowComments, in.Hidden, encrypted, strings.TrimSpace(in.EncHint),
+		enc.Salt, enc.IV, enc.Tag, enc.Data, publishedAt, now, id); err != nil {
 		return nil, err
 	}
 	if err := s.syncPostTagsTx(ctx, tx, id, in.Tags); err != nil {

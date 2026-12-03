@@ -39,11 +39,22 @@ type Post struct {
 	Status         string    `json:"status"`
 	Pinned         bool      `json:"pinned"`
 	AllowComments  bool      `json:"allow_comments"`
+	Hidden         bool      `json:"hidden"`
+	Encrypted      bool      `json:"encrypted"`
+	EncHint        string    `json:"enc_hint,omitempty"`
+	Locked         bool      `json:"locked,omitempty"`
 	Views          int64     `json:"views"`
 	PublishedAt    int64     `json:"published_at"`
 	CreatedAt      int64     `json:"created_at"`
 	UpdatedAt      int64     `json:"updated_at"`
 	ReadingMinutes int       `json:"reading_minutes,omitempty"`
+
+	// Ciphertext material is never exposed through JSON. It is loaded only for
+	// admin unlock and save operations.
+	EncSalt string `json:"-"`
+	EncIV   string `json:"-"`
+	EncTag  string `json:"-"`
+	EncData string `json:"-"`
 }
 
 // PostInput is the writable shape accepted by admin endpoints.
@@ -58,6 +69,10 @@ type PostInput struct {
 	Status        string   `json:"status"`
 	Pinned        bool     `json:"pinned"`
 	AllowComments *bool    `json:"allow_comments"`
+	Hidden        bool     `json:"hidden"`
+	Encrypted     bool     `json:"encrypted"`
+	EncHint       string   `json:"enc_hint"`
+	EncPassword   string   `json:"enc_password"`
 	PublishedAt   int64    `json:"published_at"`
 }
 

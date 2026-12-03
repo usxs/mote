@@ -172,6 +172,44 @@ func (s *Store) Migrate(ctx context.Context) error {
 		if _, err := s.db.ExecContext(ctx, `INSERT INTO schema_migrations (version, applied_at) VALUES (2, ?)`, time.Now().Unix()); err != nil {
 			return fmt.Errorf("record schema version 2: %w", err)
 		}
+		current = 2
+	}
+	if current < 3 {
+		if err := s.migrateV3(ctx); err != nil {
+			return err
+		}
+		if _, err := s.db.ExecContext(ctx, `INSERT INTO schema_migrations (version, applied_at) VALUES (3, ?)`, time.Now().Unix()); err != nil {
+			return fmt.Errorf("record schema version 3: %w", err)
+		}
+	}
+	return nil
+}
+
+// migrateV3 adds visibility and password-protected post columns.
+func (s *Store) migrateV3(ctx context.Context) error {
+	text := "TEXT NOT NULL DEFAULT ''"
+	flag := "INTEGER NOT NULL DEFAULT 0"
+	if s.dialect == "mysql" {
+		text = "TEXT NULL"
+		flag = "TINYINT NOT NULL DEFAULT 0"
+	}
+	columns := []struct {
+		name string
+		typ  string
+	}{
+		{"hidden", flag},
+		{"encrypted", flag},
+		{"enc_hint", text},
+		{"enc_salt", text},
+		{"enc_iv", text},
+		{"enc_tag", text},
+		{"enc_data", text},
+	}
+	for _, col := range columns {
+		_, err := s.db.ExecContext(ctx, `ALTER TABLE posts ADD COLUMN `+col.name+` `+col.typ)
+		if err != nil && !strings.Contains(strings.ToLower(err.Error()), "duplicate column") {
+			return fmt.Errorf("add posts.%s: %w", col.name, err)
+		}
 	}
 	return nil
 }

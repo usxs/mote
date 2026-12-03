@@ -48,6 +48,7 @@ type Server struct {
 
 	loginLimiter   *rateLimiter
 	commentLimiter *rateLimiter
+	unlockLimiter  *rateLimiter
 	setupLimiter   *rateLimiter
 	setupMu        sync.Mutex
 	startedAt      time.Time
@@ -71,6 +72,7 @@ func New(opt Options) (*Server, error) {
 		setupTok:       strings.TrimSpace(opt.SetupToken),
 		loginLimiter:   newRateLimiter(10, 10),
 		commentLimiter: newRateLimiter(20, 5),
+		unlockLimiter:  newRateLimiter(8, 4),
 		setupLimiter:   newRateLimiter(30, 10),
 		startedAt:      time.Now(),
 	}
@@ -120,6 +122,7 @@ func (s *Server) buildHandler() http.Handler {
 	mux.HandleFunc("GET /api/v1/site", s.handlePublicSite)
 	mux.HandleFunc("GET /api/v1/posts", s.handlePublicPosts)
 	mux.HandleFunc("GET /api/v1/posts/{slug}", s.handlePublicPost)
+	mux.HandleFunc("POST /api/v1/posts/{slug}/unlock", s.handlePublicPostUnlock)
 	mux.HandleFunc("GET /api/v1/posts/{slug}/comments", s.handlePublicComments)
 	mux.HandleFunc("POST /api/v1/posts/{slug}/comments", s.handlePublicCommentCreate)
 	mux.HandleFunc("GET /api/v1/categories", s.handlePublicCategories)
@@ -141,7 +144,9 @@ func (s *Server) buildHandler() http.Handler {
 	mux.HandleFunc("GET /api/admin/frontend.zip", s.requireAuth(s.handleAdminFrontendZip, false))
 	mux.HandleFunc("GET /api/admin/posts", s.requireAuth(s.handleAdminListPosts, false))
 	mux.HandleFunc("POST /api/admin/posts", s.requireAuth(s.handleAdminCreatePost, true))
+	mux.HandleFunc("POST /api/admin/preview", s.requireAuth(s.handleAdminPreviewPost, true))
 	mux.HandleFunc("GET /api/admin/posts/{id}", s.requireAuth(s.handleAdminGetPost, false))
+	mux.HandleFunc("POST /api/admin/posts/{id}/unlock", s.requireAuth(s.handleAdminUnlockPost, true))
 	mux.HandleFunc("PUT /api/admin/posts/{id}", s.requireAuth(s.handleAdminUpdatePost, true))
 	mux.HandleFunc("DELETE /api/admin/posts/{id}", s.requireAuth(s.handleAdminDeletePost, true))
 

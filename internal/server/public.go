@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/usxs/mote/internal/markdown"
 	"github.com/usxs/mote/internal/store"
 	"github.com/usxs/mote/internal/textutil"
 )
@@ -92,11 +93,64 @@ func (s *Server) handlePublicPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sc, _ := s.siteSettings()
+	locked := post.Encrypted
+	if locked {
+		post.Content = ""
+		post.ContentHTML = ""
+		post.Excerpt = ""
+		post.Locked = true
+	}
 	writeOK(w, post, map[string]any{
 		"neighbors":        neighbors,
 		"comments_count":   comments,
-		"comments_enabled": sc.CommentsEnabled && post.AllowComments,
+		"comments_enabled": sc.CommentsEnabled && post.AllowComments && !locked,
 	})
+}
+
+// handlePublicPostUnlock decrypts a password-protected post for one response.
+// The password is never stored or echoed.
+func (s *Server) handlePublicPostUnlock(w http.ResponseWriter, r *http.Request) {
+	st := s.requireStore(w)
+	if st == nil {
+		return
+	}
+	ip := clientIP(r)
+	if !s.unlockLimiter.allow("unlock:" + ip) {
+		writeFail(w, http.StatusTooManyRequests, "rate_limited", "尝试过于频繁，请稍后再试")
+		return
+	}
+	post, err := st.GetPost(r.Context(), strings.TrimSpace(r.PathValue("slug")), true)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			writeFail(w, http.StatusNotFound, "not_found", "文章不存在")
+			return
+		}
+		writeStoreError(w, err)
+		return
+	}
+	if !post.Encrypted {
+		writeFail(w, http.StatusBadRequest, "not_encrypted", "文章未加密")
+		return
+	}
+	var in struct {
+		Password string `json:"password"`
+	}
+	if !decodeJSON(w, r, &in, 64<<10) {
+		return
+	}
+	content, err := post.Decrypt(in.Password)
+	if err != nil {
+		if errors.Is(err, store.ErrWrongPassword) {
+			writeFail(w, http.StatusForbidden, "wrong_password", "口令错误")
+			return
+		}
+		writeStoreError(w, err)
+		return
+	}
+	writeOK(w, map[string]any{
+		"content":      content,
+		"content_html": markdown.Render(content),
+	}, nil)
 }
 
 // ---------------- Comments ----------------
@@ -118,6 +172,10 @@ func (s *Server) handlePublicComments(w http.ResponseWriter, r *http.Request) {
 	post, err := st.GetPost(r.Context(), strings.TrimSpace(r.PathValue("slug")), true)
 	if err != nil {
 		writeStoreError(w, err)
+		return
+	}
+	if post.Encrypted {
+		writeFail(w, http.StatusForbidden, "post_locked", "文章已加密，解锁后才能评论")
 		return
 	}
 	comments, err := st.ListPostComments(r.Context(), post.ID)
@@ -159,7 +217,7 @@ func (s *Server) handlePublicCommentCreate(w http.ResponseWriter, r *http.Reques
 		writeStoreError(w, err)
 		return
 	}
-	if !post.AllowComments {
+	if !post.AllowComments || post.Encrypted {
 		s.forbidden(w, "comments_disabled")
 		return
 	}

@@ -62,7 +62,7 @@ window.MOTE_CONFIG = {
   description: "...",
   frontendUrl: "https://blog.example.com",
   backendUrl: "https://api.example.com",
-  version: "0.1.0"
+  version: "0.3.0"
 };
 ```
 

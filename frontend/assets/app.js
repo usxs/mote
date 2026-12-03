@@ -1413,12 +1413,71 @@
     article.append(header);
 
     var prose = el('div', 'prose');
-    prose.innerHTML = typeof post.content_html === 'string' ? post.content_html : '';
-    if (!prose.textContent.trim() && !prose.querySelector('img, video, iframe, table, pre')) {
-      prose.append(el('p', null, '这篇文章暂时没有正文内容。'));
+
+    if (post.locked) {
+      var lockPanel = el('section', 'post-lock');
+      lockPanel.append(el('p', 'post-lock-kicker', '受保护的文章'));
+      lockPanel.append(el('h2', 'post-lock-title', '输入访问口令'));
+      lockPanel.append(el('p', 'post-lock-hint',
+        post.enc_hint ? '提示：' + post.enc_hint : '这篇文章需要口令才能阅读。'));
+      var lockForm = el('form', 'post-lock-form');
+      var lockInput = el('input', 'post-lock-input');
+      lockInput.type = 'password';
+      lockInput.name = 'password';
+      lockInput.autocomplete = 'current-password';
+      lockInput.placeholder = '访问口令';
+      lockInput.required = true;
+      lockInput.setAttribute('aria-label', '访问口令');
+      var lockButton = el('button', 'button post-lock-primary', '解锁阅读');
+      lockButton.type = 'submit';
+      var lockError = el('p', 'post-lock-error');
+      lockError.hidden = true;
+      lockError.setAttribute('role', 'alert');
+      lockForm.append(lockInput, lockButton);
+      lockPanel.append(lockForm, lockError);
+      article.append(lockPanel);
+
+      lockForm.addEventListener('submit', async function (event) {
+        event.preventDefault();
+        lockError.hidden = true;
+        if (!lockInput.value) {
+          lockError.textContent = '请输入访问口令。';
+          lockError.hidden = false;
+          lockInput.focus();
+          return;
+        }
+        lockButton.disabled = true;
+        lockButton.textContent = '解锁中…';
+        try {
+          var res = await apiFetch('/posts/' + encodeURIComponent(post.slug || '') + '/unlock', {
+            method: 'POST',
+            body: { password: lockInput.value }
+          });
+          var data = (res && res.data) || {};
+          prose.innerHTML = typeof data.content_html === 'string' ? data.content_html : '';
+          if (!prose.textContent.trim() && !prose.querySelector('img, video, iframe, table, pre')) {
+            prose.append(el('p', null, '这篇文章暂时没有正文内容。'));
+          }
+          enhanceContent(prose);
+          lockPanel.replaceWith(prose);
+          post.locked = false;
+        } catch (err) {
+          lockError.textContent = err && err.message ? err.message : '口令错误，请重试。';
+          lockError.hidden = false;
+          lockInput.select();
+          lockButton.disabled = false;
+          lockButton.textContent = '解锁阅读';
+        }
+      });
+      window.setTimeout(function () { lockInput.focus(); }, 30);
+    } else {
+      prose.innerHTML = typeof post.content_html === 'string' ? post.content_html : '';
+      if (!prose.textContent.trim() && !prose.querySelector('img, video, iframe, table, pre')) {
+        prose.append(el('p', null, '这篇文章暂时没有正文内容。'));
+      }
+      enhanceContent(prose);
+      article.append(prose);
     }
-    enhanceContent(prose);
-    article.append(prose);
 
     var neighborNav = buildNeighborNav(meta.neighbors);
     if (neighborNav) {
@@ -1431,7 +1490,9 @@
     container.append(article);
     mainEl.replaceChildren(container);
 
-    var description = post.excerpt || plainText(post.content_html, 160) || siteDescription();
+    var description = post.locked
+      ? (post.enc_hint ? '受保护的文章：' + post.enc_hint : '这是一篇受保护的文章。')
+      : (post.excerpt || plainText(post.content_html, 160) || siteDescription());
     setPageMeta(post.title || '文章', truncateChars(description, 180));
 
     if (post.allow_comments && meta.comments_enabled !== false) {

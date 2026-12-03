@@ -6,6 +6,34 @@ to use [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-03
+
+### Added
+
+- Whole-post encryption with AES-256-GCM and scrypt; passwords are never stored.
+  Public post responses expose only a lock state and hint, and unlock through
+  `POST /api/v1/posts/{slug}/unlock`.
+- Hidden posts that stay out of public lists, detail pages, neighbors and search.
+- Admin preview endpoint and a three-view Markdown editor (write, preview,
+  compare) with a formatting toolbar and keyboard shortcuts.
+- Warm paper/ink/terracotta visual system shared by the admin and public frontend.
+
+### Changed
+
+- Binary checkboxes are now switches; selects remain native selects.
+- Login and dashboard are quieter and more editorial.
+- Media, comment and settings pages use the refreshed visual language.
+
+## [0.2.0] - 2026-12-03
+
+### Added
+
+- SQLite FTS5 search with trigram indexing, CJK substring support, BM25 ranking
+  and a LIKE fallback for short queries and MySQL.
+- SMTP and Bark notifications for new comments, approvals and replies.
+- Automatic responsive WebP variants (320/640/1280/2560) with original uploads
+  discarded for supported raster images.
+
 ## [0.1.0] - 2026-12-02
 
 First public-ready baseline of the rewritten Mote codebase.

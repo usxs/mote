@@ -36,8 +36,26 @@ paths:
       parameters:
         - {name: slug, in: path, required: true, schema: {type: string}}
       responses:
-        '200': {description: 文章内容、上一篇/下一篇和评论数}
-        '404': {description: 文章不存在}
+        '200': {description: 文章内容、上一篇/下一篇和评论数；加密文章返回 locked=true 与空正文}
+        '404': {description: 文章不存在或已隐藏}
+  /v1/posts/{slug}/unlock:
+    post:
+      summary: 解锁整篇加密文章
+      parameters:
+        - {name: slug, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password]
+              properties:
+                password: {type: string, maxLength: 200}
+      responses:
+        '200': {description: '返回明文 content 与渲染后的 content_html'}
+        '403': {description: 口令错误或文章不可解锁}
+        '404': {description: 文章不存在或已隐藏}
   /v1/posts/{slug}/comments:
     get:
       summary: 已审核评论列表
@@ -146,13 +164,58 @@ paths:
     get: {summary: 仪表盘统计, responses: {'200': {description: OK}}}
   /admin/posts:
     get: {summary: 后台文章列表, responses: {'200': {description: OK}}}
-    post: {summary: 新建文章, responses: {'201': {description: OK}}}
+    post:
+      summary: 新建文章
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/PostInput'}
+      responses: {'201': {description: OK}, '400': {description: 参数错误或缺少加密口令}}
   /admin/posts/{id}:
     parameters:
       - {name: id, in: path, required: true, schema: {type: integer}}
     get: {summary: 文章详情, responses: {'200': {description: OK}}}
-    put: {summary: 更新文章, responses: {'200': {description: OK}}}
+    put:
+      summary: 更新文章
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/PostInput'}
+      responses: {'200': {description: OK}, '400': {description: 参数错误或缺少加密口令}, '403': {description: 口令错误}}
     delete: {summary: 删除文章, responses: {'200': {description: OK}}}
+  /admin/posts/{id}/unlock:
+    post:
+      summary: 管理员载入加密文章正文
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: integer}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password]
+              properties:
+                password: {type: string}
+      responses:
+        '200': {description: 返回明文 content}
+        '403': {description: 口令错误}
+  /admin/preview:
+    post:
+      summary: 渲染 Markdown 预览
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [content]
+              properties:
+                content: {type: string}
+      responses:
+        '200': {description: '返回 {html: string}'}
   /admin/categories:
     get: {summary: 分类列表, responses: {'200': {description: OK}}}
     post: {summary: 新建分类, responses: {'201': {description: OK}}}
@@ -273,9 +336,32 @@ components:
         status: {type: string, enum: [draft, published]}
         pinned: {type: boolean}
         allow_comments: {type: boolean}
+        hidden: {type: boolean, description: 为 true 时不出现在公开列表、详情与搜索中}
+        encrypted: {type: boolean, description: 为 true 时正文以口令加密存储}
+        enc_hint: {type: string, description: 加密文章的公开提示，不含口令}
+        locked: {type: boolean, description: 公开详情中表示需要口令解锁}
         views: {type: integer}
         published_at: {type: integer}
         reading_minutes: {type: integer}
+    PostInput:
+      type: object
+      required: [title, content]
+      properties:
+        slug: {type: string}
+        title: {type: string}
+        excerpt: {type: string}
+        content: {type: string, description: Markdown 原文}
+        cover: {type: string}
+        category_id: {type: [integer, 'null']}
+        tags: {type: array, items: {type: string}}
+        status: {type: string, enum: [draft, published]}
+        pinned: {type: boolean}
+        allow_comments: {type: boolean}
+        hidden: {type: boolean}
+        encrypted: {type: boolean}
+        enc_hint: {type: string, maxLength: 120}
+        enc_password: {type: string, maxLength: 200, description: 仅写入，不落库、不返回}
+        published_at: {type: integer}
     Media:
       type: object
       properties:

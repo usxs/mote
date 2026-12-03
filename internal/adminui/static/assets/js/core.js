@@ -383,11 +383,16 @@ export function setFieldError(fieldWrap, message) {
   }
 }
 
-export function checkboxField(labelText, checked, { hint = '' } = {}) {
+export function checkboxField(labelText, checked, { hint = '', className = '' } = {}) {
   const input = h('input', { type: 'checkbox', checked });
-  const outer = h('div', { class: 'field field-check' },
-    h('label', { class: 'checkbox-line' }, input, h('span', {}, labelText)),
-    hint ? h('p', { class: 'field-hint' }, hint) : null);
+  const outer = h('div', { class: `field field-switch ${className}`.trim() },
+    h('label', { class: 'switch-line' },
+      h('span', { class: 'switch-copy' },
+        h('span', { class: 'switch-label' }, labelText),
+        hint ? h('span', { class: 'switch-hint' }, hint) : null),
+      h('span', { class: 'switch-control' },
+        input,
+        h('span', { class: 'switch-track', 'aria-hidden': 'true' }))));
   outer.control = input;
   return outer;
 }

@@ -18,6 +18,7 @@ Mote is designed to be readable by **both humans and AI**: an open `/api/v1`, an
 - **Lightweight full-text search**: SQLite FTS5 with trigram indexing for CJK substring queries; short queries and MySQL fall back to `LIKE`, with no external search service.
 - **Comment notifications**: new comments reach the owner by SMTP email and Bark; authors get an email when a comment is approved or replied to.
 - **Self-hosted media**: uploaded images become 320 / 640 / 1280 / 2560 px WebP variants and the original is discarded; listings use the smallest thumbnail.
+- **Private and encrypted posts**: hide a post from the public site, or protect the whole body with an access password. Passwords are never stored; the server decrypts only for an unlock request.
 - **Bookmark navigation**: collapsible groups; three-level icon fallback — custom URL → site `favicon.ico` → name initial.
 - **Open API**: public `/api/v1`, admin `/api/admin`, sessions and API keys under `/api/auth`; OpenAPI 3.1 included.
 - **AI-ready frontend prompt**: `/api/v1/ai-prompt.md` lets any AI build your own frontend against the same contract.

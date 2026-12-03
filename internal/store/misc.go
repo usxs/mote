@@ -487,7 +487,7 @@ func (s *Store) searchLike(ctx context.Context, query string, limit int) ([]Sear
 
 	postRows, err := s.db.QueryContext(ctx, `
 		SELECT slug, title, excerpt FROM posts
-		WHERE status = 'published' AND published_at <= ?
+		WHERE status = 'published' AND published_at <= ? AND hidden = 0 AND encrypted = 0
 			AND (LOWER(title) LIKE ? OR LOWER(excerpt) LIKE ? OR LOWER(content) LIKE ?)
 		ORDER BY published_at DESC LIMIT ?`, now, like, like, like, limit)
 	if err != nil {

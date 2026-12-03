@@ -75,6 +75,7 @@ GET /api/v1/site
 GET /api/v1/version
 GET /api/v1/posts?page=&limit=&category=&tag=&q=
 GET /api/v1/posts/{slug}
+POST /api/v1/posts/{slug}/unlock
 GET /api/v1/posts/{slug}/comments
 POST /api/v1/posts/{slug}/comments
 GET /api/v1/categories
@@ -157,6 +158,8 @@ GET    /api/admin/stats
 GET    /api/admin/posts            POST   /api/admin/posts
 GET    /api/admin/posts/{id}       PUT    /api/admin/posts/{id}
 DELETE /api/admin/posts/{id}
+POST   /api/admin/posts/{id}/unlock
+POST   /api/admin/preview
 GET/POST/PUT/DELETE /api/admin/categories[...]
 GET/POST/PUT/DELETE /api/admin/tags[...]
 GET/POST/PUT/DELETE /api/admin/moments[...]
@@ -196,6 +199,9 @@ curl -X POST https://api.example.com/api/admin/posts \
 - `slug` 可省略，会从标题生成；中文标题会回退为 `post-YYYYMMDD-xx`，建议手填。
 - `published_at` 为 Unix 秒，省略时发布即当前时间。
 - 正文最大 512KB；标签最多 20 个。
+- `hidden: true` 的文章不会出现在公开列表、详情、相邻文章和搜索中。
+- `encrypted: true` 的文章需要同时提交 `enc_password`。公开详情只返回
+  `locked: true` 和 `enc_hint`，用 `POST /api/v1/posts/{slug}/unlock` 换取正文。
 
 ### 上传媒体
 
@@ -205,7 +211,7 @@ curl -X POST https://api.example.com/api/admin/media \
   -F file=@cover.png
 ```
 
-返回 `{id, path:"/media/...png", ...}`。支持 JPEG/PNG/GIF/WebP/AVIF/PDF，最大 25MB。
+返回 `{id, path:"/media/...webp", thumbnail, variants, ...}`。支持 JPEG/PNG/GIF/WebP/AVIF/PDF，最大 25MB；普通位图会转为 320/640/1280/2560 宽 WebP 并丢弃原图，动图 GIF、AVIF 和 PDF 保留原文件。
 
 ## RSS / Sitemap / Robots
 

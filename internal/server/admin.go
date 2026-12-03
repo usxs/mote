@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/usxs/mote/internal/markdown"
 	"github.com/usxs/mote/internal/store"
 )
 
@@ -85,6 +86,39 @@ func (s *Server) handleAdminCreatePost(w http.ResponseWriter, r *http.Request) {
 	writeCreated(w, post)
 }
 
+func (s *Server) handleAdminUnlockPost(w http.ResponseWriter, r *http.Request) {
+	st := s.requireStore(w)
+	if st == nil {
+		return
+	}
+	id, ok := pathID(r, "id")
+	if !ok {
+		s.badRequest(w, "文章 ID 无效")
+		return
+	}
+	var in struct {
+		Password string `json:"password"`
+	}
+	if !decodeJSON(w, r, &in, 64<<10) {
+		return
+	}
+	post, err := st.GetPostByID(r.Context(), id)
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	content, err := post.Decrypt(in.Password)
+	if err != nil {
+		if errors.Is(err, store.ErrWrongPassword) {
+			writeFail(w, http.StatusForbidden, "wrong_password", "口令错误")
+			return
+		}
+		writeStoreError(w, err)
+		return
+	}
+	writeOK(w, map[string]any{"content": content}, nil)
+}
+
 func (s *Server) handleAdminUpdatePost(w http.ResponseWriter, r *http.Request) {
 	st := s.requireStore(w)
 	if st == nil {
@@ -124,6 +158,19 @@ func (s *Server) handleAdminDeletePost(w http.ResponseWriter, r *http.Request) {
 	writeOK(w, map[string]any{"deleted": true}, nil)
 }
 
+// handleAdminPreviewPost renders Markdown for the editor preview without
+// saving anything. It uses the same renderer as published content so the
+// preview and the public page stay in sync.
+func (s *Server) handleAdminPreviewPost(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Content string `json:"content"`
+	}
+	if !decodeJSON(w, r, &in, 1<<20) {
+		return
+	}
+	writeOK(w, map[string]string{"html": markdown.Render(in.Content)}, nil)
+}
+
 func readPostInput(w http.ResponseWriter, r *http.Request) (store.PostInput, bool) {
 	var in store.PostInput
 	if !decodeJSON(w, r, &in, 1<<20) {
@@ -133,6 +180,7 @@ func readPostInput(w http.ResponseWriter, r *http.Request) (store.PostInput, boo
 	in.Slug = strings.TrimSpace(in.Slug)
 	in.Excerpt = strings.TrimSpace(in.Excerpt)
 	in.Cover = strings.TrimSpace(in.Cover)
+	in.EncHint = strings.TrimSpace(in.EncHint)
 	if in.Title == "" {
 		writeFail(w, http.StatusBadRequest, "invalid_title", "请填写文章标题")
 		return in, false
@@ -151,6 +199,14 @@ func readPostInput(w http.ResponseWriter, r *http.Request) (store.PostInput, boo
 	}
 	if len(in.Tags) > 20 {
 		writeFail(w, http.StatusBadRequest, "too_many_tags", "最多设置 20 个标签")
+		return in, false
+	}
+	if n := len([]rune(in.EncHint)); n > 120 {
+		writeFail(w, http.StatusBadRequest, "invalid_enc_hint", "加密提示不能超过 120 个字符")
+		return in, false
+	}
+	if len(in.EncPassword) > 200 {
+		writeFail(w, http.StatusBadRequest, "invalid_password", "访问口令不能超过 200 个字符")
 		return in, false
 	}
 	if in.Cover != "" && !validHTTPURL(in.Cover) {

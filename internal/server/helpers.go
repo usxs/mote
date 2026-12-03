@@ -62,6 +62,14 @@ func writeStoreError(w http.ResponseWriter, err error) {
 		writeFail(w, http.StatusNotFound, "not_found", "记录不存在")
 		return
 	}
+	if errors.Is(err, store.ErrPasswordRequired) {
+		writeFail(w, http.StatusBadRequest, "password_required", "请填写访问口令")
+		return
+	}
+	if errors.Is(err, store.ErrWrongPassword) {
+		writeFail(w, http.StatusForbidden, "wrong_password", "口令错误")
+		return
+	}
 	writeFail(w, http.StatusInternalServerError, "internal_error", "服务器处理失败")
 }
 

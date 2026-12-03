@@ -93,7 +93,7 @@ func (s *Store) RebuildSearch(ctx context.Context) error {
 
 	postRows, err := tx.QueryContext(ctx, `
 		SELECT id, slug, title, excerpt, content, published_at
-		FROM posts WHERE status = 'published'`)
+		FROM posts WHERE status = 'published' AND hidden = 0 AND encrypted = 0`)
 	if err != nil {
 		return err
 	}

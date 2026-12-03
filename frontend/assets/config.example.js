@@ -13,5 +13,5 @@ window.MOTE_CONFIG = {
   description: "一个轻量、开放、AI 友好的博客与导航系统",
   frontendUrl: "https://example.com",
   backendUrl: "https://api.example.com",
-  version: "0.1.0"
+  version: "0.3.0"
 };

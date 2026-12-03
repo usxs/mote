@@ -203,7 +203,7 @@ export async function postsPage({ query, ctx }) {
 function parsePostForm({
   titleField, titleInput, slugInput, excerptField, excerptInput, contentInput,
   coverInput, categorySelect, tagsInput, statusSelect, publishedInput,
-  pinnedInput, commentsInput,
+  pinnedField, commentsField, hiddenField, encryptedField, encHintInput, encPasswordInput,
 }) {
   setFieldError(titleField, '');
   setFieldError(excerptField, '');
@@ -235,8 +235,12 @@ function parsePostForm({
     category_id: categorySelect.value ? Number(categorySelect.value) : null,
     tags: parseTags(tagsInput.value),
     status: statusSelect.value,
-    pinned: pinnedInput.checked,
-    allow_comments: commentsInput.checked,
+    pinned: pinnedField.control.checked,
+    allow_comments: commentsField.control.checked,
+    hidden: hiddenField.control.checked,
+    encrypted: encryptedField.control.checked,
+    enc_hint: encHintInput.value.trim(),
+    enc_password: encPasswordInput.value,
     published_at: localInputToTs(publishedInput.value),
   };
 }
@@ -254,14 +258,16 @@ export async function postEditorPage({ params, ctx }) {
   if (editing && !post) throw new Error('文章不存在或已被删除。');
 
   const titleInput = h('input', {
-    class: 'input input-lg',
+    class: 'input editor-title-input',
     type: 'text',
     value: post ? post.title : '',
     placeholder: '输入一个清晰、具体的标题',
     maxlength: '200',
     required: true,
+    'aria-label': '文章标题',
   });
   const titleField = field('标题', titleInput, { required: true });
+  titleField.classList.add('editor-title-field');
 
   const slugInput = h('input', {
     class: 'input mono',
@@ -272,21 +278,23 @@ export async function postEditorPage({ params, ctx }) {
 
   const excerptInput = h('textarea', {
     class: 'input',
-    rows: 3,
+    rows: 2,
     placeholder: '显示在列表与分享卡片中的简短摘要，留空则自动截取正文。',
     maxlength: '500',
   }, post ? post.excerpt || '' : '');
   const excerptField = field('摘要', excerptInput, { hint: '建议 80–160 字，留空由服务端自动生成。' });
 
   const contentInput = h('textarea', {
-    class: 'input code-area',
-    rows: 22,
+    class: 'editor-textarea',
     spellcheck: 'false',
-    placeholder: '使用 Markdown 编写正文…',
+    placeholder: '从第一句话开始。支持 Markdown 语法。',
+    'aria-label': '正文 Markdown',
   }, post ? post.content || '' : '');
-  const contentCounter = h('span', { class: 'counter' });
-  attachCounter(contentInput, contentCounter);
-  const contentField = field('正文', contentInput, { hint: '支持 Markdown 语法；内容以纯文本保存，不会在后台执行渲染。' });
+  const contentCounter = h('span', { class: 'editor-counter' });
+  function updateContentCount() {
+    contentCounter.textContent = `${formatNumber(Array.from(contentInput.value).length)} 字符`;
+  }
+  updateContentCount();
 
   const coverInput = h('input', {
     class: 'input',
@@ -298,9 +306,7 @@ export async function postEditorPage({ params, ctx }) {
   const categorySelect = h('select', { class: 'input' },
     option('', '未分类', !post || !post.category_id),
     categories.map((cat) => option(String(cat.id), cat.name, Boolean(post && post.category_id === cat.id))));
-  if (!categories.length) {
-    categorySelect.disabled = true;
-  }
+  if (!categories.length) categorySelect.disabled = true;
 
   const tagsInput = h('input', {
     class: 'input',
@@ -319,47 +325,262 @@ export async function postEditorPage({ params, ctx }) {
     value: post ? tsToLocalInput(post.published_at) : '',
   });
 
-  const pinnedInput = h('input', { type: 'checkbox', checked: Boolean(post && post.pinned) });
-  const commentsInput = h('input', { type: 'checkbox', checked: !post || post.allow_comments !== false });
+  const pinnedField = checkboxField('置顶文章', Boolean(post && post.pinned), {
+    hint: '置顶后会排在文章列表前面。',
+    className: 'toggle-card',
+  });
+  const commentsField = checkboxField('允许评论', !post || post.allow_comments !== false, {
+    hint: '关闭后这篇文章不接受新评论。',
+    className: 'toggle-card',
+  });
+  const hiddenField = checkboxField('在前端隐藏', Boolean(post && post.hidden), {
+    hint: '隐藏后不会出现在公开列表、归档、搜索与 RSS 中，仅后台可见。',
+    className: 'toggle-card',
+  });
+  const encryptedField = checkboxField('整篇加密', Boolean(post && post.encrypted), {
+    hint: '正文使用 AES-256-GCM 加密，访客需要口令才能阅读。',
+    className: 'toggle-card',
+  });
 
-  const createdInfo = post
-    ? h('dl', { class: 'info-list compact' },
-      h('div', { class: 'info-item' }, h('dt', {}, '创建时间'), h('dd', {}, formatDateTime(post.created_at))),
-      h('div', { class: 'info-item' }, h('dt', {}, '最后更新'), h('dd', {}, formatDateTime(post.updated_at))),
-      h('div', { class: 'info-item' }, h('dt', {}, '浏览数'), h('dd', {}, formatNumber(post.views || 0))))
+  const encPasswordInput = h('input', {
+    class: 'input',
+    type: 'password',
+    autocomplete: 'new-password',
+    maxlength: '200',
+    placeholder: post && post.encrypted ? '已加密，留空保留原口令' : '设置访问口令',
+  });
+  const encHintInput = h('input', {
+    class: 'input',
+    type: 'text',
+    maxlength: '120',
+    value: post ? post.enc_hint || '' : '',
+    placeholder: '例如：一个我们都知道的日期',
+  });
+  const unlockBtn = post && post.encrypted
+    ? button('载入正文', { icon: 'key', variant: 'secondary', size: 'sm', type: 'button' })
     : null;
+  const encStatus = h('p', { class: 'field-hint enc-status', hidden: true, 'aria-live': 'polite' });
+  const encFields = h('div', { class: 'enc-fields', hidden: true },
+    h('div', { class: 'editor-meta-grid' },
+      field('访问口令', encPasswordInput, {
+        hint: post && post.encrypted
+          ? '输入口令后载入正文；修改正文后保存会重新加密。'
+          : '至少设置一个只有你知道的口令。',
+      }),
+      field('口令提示', encHintInput, { hint: '会公开显示，帮助读者回忆口令，但不要写出答案。' })),
+    unlockBtn ? h('div', { class: 'unlock-row' }, unlockBtn, encStatus) : encStatus);
 
-  const mainCard = h('div', { class: 'card' },
-    h('div', { class: 'card-body' },
-      h('div', { class: 'form-stack' },
-        titleField,
-        h('div', { class: 'form-grid' },
-          field('Slug', slugInput, { hint: '用于文章链接，留空自动生成。' }),
-          field('封面图 URL', coverInput, { hint: '支持 http(s) 或站内路径。' })),
-        excerptField,
-        h('div', { class: 'field' },
-          h('div', { class: 'field-label-row' },
-            h('label', { class: 'field-label', for: contentInput.id }, '正文'),
-            contentCounter),
-          contentInput,
-          h('p', { class: 'field-hint' }, '支持 Markdown 语法；内容以纯文本保存，不会在后台执行渲染。')))));
+  function syncEncFields() {
+    encFields.hidden = !encryptedField.control.checked;
+  }
+  encryptedField.control.addEventListener('change', () => {
+    syncEncFields();
+    markDirty();
+  });
+  syncEncFields();
 
-  const sideColumn = h('aside', { class: 'editor-side' },
-    h('div', { class: 'card' },
-      h('div', { class: 'card-header' }, h('h3', { class: 'card-title' }, '发布设置')),
-      h('div', { class: 'card-body form-stack' },
+  if (unlockBtn) {
+    unlockBtn.addEventListener('click', async () => {
+      const password = encPasswordInput.value;
+      if (!password) {
+        encStatus.textContent = '请先填写访问口令。';
+        encStatus.hidden = false;
+        encPasswordInput.focus();
+        return;
+      }
+      setButtonBusy(unlockBtn, true, '解锁中…');
+      encStatus.hidden = true;
+      try {
+        const res = await api(`/api/admin/posts/${encodeURIComponent(postId)}/unlock`, {
+          method: 'POST',
+          body: { password },
+        });
+        contentInput.value = (res.data && res.data.content) || '';
+        updateContentCount();
+        encStatus.textContent = '正文已载入。保存时会使用当前口令重新加密。';
+        encStatus.hidden = false;
+        toast('正文已载入', 'success');
+      } catch (err) {
+        encStatus.textContent = err.message;
+        encStatus.hidden = false;
+        toast(err.message, 'error');
+      } finally {
+        setButtonBusy(unlockBtn, false);
+      }
+    });
+  }
+
+  let previewTimer = 0;
+  let previewSeq = 0;
+  let activeTab = 'content';
+  const previewBody = h('div', { class: 'preview-content' });
+  const compareSource = h('pre', { class: 'compare-source' });
+  const comparePreview = h('div', { class: 'preview-content' });
+  const previewPane = h('div', { class: 'editor-pane editor-preview', hidden: true }, previewBody);
+  const comparePane = h('div', { class: 'editor-pane editor-compare', hidden: true },
+    h('div', { class: 'compare-pane' },
+      h('div', { class: 'pane-label' }, 'Markdown'),
+      compareSource),
+    h('div', { class: 'compare-pane' },
+      h('div', { class: 'pane-label' }, '预览'),
+      comparePreview));
+  const contentPane = h('div', { class: 'editor-pane editor-source' }, contentInput);
+
+  function escapeText(value) {
+    return String(value ?? '').replace(/[&<>"']/g, (ch) => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+    }[ch]));
+  }
+
+  async function refreshPreview() {
+    const seq = ++previewSeq;
+    const content = contentInput.value;
+    previewBody.innerHTML = '<p class="preview-placeholder">正在渲染…</p>';
+    comparePreview.innerHTML = '<p class="preview-placeholder">正在渲染…</p>';
+    try {
+      const res = await api('/api/admin/preview', { method: 'POST', body: { content } });
+      if (seq !== previewSeq) return;
+      const html = (res.data && res.data.html) || '';
+      const safe = html || '<p class="preview-placeholder">还没有正文。</p>';
+      previewBody.innerHTML = safe;
+      comparePreview.innerHTML = safe;
+    } catch (err) {
+      if (seq !== previewSeq) return;
+      const message = `<p class="preview-placeholder">预览失败：${escapeText(err.message)}</p>`;
+      previewBody.innerHTML = message;
+      comparePreview.innerHTML = message;
+    }
+  }
+
+  function schedulePreview() {
+    if (activeTab === 'content') return;
+    window.clearTimeout(previewTimer);
+    previewTimer = window.setTimeout(refreshPreview, 220);
+  }
+
+  function setTab(tab) {
+    activeTab = tab;
+    for (const item of tabButtons) {
+      const selected = item.dataset.tab === tab;
+      item.classList.toggle('is-active', selected);
+      item.setAttribute('aria-selected', selected ? 'true' : 'false');
+    }
+    contentPane.hidden = tab !== 'content';
+    previewPane.hidden = tab !== 'preview';
+    comparePane.hidden = tab !== 'compare';
+    if (tab === 'preview') refreshPreview();
+    if (tab === 'compare') {
+      compareSource.textContent = contentInput.value;
+      refreshPreview();
+    }
+    if (tab === 'content') contentInput.focus();
+  }
+
+  const tabButtons = [
+    ['content', '写作'],
+    ['preview', '预览'],
+    ['compare', '对照'],
+  ].map(([key, label]) => h('button', {
+    type: 'button',
+    class: 'editor-tab',
+    dataset: { tab: key },
+    'aria-selected': key === 'content' ? 'true' : 'false',
+    onClick: () => setTab(key),
+  }, label));
+
+  contentInput.addEventListener('input', () => {
+    updateContentCount();
+    compareSource.textContent = contentInput.value;
+    schedulePreview();
+    markDirty();
+  });
+
+  function mdButton(label, title, action) {
+    return h('button', {
+      type: 'button',
+      class: 'md-btn',
+      title,
+      'aria-label': title,
+      onClick: action,
+    }, label);
+  }
+
+  function wrapSelection(before, after, placeholder) {
+    const start = contentInput.selectionStart;
+    const end = contentInput.selectionEnd;
+    const selected = contentInput.value.slice(start, end) || placeholder;
+    contentInput.setRangeText(`${before}${selected}${after}`, start, end, 'end');
+    contentInput.focus();
+    contentInput.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+
+  function prefixLines(prefix, placeholder) {
+    const value = contentInput.value;
+    const start = value.lastIndexOf('\n', contentInput.selectionStart - 1) + 1;
+    let end = value.indexOf('\n', contentInput.selectionEnd);
+    if (end < 0) end = value.length;
+    const selected = value.slice(start, end) || placeholder;
+    const next = selected.split('\n').map((line) => prefix + line).join('\n');
+    contentInput.setRangeText(next, start, end, 'select');
+    contentInput.focus();
+    contentInput.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+
+  function insertBlock(text) {
+    const start = contentInput.selectionStart;
+    contentInput.setRangeText(text, start, contentInput.selectionEnd, 'end');
+    contentInput.focus();
+    contentInput.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+
+  const toolbar = h('div', { class: 'editor-toolbar', role: 'toolbar', 'aria-label': 'Markdown 工具栏' },
+    mdButton('H1', '一级标题', () => prefixLines('# ', '标题')),
+    mdButton('H2', '二级标题', () => prefixLines('## ', '标题')),
+    mdButton('H3', '三级标题', () => prefixLines('### ', '标题')),
+    h('span', { class: 'toolbar-divider' }),
+    mdButton(h('strong', {}, 'B'), '加粗', () => wrapSelection('**', '**', '加粗文字')),
+    mdButton(h('em', {}, 'I'), '斜体', () => wrapSelection('*', '*', '斜体文字')),
+    mdButton(h('s', {}, 'S'), '删除线', () => wrapSelection('~~', '~~', '删除文字')),
+    mdButton('A', '链接', () => wrapSelection('[', '](https://)', '链接文字')),
+    h('span', { class: 'toolbar-divider' }),
+    mdButton('“', '引用', () => prefixLines('> ', '引用内容')),
+    mdButton('</>', '代码块', () => wrapSelection('```\n', '\n```', '代码')),
+    mdButton('图', '插入图片', () => insertBlock('![图片说明](https://)')),
+    h('span', { class: 'toolbar-divider' }),
+    mdButton('•', '无序列表', () => prefixLines('- ', '列表项')),
+    mdButton('1.', '有序列表', () => prefixLines('1. ', '列表项')),
+    mdButton('—', '分隔线', () => insertBlock('\n\n---\n\n')));
+
+  const workspace = h('section', { class: 'card editor-workspace' },
+    h('div', { class: 'editor-workspace-head' },
+      h('div', { class: 'editor-tabs', role: 'tablist' }, tabButtons),
+      h('span', { class: 'editor-shortcuts' }, '⌘/Ctrl + 1 / 2 / 3 切换视图')),
+    toolbar,
+    h('div', { class: 'editor-panes' }, contentPane, previewPane, comparePane),
+    h('div', { class: 'editor-workspace-foot' },
+      h('span', { class: 'muted small' }, 'Markdown 以纯文本保存，由服务端渲染。'),
+      contentCounter));
+
+  const metaCard = h('section', { class: 'card editor-meta-card' },
+    h('div', { class: 'card-body form-stack' },
+      h('div', { class: 'editor-meta-grid' },
         field('状态', statusSelect),
-        field('发布时间', publishedInput, { hint: '留空表示使用保存时刻；可设置未来时间。' }),
-        field('分类', categorySelect, { hint: categories.length ? '' : '暂无分类，可先在分类页面创建。' }),
-        field('标签', tagsInput, { hint: '使用英文逗号或中文逗号分隔。' }),
-        h('div', { class: 'field' },
-          h('label', { class: 'checkbox-line' }, pinnedInput, h('span', {}, '置顶文章')),
-          h('label', { class: 'checkbox-line' }, commentsInput, h('span', {}, '允许评论'))))),
-    createdInfo
-      ? h('div', { class: 'card' },
-        h('div', { class: 'card-header' }, h('h3', { class: 'card-title' }, '文章信息')),
-        h('div', { class: 'card-body' }, createdInfo))
-      : null);
+        field('发布时间', publishedInput, { hint: '留空使用保存时刻。' }),
+        field('分类', categorySelect),
+        field('标签', tagsInput, { hint: '用逗号分隔。' })),
+      h('div', { class: 'editor-meta-grid' },
+        field('Slug', slugInput, { hint: '留空自动生成。' }),
+        field('封面图', coverInput, { hint: 'http(s) 或站内路径。' })),
+      excerptField));
+
+  const protectionCard = h('section', { class: 'card editor-protection' },
+    h('div', { class: 'card-body' },
+      h('div', { class: 'protection-head' },
+        h('h3', { class: 'card-title' }, '内容保护'),
+        h('p', { class: 'card-desc' }, '控制文章是否公开可见，以及是否需要口令阅读。')),
+      h('div', { class: 'protection-grid' }, hiddenField, encryptedField),
+      h('div', { class: 'protection-grid protection-grid-small' }, pinnedField, commentsField),
+      encFields));
 
   const saveState = h('span', { class: 'save-state' }, editing ? '已保存' : '尚未保存');
   const topSaveBtn = button('保存文章', { variant: 'primary', icon: 'check', type: 'submit' });
@@ -369,9 +590,19 @@ export async function postEditorPage({ params, ctx }) {
 
   const topbar = h('div', { class: 'editor-bar' },
     h('div', { class: 'editor-bar-left' },
-      h('a', { class: 'btn btn-ghost btn-sm', href: '#/posts' }, svgIcon('arrow-left'), h('span', {}, '返回列表')),
+      h('a', { class: 'editor-back', href: '#/posts' }, svgIcon('arrow-left'), h('span', {}, '返回列表')),
+      h('span', { class: 'editor-bar-divider', 'aria-hidden': 'true' }),
+      h('span', { class: 'editor-bar-context' }, editing ? '编辑文章' : '新建文章'),
       saveState),
     h('div', { class: 'editor-bar-right' }, deleteBtn, topSaveBtn));
+
+  const heading = h('div', { class: 'editor-heading' },
+    h('p', { class: 'eyebrow' }, editing ? '编辑文章' : '新建稿件'),
+    titleField,
+    h('p', { class: 'editor-heading-sub' },
+      editing && post
+        ? `最后更新于 ${formatDateTime(post.updated_at)}`
+        : '写好之后，随时可以回到这里继续。'));
 
   const bottomSaveBtn = button('保存文章', { variant: 'primary', icon: 'check', type: 'submit' });
   const footer = h('div', { class: 'editor-footer' },
@@ -382,7 +613,7 @@ export async function postEditorPage({ params, ctx }) {
   pageError.hidden = true;
 
   const form = h('form', { class: 'editor-form', novalidate: true },
-    pageError, topbar, h('div', { class: 'editor-layout' }, mainCard, sideColumn), footer);
+    pageError, topbar, heading, metaCard, protectionCard, workspace, footer);
 
   let dirty = false;
   const markDirty = () => {
@@ -391,7 +622,9 @@ export async function postEditorPage({ params, ctx }) {
     saveState.textContent = '有未保存的修改';
     saveState.className = 'save-state is-dirty';
   };
-  form.addEventListener('input', markDirty);
+  form.addEventListener('input', (event) => {
+    if (event.target !== contentInput) markDirty();
+  });
   form.addEventListener('change', markDirty);
 
   async function handleDelete() {
@@ -417,8 +650,14 @@ export async function postEditorPage({ params, ctx }) {
       body = parsePostForm({
         titleField, titleInput, slugInput, excerptField, excerptInput, contentInput,
         coverInput, categorySelect, tagsInput, statusSelect, publishedInput,
-        pinnedInput, commentsInput,
+        pinnedField, commentsField, hiddenField, encryptedField, encHintInput, encPasswordInput,
       });
+      if (body.encrypted && !body.enc_password && !(post && post.encrypted)) {
+        throw new Error('整篇加密需要设置访问口令。');
+      }
+      if (!body.encrypted && post && post.encrypted && !body.enc_password) {
+        throw new Error('关闭整篇加密需要填写当前访问口令。');
+      }
     } catch (err) {
       if (err.message) toast(err.message, 'error');
       return;
@@ -460,6 +699,11 @@ export async function postEditorPage({ params, ctx }) {
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
       event.preventDefault();
       saveArticle();
+      return;
+    }
+    if ((event.metaKey || event.ctrlKey) && ['1', '2', '3'].includes(event.key)) {
+      event.preventDefault();
+      setTab({ 1: 'content', 2: 'preview', 3: 'compare' }[event.key]);
     }
   });
 
