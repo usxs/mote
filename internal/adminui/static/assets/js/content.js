@@ -3,9 +3,9 @@
 import {
   api, h, svgIcon, button, linkButton, field, setFieldError, checkboxField,
   toast, confirmDialog, formModal, emptyState, pagination, formatDate,
-  formatDateTime, formatNumber, statusBadge, statusLabel, setButtonBusy,
+  formatDateTime, formatNumber, statusBadge, statusLabel, setButtonBusy, flashButtonSuccess,
   tsToLocalInput, localInputToTs, errorBox, isHttpUrl,
-} from './core.js';
+} from './core.js?v=0.4.4';
 
 /* ------------------------------------------------------------------ */
 /* Local helpers                                                       */
@@ -59,19 +59,299 @@ function goAfterDelete(ctx, hash) {
   else location.hash = hash;
 }
 
-function parseImages(value) {
-  return String(value || '')
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean);
-}
-
 function parseTags(value) {
   return String(value || '')
     .split(/[,，]/)
     .map((tag) => tag.trim())
     .filter(Boolean);
 }
+
+/* ------------------------------------------------------------------ */
+/* 图片上传（文章 / 瞬间共用）                                         */
+/* ------------------------------------------------------------------ */
+
+const IMAGE_MAX_BYTES = 25 * 1024 * 1024;
+const IMAGE_ACCEPT = 'image/jpeg,image/png,image/gif,image/webp,image/avif';
+const IMAGE_EXT = /\.(jpe?g|png|gif|webp|avif)$/i;
+
+function isImageFile(file) {
+  return Boolean(file) && (String(file.type || '').startsWith('image/') || IMAGE_EXT.test(file.name || ''));
+}
+
+function imageAltFromName(name) {
+  return String(name || '图片')
+    .replace(/\.[^.]+$/, '')
+    .replace(/[\[\]\r\n]/g, ' ')
+    .trim() || '图片';
+}
+
+function uploadImageFile(file, signal) {
+  const body = new FormData();
+  body.append('file', file, file.name || 'image');
+  return api('/api/admin/media', { method: 'POST', body, signal });
+}
+
+function formatBytesShort(bytes) {
+  if (!bytes) return '0 B';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}
+
+/**
+ * 紧凑的图片上传面板：选择、拖拽、粘贴、即时预览、取消和失败提示。
+ * onUploaded(media, file, item) 在上传成功且用户未取消后调用。
+ * beforeUpload() 在读取文件时同步调用，返回本批次要插入的位置对象。
+ */
+function createImageUploadPanel({ onUploaded, beforeUpload = null, hint = '点击、拖拽或粘贴图片，自动转换为 WebP。', compact = false } = {}) {
+  const input = h('input', {
+    type: 'file',
+    accept: IMAGE_ACCEPT,
+    multiple: true,
+    hidden: true,
+    'aria-hidden': 'true',
+  });
+  const list = h('div', { class: 'upload-list', hidden: true });
+  const status = h('p', { class: 'upload-status', role: 'status', 'aria-live': 'polite', hidden: true });
+  const pickBtn = button('上传图片', {
+    icon: 'image',
+    variant: 'secondary',
+    size: 'sm',
+    type: 'button',
+    onClick: () => input.click(),
+  });
+  const node = h('div', { class: `editor-upload${compact ? ' editor-upload--compact' : ''}` },
+    h('div', { class: 'editor-upload-head' },
+      h('div', { class: 'editor-upload-copy' },
+        h('span', { class: 'editor-upload-title' }, '图片'),
+        h('span', { class: 'editor-upload-hint' }, hint)),
+      h('div', { class: 'editor-upload-actions' }, pickBtn)),
+    input,
+    list,
+    status);
+
+  const seen = new Map();
+  let active = 0;
+
+  function setStatus(text, kind = '') {
+    status.hidden = !text;
+    status.textContent = text || '';
+    status.className = `upload-status${kind ? ` is-${kind}` : ''}`;
+  }
+
+  function updateCount() {
+    list.hidden = !list.children.length;
+    if (!active) {
+      if (list.children.length) setStatus('', '');
+    }
+  }
+
+  function markBusy() {
+    const busy = active > 0;
+    pickBtn.disabled = busy;
+    setButtonBusy(pickBtn, busy, '上传中…');
+  }
+
+  function createItem(file, position) {
+    const previewURL = URL.createObjectURL(file);
+    const thumb = h('img', { class: 'upload-thumb', src: previewURL, alt: '' });
+    const name = h('span', { class: 'upload-name', title: file.name }, file.name);
+    const meta = h('span', { class: 'upload-meta' }, formatBytesShort(file.size));
+    const chip = h('span', { class: 'upload-chip' }, '准备中');
+    const cancel = button('取消', { variant: 'ghost', size: 'sm', type: 'button' });
+    const retry = button('重试', { variant: 'ghost', size: 'sm', type: 'button' });
+    const remove = button('', { icon: 'trash', variant: 'ghost', size: 'sm', title: '移除', ariaLabel: '移除', type: 'button' });
+    retry.hidden = true;
+    remove.hidden = true;
+    const item = h('div', { class: 'upload-item' },
+      thumb,
+      h('div', { class: 'upload-body' }, h('div', { class: 'upload-line' }, name, meta), chip),
+      h('div', { class: 'upload-actions' }, retry, cancel, remove));
+    const controller = new AbortController();
+    let settled = false;
+
+    function finish(ok, media, message) {
+      if (settled) return;
+      settled = true;
+      active -= 1;
+      markBusy();
+      updateCount();
+      cancel.hidden = true;
+      if (ok) {
+        item.classList.add('is-done');
+        chip.textContent = '已上传';
+        chip.className = 'upload-chip is-done';
+        thumb.src = media.thumbnail || media.path || previewURL;
+        remove.hidden = false;
+        if (onUploaded) onUploaded(media, file, item, position);
+      } else if (message === 'cancelled') {
+        item.classList.add('is-cancelled');
+        chip.textContent = '已取消';
+        chip.className = 'upload-chip is-cancelled';
+        remove.hidden = false;
+      } else {
+        item.classList.add('is-error');
+        chip.textContent = message || '上传失败';
+        chip.className = 'upload-chip is-error';
+        retry.hidden = false;
+        remove.hidden = false;
+        toast(`「${file.name}」上传失败：${message || '请稍后重试'}`, 'error');
+      }
+    }
+
+    function start() {
+      retry.hidden = true;
+      remove.hidden = true;
+      item.classList.remove('is-error', 'is-cancelled');
+      item.classList.add('is-uploading');
+      chip.textContent = '上传中…';
+      chip.className = 'upload-chip is-uploading';
+      active += 1;
+      markBusy();
+      uploadImageFile(file, controller.signal).then((res) => {
+        const media = res && res.data;
+        if (!media || !media.path) throw new Error('后端未返回图片地址');
+        seen.set(`${file.name}|${file.size}|${file.lastModified}`, media);
+        finish(true, media);
+      }).catch((err) => {
+        if (err && (err.name === 'AbortError' || controller.signal.aborted)) finish(false, null, 'cancelled');
+        else finish(false, null, (err && err.message) || '网络异常');
+      }).finally(() => {
+        item.classList.remove('is-uploading');
+      });
+    }
+
+    cancel.addEventListener('click', () => {
+      controller.abort();
+      finish(false, null, 'cancelled');
+    });
+    retry.addEventListener('click', () => {
+      controller = new AbortController();
+      start();
+    });
+    remove.addEventListener('click', () => {
+      controller.abort();
+      URL.revokeObjectURL(previewURL);
+      item.remove();
+      updateCount();
+    });
+
+    list.append(item);
+    list.hidden = false;
+    start();
+    return item;
+  }
+
+  function handleFiles(files) {
+    const all = Array.from(files || []).filter(Boolean);
+    if (!all.length) return;
+    const position = beforeUpload ? beforeUpload() : null;
+    let accepted = 0;
+    for (const file of all) {
+      if (!isImageFile(file)) {
+        toast(`「${file.name || '文件'}」不是支持的图片格式。`, 'error');
+        continue;
+      }
+      if (file.size > IMAGE_MAX_BYTES) {
+        toast(`「${file.name}」超过 25 MB，暂不支持上传。`, 'error');
+        continue;
+      }
+      accepted += 1;
+      const key = `${file.name}|${file.size}|${file.lastModified}`;
+      const existing = seen.get(key);
+      if (existing) {
+        const item = h('div', { class: 'upload-item is-done' },
+          h('img', { class: 'upload-thumb', src: existing.thumbnail || existing.path, alt: '' }),
+          h('div', { class: 'upload-body' },
+            h('div', { class: 'upload-line' }, h('span', { class: 'upload-name' }, file.name), h('span', { class: 'upload-meta' }, formatBytesShort(file.size))),
+            h('span', { class: 'upload-chip is-done' }, '已使用')),
+          h('div', { class: 'upload-actions' },
+            button('', { icon: 'trash', variant: 'ghost', size: 'sm', title: '移除', ariaLabel: '移除', type: 'button', onClick: () => { item.remove(); updateCount(); } })));
+        list.append(item);
+        list.hidden = false;
+        if (onUploaded) onUploaded(existing, file, item, position);
+        continue;
+      }
+      if (file.size === 0) {
+        toast(`「${file.name}」是空文件，已跳过。`, 'error');
+        continue;
+      }
+      createItem(file, position);
+    }
+    if (!accepted) return;
+    active > 0 && setStatus('图片上传中，完成后会自动插入。', 'busy');
+  }
+
+  input.addEventListener('change', () => {
+    handleFiles(input.files);
+    input.value = '';
+  });
+
+  function attachDropTarget(target) {
+    if (!target) return () => {};
+    let depth = 0;
+    const onDragEnter = (event) => {
+      if (!event.dataTransfer || Array.from(event.dataTransfer.types || []).indexOf('Files') === -1) return;
+      event.preventDefault();
+      depth += 1;
+      target.classList.add('is-dragover');
+    };
+    const onDragOver = (event) => {
+      if (!event.dataTransfer || Array.from(event.dataTransfer.types || []).indexOf('Files') === -1) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = 'copy';
+    };
+    const onDragLeave = () => {
+      depth = Math.max(0, depth - 1);
+      if (!depth) target.classList.remove('is-dragover');
+    };
+    const onDrop = (event) => {
+      depth = 0;
+      target.classList.remove('is-dragover');
+      const files = event.dataTransfer && event.dataTransfer.files;
+      if (!files || !files.length) return;
+      event.preventDefault();
+      handleFiles(files);
+    };
+    const onPaste = (event) => {
+      const files = event.clipboardData && event.clipboardData.files;
+      if (!files || !files.length) return;
+      const images = Array.from(files).filter(isImageFile);
+      if (!images.length) return;
+      event.preventDefault();
+      handleFiles(images);
+    };
+    target.addEventListener('dragenter', onDragEnter);
+    target.addEventListener('dragover', onDragOver);
+    target.addEventListener('dragleave', onDragLeave);
+    target.addEventListener('drop', onDrop);
+    target.addEventListener('paste', onPaste);
+    return () => {
+      target.removeEventListener('dragenter', onDragEnter);
+      target.removeEventListener('dragover', onDragOver);
+      target.removeEventListener('dragleave', onDragLeave);
+      target.removeEventListener('drop', onDrop);
+      target.removeEventListener('paste', onPaste);
+    };
+  }
+
+  return { node, input, handleFiles, attachDropTarget };
+}
+
+function insertMarkdownImage(textarea, media, alt, position) {
+  const value = textarea.value;
+  let start = position && Number.isInteger(position.start) ? Math.min(position.start, value.length) : value.length;
+  let end = position && Number.isInteger(position.end) ? Math.min(position.end, value.length) : start;
+  const before = value.slice(0, start);
+  const prefix = before && !/\n\n$/.test(before) ? (before.endsWith('\n') ? '\n' : '\n\n') : '';
+  const snippet = `${prefix}![${alt}](${media.path})`;
+  textarea.setRangeText(snippet, start, end, 'end');
+  textarea.dispatchEvent(new Event('input', { bubbles: true }));
+  position.start = start + snippet.length;
+  position.end = position.start;
+  return snippet;
+}
+
 
 /* ------------------------------------------------------------------ */
 /* Posts                                                               */
@@ -258,16 +538,25 @@ export async function postEditorPage({ params, ctx }) {
   if (editing && !post) throw new Error('文章不存在或已被删除。');
 
   const titleInput = h('input', {
-    class: 'input editor-title-input',
+    id: 'post-title-input',
+    class: 'editor-title-input',
     type: 'text',
     value: post ? post.title : '',
-    placeholder: '输入一个清晰、具体的标题',
+    placeholder: '请输入文章标题',
     maxlength: '200',
     required: true,
-    'aria-label': '文章标题',
+    'aria-required': 'true',
+    'data-no-float': 'true',
   });
-  const titleField = field('标题', titleInput, { required: true });
-  titleField.classList.add('editor-title-field');
+  const titleError = h('p', { class: 'field-error', role: 'alert', hidden: true });
+  const titleField = h('div', { class: 'field editor-title-field' },
+    h('div', { class: 'editor-title-meta' },
+      h('label', { class: 'editor-title-label', for: 'post-title-input' }, '文章标题'),
+      h('span', { class: 'editor-title-flag' }, '必填')),
+    titleInput,
+    titleError);
+  titleField.control = titleInput;
+  titleField.errorEl = titleError;
 
   const slugInput = h('input', {
     class: 'input mono',
@@ -288,7 +577,8 @@ export async function postEditorPage({ params, ctx }) {
     class: 'editor-textarea',
     spellcheck: 'false',
     placeholder: '从第一句话开始。支持 Markdown 语法。',
-    'aria-label': '正文 Markdown',
+    'aria-label': '正文',
+    'data-no-float': 'true',
   }, post ? post.content || '' : '');
   const contentCounter = h('span', { class: 'editor-counter' });
   function updateContentCount() {
@@ -533,6 +823,20 @@ export async function postEditorPage({ params, ctx }) {
     contentInput.dispatchEvent(new Event('input', { bubbles: true }));
   }
 
+  const uploadPanel = createImageUploadPanel({
+    hint: '点击、拖拽或粘贴图片，上传后插入到当前光标位置。',
+    beforeUpload() {
+      const focused = document.activeElement === contentInput;
+      const start = focused ? contentInput.selectionStart : contentInput.value.length;
+      const end = focused ? contentInput.selectionEnd : start;
+      return { start, end };
+    },
+    onUploaded(media, file, item, position) {
+      insertMarkdownImage(contentInput, media, imageAltFromName(file.name), position || { start: contentInput.value.length, end: contentInput.value.length });
+      toast(`「${file.name}」已上传并插入正文`, 'success');
+    },
+  });
+
   const toolbar = h('div', { class: 'editor-toolbar', role: 'toolbar', 'aria-label': 'Markdown 工具栏' },
     mdButton('H1', '一级标题', () => prefixLines('# ', '标题')),
     mdButton('H2', '二级标题', () => prefixLines('## ', '标题')),
@@ -545,7 +849,7 @@ export async function postEditorPage({ params, ctx }) {
     h('span', { class: 'toolbar-divider' }),
     mdButton('“', '引用', () => prefixLines('> ', '引用内容')),
     mdButton('</>', '代码块', () => wrapSelection('```\n', '\n```', '代码')),
-    mdButton('图', '插入图片', () => insertBlock('![图片说明](https://)')),
+    mdButton('图', '上传图片', () => uploadPanel.input.click()),
     h('span', { class: 'toolbar-divider' }),
     mdButton('•', '无序列表', () => prefixLines('- ', '列表项')),
     mdButton('1.', '有序列表', () => prefixLines('1. ', '列表项')),
@@ -556,6 +860,7 @@ export async function postEditorPage({ params, ctx }) {
       h('div', { class: 'editor-tabs', role: 'tablist' }, tabButtons),
       h('span', { class: 'editor-shortcuts' }, '⌘/Ctrl + 1 / 2 / 3 切换视图')),
     toolbar,
+    uploadPanel.node,
     h('div', { class: 'editor-panes' }, contentPane, previewPane, comparePane),
     h('div', { class: 'editor-workspace-foot' },
       h('span', { class: 'muted small' }, 'Markdown 以纯文本保存，由服务端渲染。'),
@@ -614,6 +919,7 @@ export async function postEditorPage({ params, ctx }) {
 
   const form = h('form', { class: 'editor-form', novalidate: true },
     pageError, topbar, heading, metaCard, protectionCard, workspace, footer);
+  uploadPanel.attachDropTarget(form);
 
   let dirty = false;
   const markDirty = () => {
@@ -680,14 +986,18 @@ export async function postEditorPage({ params, ctx }) {
       dirty = false;
       saveState.textContent = '已保存';
       saveState.className = 'save-state is-saved';
+      setButtonBusy(topSaveBtn, false);
+      setButtonBusy(bottomSaveBtn, false);
+      flashButtonSuccess(topSaveBtn, '已保存');
+      flashButtonSuccess(bottomSaveBtn, '已保存');
     } catch (err) {
       pageError.textContent = err.message;
       pageError.hidden = false;
       pageError.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
       toast(err.message, 'error');
     } finally {
-      setButtonBusy(topSaveBtn, false);
-      setButtonBusy(bottomSaveBtn, false);
+      if (!topSaveBtn.classList.contains('is-success')) setButtonBusy(topSaveBtn, false);
+      if (!bottomSaveBtn.classList.contains('is-success')) setButtonBusy(bottomSaveBtn, false);
     }
   }
 
@@ -949,43 +1259,155 @@ export async function tagsPage({ ctx }) {
 /* ------------------------------------------------------------------ */
 
 function openMomentModal(moment, ctx) {
+  let images = moment && Array.isArray(moment.images)
+    ? moment.images
+        .slice(0, 9)
+        .map((image) => (typeof image === 'string' ? image : (image && (image.url || image.path)) || ''))
+        .filter(Boolean)
+    : [];
+
   const contentInput = h('textarea', {
-    class: 'input',
-    rows: 6,
+    id: 'moment-content-input',
+    class: 'moment-content-input',
+    rows: 8,
     maxlength: '2000',
     placeholder: '这一刻的想法…',
+    'data-no-float': 'true',
   }, moment ? moment.content || '' : '');
   const counter = h('span', { class: 'counter' });
   attachCounter(contentInput, counter, 2000);
 
-  const imagesInput = h('textarea', {
-    class: 'input mono',
-    rows: 5,
-    placeholder: '每行一个图片 URL\nhttps://example.com/a.jpg\n/media/2025/01/b.png',
-  }, moment && Array.isArray(moment.images) ? moment.images.join('\n') : '');
+  const imageCount = h('span', { class: 'moment-image-count' }, '0 / 9');
+  const imageEmpty = h('p', { class: 'moment-image-empty' }, '还没有图片，上传后会立即出现在这里。');
+  const imageList = h('div', { class: 'moment-image-list' });
 
   const statusSelect = h('select', { class: 'input' },
     option('published', '已发布', !moment || moment.status === 'published'),
     option('draft', '草稿', Boolean(moment && moment.status === 'draft')));
 
-  const content = h('div', { class: 'form-stack' },
-    h('div', { class: 'field' },
-      h('div', { class: 'field-label-row' },
-        h('label', { class: 'field-label', for: contentInput.id }, '内容'),
+  function renderImages() {
+    imageCount.textContent = `${images.length} / 9`;
+    imageEmpty.hidden = images.length > 0;
+    imageList.replaceChildren();
+    images.forEach((src, index) => {
+      const item = h('figure', { class: 'moment-image-item' },
+        h('img', { src, alt: `图片 ${index + 1}`, loading: 'lazy', decoding: 'async' }),
+        h('figcaption', { class: 'moment-image-bar' },
+          h('span', { class: 'moment-image-index' }, `${index + 1}`),
+          h('span', { class: 'moment-image-actions' },
+            button('', {
+              icon: 'up', variant: 'ghost', size: 'sm', type: 'button',
+              title: '前移', ariaLabel: '前移', disabled: index === 0,
+              onClick: () => {
+                if (index === 0) return;
+                const [moved] = images.splice(index, 1);
+                images.splice(index - 1, 0, moved);
+                renderImages();
+              },
+            }),
+            button('', {
+              icon: 'down', variant: 'ghost', size: 'sm', type: 'button',
+              title: '后移', ariaLabel: '后移', disabled: index === images.length - 1,
+              onClick: () => {
+                if (index === images.length - 1) return;
+                const [moved] = images.splice(index, 1);
+                images.splice(index + 1, 0, moved);
+                renderImages();
+              },
+            }),
+            button('', {
+              icon: 'trash', variant: 'ghost', size: 'sm', type: 'button',
+              title: '删除图片', ariaLabel: '删除图片',
+              onClick: () => {
+                images.splice(index, 1);
+                renderImages();
+              },
+            }))));
+      imageList.append(item);
+    });
+  }
+  renderImages();
+
+  const uploadPanel = createImageUploadPanel({
+    compact: true,
+    hint: '拖拽或粘贴上传，自动生成 WebP。',
+    onUploaded(media) {
+      if (!media || !media.path) return;
+      if (images.length >= 9) {
+        toast('最多添加 9 张图片，请先删除不需要的图片。', 'error');
+        return;
+      }
+      images.push(media.path);
+      renderImages();
+    },
+  });
+
+  const urlInput = h('input', {
+    class: 'input input-sm',
+    type: 'text',
+    placeholder: '粘贴已有图片链接',
+    'aria-label': '图片链接',
+    'data-no-float': 'true',
+  });
+  function addImageUrl() {
+    const value = urlInput.value.trim();
+    if (!value) return;
+    if (!isHttpUrl(value) && !value.startsWith('/')) {
+      toast('图片链接必须是 http(s) 地址或站内 / 路径。', 'error');
+      urlInput.focus();
+      return;
+    }
+    if (images.length >= 9) {
+      toast('最多添加 9 张图片。', 'error');
+      return;
+    }
+    images.push(value);
+    urlInput.value = '';
+    renderImages();
+  }
+  urlInput.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      addImageUrl();
+    }
+  });
+
+  const mediaCard = h('section', { class: 'moment-media-card' },
+    h('div', { class: 'moment-media-head' },
+      h('div', {},
+        h('h3', { class: 'moment-card-title' }, '图片'),
+        h('p', { class: 'moment-card-desc' }, '最多 9 张，可调整顺序或删除。')),
+      imageCount),
+    imageEmpty,
+    imageList,
+    uploadPanel.node,
+    h('div', { class: 'moment-add-row' },
+      urlInput,
+      button('添加', { variant: 'secondary', size: 'sm', type: 'button', onClick: addImageUrl })));
+
+  const contentPane = h('section', { class: 'moment-editor-main' },
+    h('div', { class: 'moment-content-field' },
+      h('div', { class: 'moment-content-head' },
+        h('label', { class: 'moment-content-label', for: 'moment-content-input' }, '内容'),
         counter),
       contentInput,
-      h('p', { class: 'field-hint' }, '纯文本内容，支持换行，最多 2000 字。')),
-    field('图片', imagesInput, { hint: '每行一个 URL，最多 9 张；支持 http(s) 或站内路径。' }),
-    field('状态', statusSelect));
+      h('p', { class: 'moment-content-hint' }, '纯文本内容，支持换行，最多 2000 字。')));
+
+  const content = h('div', { class: 'moment-editor' },
+    contentPane,
+    h('aside', { class: 'moment-editor-side' },
+      mediaCard,
+      h('div', { class: 'moment-side-status' }, field('状态', statusSelect))));
+
+  uploadPanel.attachDropTarget(content);
 
   return formModal({
     title: moment ? '编辑瞬间' : '发布瞬间',
-    size: 'lg',
+    size: 'xl',
     content,
     submitLabel: moment ? '保存' : '发布',
     onSubmit: async () => {
       const text = contentInput.value.trim();
-      const images = parseImages(imagesInput.value);
       if (!text && !images.length) {
         throw new Error('请填写内容或至少添加一张图片。');
       }

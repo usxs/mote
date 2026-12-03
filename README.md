@@ -17,6 +17,9 @@ Mote 是一个 **单二进制、零外部依赖** 的内容系统：后端用 Go
 - **浏览器里写一切**：文章、页面、瞬间、分类、标签、媒体库、评论审核、导航配置都有管理界面。
 - **轻量全文搜索**：SQLite FTS5 + trigram 索引，中文可按子串搜索；短词与 MySQL 自动回退 `LIKE`，无需外部搜索引擎。
 - **评论通知**：新评论通过 SMTP 邮件和 Bark 推送给站长；审核通过、收到回复时邮件通知评论者。
+- **搜索友好**：服务端输出每页独立 title / description / canonical、Open Graph、Twitter Card 与 Article/Breadcrumb JSON-LD；自动生成可分页的 sitemap 和 robots.txt，后台可配 Google / Bing 验证与索引开关。
+- **顺手的编辑体验**：文章与瞬间都支持点击、拖拽、粘贴上传图片，自动插入 Markdown 或图片列表；后台按钮统一为加载 / 成功 / 失败三态，成功对勾不会一直旋转。
+- **首页 Hero 与时间线**：直接访问或刷新首页显示 Hero，站内点「首页」/ Logo 回到文章列表；瞬间按站点时区合并同日日期，只在当天最晚一条显示日期。
 - **自托管媒体**：上传图片自动生成 320 / 640 / 1280 / 2560 宽 WebP 响应式变体并丢弃原图，列表使用缩略图。
 - **私密与加密**：文章可从前端隐藏，或整篇用访问口令加密；口令不落盘，正文只在解锁请求中由服务端解密。
 - **导航式书签**：分组可折叠；图标三级回退——自定义 URL → 站点 `favicon.ico` → 名称首字。
@@ -27,15 +30,23 @@ Mote 是一个 **单二进制、零外部依赖** 的内容系统：后端用 Go
 
 ## 截图
 
-| 首页 | 导航 |
+| 首页 Hero | 文章列表 |
 | --- | --- |
-| ![首页](docs/screenshots/home.png) | ![导航](docs/screenshots/nav.png) |
+| ![首页 Hero](docs/screenshots/home.png) | ![文章列表](docs/screenshots/posts.png) |
 
-| 管理后台 | 初始化向导 |
+| 文章详情 | 瞬间时间线 |
 | --- | --- |
-| ![后台](docs/screenshots/admin.png) | ![向导](docs/screenshots/setup.png) |
+| ![文章详情](docs/screenshots/post.png) | ![瞬间时间线](docs/screenshots/moments.png) |
 
-> 截图来自本地示例站点，首次运行的数据由你决定。
+| 管理后台 | 文章编辑 |
+| --- | --- |
+| ![管理后台](docs/screenshots/admin.png) | ![文章编辑](docs/screenshots/editor.png) |
+
+| SEO 设置 | 移动端 |
+| --- | --- |
+| ![SEO 设置](docs/screenshots/seo.png) | ![移动端首页](docs/screenshots/mobile.png) |
+
+> 截图来自实际运行的站点，首次运行的数据由你决定。
 
 ## 快速开始
 
@@ -145,7 +156,7 @@ docs/                   MkDocs 文档站
 - [x] 折叠导航与三级图标回退
 - [x] OpenAPI、AI 提示词、更新检查
 - [x] SQLite FTS5 全文搜索、评论 SMTP/Bark 通知、WebP 响应式媒体
-- [ ] 站点地图分页优化
+- [x] 站点地图分页与 SEO（canonical、Open Graph、JSON-LD、robots）
 - [ ] 主题模板市场
 
 ## 开发

@@ -76,8 +76,31 @@ user:password@tcp(127.0.0.1:3306)/mote?charset=utf8mb4&parseTime=false&loc=Local
 | `site.comments_moderation` | 新评论是否需要审核 |
 | `site.posts_per_page` | 列表每页数量（1–50） |
 | `site.timezone` | IANA 时区，默认 `Asia/Shanghai` |
+| `site.seo` | SEO 设置（JSON），见下文「SEO 设置」 |
 
 前端/后端域名会自动加入 CORS 白名单，不需要在 `cors_origins` 里重复填。
+
+### SEO 设置
+
+后台「设置 → SEO 设置」维护，保存为 `site.seo`：
+
+| 键 | 说明 |
+| --- | --- |
+| `default_title` | 默认 SEO 标题；留空使用站点标题 |
+| `default_description` | 默认描述；留空使用站点描述，文章优先使用自身摘要 |
+| `share_image` | 默认分享图，可填 `https://` 地址或站内 `/media/...` 路径 |
+| `canonical_url` | 公开前端域名，用于 canonical、Open Graph、sitemap；留空时按 `frontend_url` → 当前请求推导 |
+| `allow_indexing` | 是否允许搜索引擎索引，默认 `true`；关闭后输出 `noindex`，sitemap 返回 404 |
+| `google_verification` | Google Search Console 的 meta 验证码 |
+| `bing_verification` | Bing Webmaster Tools 的 meta 验证码 |
+
+Canonical 域名建议写成完整 origin（如 `https://blog.example.com`，不带结尾斜杠）。前后端分离且前端在 Pages 时，务必填写公开前端域名，否则 canonical 会退回到当前请求域名。
+
+sitemap 和 robots.txt 由后端动态生成：
+
+- `GET /sitemap.xml`：公开文章、页面、瞬间列表、导航、归档、分类、标签和首页；草稿、私密、加密文章不会进入。条目超过 2000 个时自动输出 sitemap index，子地图为 `/sitemap/{n}.xml`。
+- `GET /robots.txt`：允许公开页面，禁止 `/admin/`、`/api/`、`/search`，并声明 sitemap；私密站或关闭索引时输出 `Disallow: /`。
+- 文章/页面/列表页由后端直接托管时，HTML 会注入对应 title、description、canonical、Open Graph、Twitter Card 和 JSON-LD；Cloudflare Pages 的静态包只能输出通用 meta，sitemap/robots 由包内的 `functions/_middleware.js` 转发到后端。
 
 ## 数据库选择
 

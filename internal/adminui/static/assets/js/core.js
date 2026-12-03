@@ -327,22 +327,70 @@ export function statusBadge(status) {
   return h('span', { class: `badge badge-${status || 'muted'}` }, statusLabel(status));
 }
 
+export function clearButtonSuccess(btn) {
+  if (!btn) return;
+  if (btn._successTimer) {
+    window.clearTimeout(btn._successTimer);
+    btn._successTimer = 0;
+  }
+  btn.classList.remove('is-success');
+  const extra = btn.querySelector('.btn-success-icon');
+  if (extra) extra.remove();
+  const label = btn.querySelector('.btn-label');
+  if (label && btn.dataset.successLabel) {
+    label.textContent = btn.dataset.successLabel;
+    delete btn.dataset.successLabel;
+  }
+  if (btn.dataset.successDisabled === '0') btn.disabled = false;
+  delete btn.dataset.successDisabled;
+}
+
 export function setButtonBusy(btn, busy, busyLabel = '处理中…') {
   if (!btn) return;
   const label = btn.querySelector('.btn-label') || btn;
   if (busy) {
+    clearButtonSuccess(btn);
+    if (btn.classList.contains('is-busy')) return;
     if (!btn.dataset.idleLabel) btn.dataset.idleLabel = label.textContent;
     btn.disabled = true;
     btn.classList.add('is-busy');
+    if (!btn.querySelector('.btn-spinner')) {
+      const spinner = h('span', { class: 'btn-spinner', 'aria-hidden': 'true' });
+      btn.insertBefore(spinner, btn.firstChild);
+    }
+    btn.setAttribute('aria-busy', 'true');
     if (btn.querySelector('.btn-label')) label.textContent = busyLabel;
   } else {
     btn.disabled = false;
     btn.classList.remove('is-busy');
+    btn.removeAttribute('aria-busy');
+    const spinner = btn.querySelector('.btn-spinner');
+    if (spinner) spinner.remove();
     if (btn.dataset.idleLabel && btn.querySelector('.btn-label')) {
       label.textContent = btn.dataset.idleLabel;
       delete btn.dataset.idleLabel;
     }
   }
+}
+
+/** 短暂显示静态成功态（绿色对勾 + 文案），结束后恢复按钮原始状态。 */
+export function flashButtonSuccess(btn, successLabel = '已保存', duration = 1600) {
+  if (!btn) return;
+  clearButtonSuccess(btn);
+  const label = btn.querySelector('.btn-label');
+  if (label) {
+    btn.dataset.successLabel = label.textContent;
+    label.textContent = successLabel;
+  }
+  btn.dataset.successDisabled = btn.disabled ? '1' : '0';
+  if (!btn.querySelector('.btn-success-icon')) {
+    const icon = svgIcon('check');
+    icon.classList.add('btn-success-icon');
+    btn.insertBefore(icon, btn.firstChild);
+  }
+  btn.classList.add('is-success');
+  btn.disabled = true;
+  btn._successTimer = window.setTimeout(() => clearButtonSuccess(btn), duration);
 }
 
 /* ------------------------------------------------------------------ */
@@ -355,17 +403,70 @@ export function field(labelText, control, { hint = '', required = false, error =
   const errorEl = h('p', { class: 'field-error', id: `${control.id}-error`, role: 'alert' });
   if (required) control.setAttribute('aria-required', 'true');
   if (hintId) control.setAttribute('aria-describedby', hintId);
+  const label = h('label', { class: 'field-label', for: control.id },
+    labelText,
+    required ? h('span', { class: 'req', 'aria-hidden': 'true' }, ' *') : null);
+  const type = String(control.type || '').toLowerCase();
+  const floatable = Boolean(control.matches)
+    && control.matches('input.input, textarea.input')
+    && ['checkbox', 'radio', 'file', 'range', 'color', 'date', 'datetime-local', 'month', 'week', 'time'].indexOf(type) === -1;
+  let controlArea;
+  if (floatable) {
+    control.setAttribute('placeholder', ' ');
+    label.classList.add('float-label');
+    controlArea = h('div', { class: 'float-field' }, control, label);
+  } else {
+    controlArea = [label, control];
+  }
   const wrap = h('div', { class: 'field' },
-    h('label', { class: 'field-label', for: control.id },
-      labelText,
-      required ? h('span', { class: 'req', 'aria-hidden': 'true' }, ' *') : null),
-    control,
+    controlArea,
     hint ? h('p', { class: 'field-hint', id: hintId }, hint) : null,
     errorEl);
   wrap.control = control;
   wrap.errorEl = errorEl;
   setFieldError(wrap, error);
   return wrap;
+}
+
+export function enhanceFloatingLabels(root = document.body) {
+  if (!root || !root.querySelectorAll) return;
+  root.querySelectorAll('input, textarea').forEach((input) => {
+    if (input.closest('.float-field, .field, [data-no-float], .hp-field')) return;
+    if (input.getAttribute('aria-hidden') === 'true') return;
+    if (input.disabled || input.readOnly) return;
+    const type = String(input.getAttribute('type') || 'text').toLowerCase();
+    if (input.tagName === 'INPUT' && ['hidden', 'checkbox', 'radio', 'file', 'range', 'color', 'date', 'datetime-local', 'month', 'week', 'time', 'submit', 'button', 'reset', 'image'].indexOf(type) !== -1) return;
+    const labelText = input.getAttribute('data-float-label')
+      || input.getAttribute('aria-label')
+      || input.getAttribute('placeholder')
+      || '';
+    if (!labelText) return;
+    if (!input.id) input.id = uid('float');
+    let existing = null;
+    try { existing = document.querySelector(`label[for="${CSS.escape(input.id)}"]`); } catch (err) { existing = null; }
+    if (existing) existing.classList.add('float-label-hidden');
+    const wrapper = h('span', { class: `float-field${input.tagName === 'TEXTAREA' ? ' float-field--area' : ''}` });
+    input.parentNode.insertBefore(wrapper, input);
+    wrapper.append(input);
+    const label = h('label', { class: 'float-label', for: input.id }, labelText);
+    wrapper.append(label);
+    input.removeAttribute('placeholder');
+  });
+}
+
+export function setupFloatingLabels() {
+  enhanceFloatingLabels(document.body);
+  if (!window.MutationObserver) return;
+  let scheduled = false;
+  const observer = new MutationObserver(() => {
+    if (scheduled) return;
+    scheduled = true;
+    window.requestAnimationFrame(() => {
+      scheduled = false;
+      enhanceFloatingLabels(document.body);
+    });
+  });
+  observer.observe(document.body, { childList: true, subtree: true });
 }
 
 export function setFieldError(fieldWrap, message) {
@@ -624,11 +725,13 @@ export function formModal({
     setButtonBusy(submitBtn, true, '保存中…');
     try {
       await onSubmit({ form, close: modal.close, showError });
-      modal.close();
+      setButtonBusy(submitBtn, false);
+      flashButtonSuccess(submitBtn, submitLabel === '保存' ? '已保存' : '已完成', 800);
+      window.setTimeout(() => modal.close(), 860);
     } catch (err) {
       showError(err && err.message ? err.message : '操作失败，请稍后重试。');
     } finally {
-      setButtonBusy(submitBtn, false);
+      if (!submitBtn.classList.contains('is-success')) setButtonBusy(submitBtn, false);
     }
   });
 
@@ -777,6 +880,113 @@ export function initialOf(name) {
   const first = Array.from(trimmed)[0];
   if (/^[a-z]$/i.test(first)) return first.toUpperCase();
   return first;
+}
+
+/* ------------------------------------------------------------------ */
+/* WebAuthn / passkey helpers                                          */
+/* ------------------------------------------------------------------ */
+
+export function base64urlToBytes(value) {
+  const normalized = String(value || '').replace(/-/g, '+').replace(/_/g, '/');
+  const padded = normalized + '='.repeat((4 - (normalized.length % 4)) % 4);
+  const binary = atob(padded);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+export function bytesToBase64url(value) {
+  const bytes = value instanceof Uint8Array ? value : new Uint8Array(value);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 1) binary += String.fromCharCode(bytes[i]);
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+export function passkeySupported() {
+  return Boolean(window.isSecureContext && window.PublicKeyCredential && navigator.credentials);
+}
+
+function prepareCreationOptions(payload) {
+  const publicKey = { ...((payload && payload.publicKey) || payload) };
+  publicKey.challenge = base64urlToBytes(publicKey.challenge);
+  if (publicKey.user) {
+    publicKey.user = { ...publicKey.user, id: base64urlToBytes(publicKey.user.id) };
+  }
+  if (Array.isArray(publicKey.excludeCredentials)) {
+    publicKey.excludeCredentials = publicKey.excludeCredentials.map((item) => ({
+      ...item,
+      id: base64urlToBytes(item.id),
+    }));
+  }
+  return publicKey;
+}
+
+function prepareRequestOptions(payload) {
+  const publicKey = { ...((payload && payload.publicKey) || payload) };
+  publicKey.challenge = base64urlToBytes(publicKey.challenge);
+  if (Array.isArray(publicKey.allowCredentials)) {
+    publicKey.allowCredentials = publicKey.allowCredentials.map((item) => ({
+      ...item,
+      id: base64urlToBytes(item.id),
+    }));
+  }
+  return publicKey;
+}
+
+export async function createPasskey(payload) {
+  if (!passkeySupported()) {
+    throw new ApiError('当前浏览器或连接方式不支持通行密钥，请使用 HTTPS 访问。');
+  }
+  const credential = await navigator.credentials.create({ publicKey: prepareCreationOptions(payload) });
+  if (!credential) throw new ApiError('创建通行密钥已取消。');
+  return credential;
+}
+
+export async function getPasskeyAssertion(payload) {
+  if (!passkeySupported()) {
+    throw new ApiError('当前浏览器或连接方式不支持通行密钥，请使用 HTTPS 访问。');
+  }
+  const assertion = await navigator.credentials.get({ publicKey: prepareRequestOptions(payload) });
+  if (!assertion) throw new ApiError('通行密钥登录已取消。');
+  return assertion;
+}
+
+export function credentialToJSON(credential) {
+  const response = credential.response || {};
+  const payload = {
+    id: credential.id,
+    rawId: bytesToBase64url(new Uint8Array(credential.rawId)),
+    type: credential.type,
+    clientExtensionResults: typeof credential.getClientExtensionResults === 'function'
+      ? credential.getClientExtensionResults()
+      : {},
+    response: {
+      clientDataJSON: bytesToBase64url(new Uint8Array(response.clientDataJSON)),
+    },
+  };
+  if (response.attestationObject) {
+    payload.response.attestationObject = bytesToBase64url(new Uint8Array(response.attestationObject));
+  }
+  if (response.authenticatorData) {
+    payload.response.authenticatorData = bytesToBase64url(new Uint8Array(response.authenticatorData));
+    payload.response.signature = bytesToBase64url(new Uint8Array(response.signature));
+    payload.response.userHandle = response.userHandle
+      ? bytesToBase64url(new Uint8Array(response.userHandle))
+      : null;
+  }
+  if (credential.authenticatorAttachment) {
+    payload.authenticatorAttachment = credential.authenticatorAttachment;
+  }
+  return payload;
+}
+
+export function passkeyErrorMessage(err) {
+  if (!err) return '通行密钥操作失败。';
+  if (err.name === 'NotAllowedError') return '操作已取消或超时，请重试。';
+  if (err.name === 'SecurityError') return '当前域名不允许使用通行密钥，请确认使用 HTTPS 访问。';
+  if (err.name === 'InvalidStateError') return '这台设备已经注册过该通行密钥。';
+  if (err.name === 'NotSupportedError') return '当前浏览器不支持所需的通行密钥能力。';
+  return err.message || '通行密钥操作失败。';
 }
 
 export function faviconFor(url) {

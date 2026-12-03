@@ -1,12 +1,13 @@
 /* Mote admin — comments, media, settings, account and update screens. */
 
 import {
-  api, h, svgIcon, button, linkButton, field, setFieldError, checkboxField,
+  api, state, h, svgIcon, button, linkButton, field, setFieldError, checkboxField,
   toast, confirmDialog, formModal, openModal, emptyState, errorState,
   loadingState, pagination, formatDateTime, formatDate, formatNumber,
   formatBytes, formatRelative, statusBadge, statusLabel, copyText, isHttpUrl,
-  safeHref, setButtonBusy, textInput, truncate,
-} from './core.js';
+  safeHref, setButtonBusy, flashButtonSuccess, textInput, truncate,
+  passkeySupported, passkeyErrorMessage, createPasskey, credentialToJSON,
+} from './core.js?v=0.4.4';
 
 /* ------------------------------------------------------------------ */
 /* Shared bits                                                         */
@@ -504,15 +505,23 @@ export async function settingsPage({ ctx }) {
   const system = data.system || {};
 
   const titleInput = textInput(site.title || '', { maxlength: '80', required: true });
-  const titleField = field('站点标题', titleInput, { required: true, hint: '显示在浏览器标题和页头。' });
   const descInput = h('textarea', { class: 'input', rows: 3, maxlength: '500' }, site.description || '');
   const logoInput = textInput(site.logo || '', { placeholder: 'https://example.com/logo.png 或 /logo.svg' });
-  const logoField = field('Logo URL', logoInput, { hint: '必须是以 http(s) 开头的地址或站内 / 路径。' });
+  const logoField = field('Logo URL', logoInput, { hint: '必须是以 http(s) 开头的地址或站内 / 路径；留空则使用站点名首字符。' });
+  const faviconInput = textInput(site.favicon || '', { placeholder: '留空自动生成首字符图标，或 /favicon.svg' });
+  const faviconField = field('Favicon URL', faviconInput, { hint: '浏览器标签页图标；留空时按站点名首字符生成。' });
+  const languageSelect = h('select', { class: 'input' },
+    option('zh-CN', '简体中文', (site.language || 'zh-CN') === 'zh-CN'),
+    option('en', 'English', site.language === 'en'));
+  const privateField = checkboxField('全站私有', Boolean(site.private), {
+    hint: '开启后公开站点只显示私有提示页，适合尚未公开的实例。',
+  });
   const frontendInput = textInput(site.frontend_url || '', { placeholder: 'https://blog.example.com' });
   const frontendField = field('前端域名', frontendInput, { hint: '用于生成分享链接、RSS 和 CORS 判断。' });
   const backendInput = textInput(site.backend_url || '', { placeholder: 'https://api.example.com' });
   const backendField = field('后端域名', backendInput, { hint: 'API 与媒体文件的访问地址。' });
   const footerInput = textInput(site.footer || '', { maxlength: '200' });
+  const copyrightInput = textInput(site.copyright || '', { maxlength: '200', placeholder: '© 2026 StarSpace' });
   const icpInput = textInput(site.icp || '', { maxlength: '80' });
   const analyticsInput = h('textarea', {
     class: 'input',
@@ -524,66 +533,201 @@ export async function settingsPage({ ctx }) {
   const commentsEnabled = checkboxField('启用评论', Boolean(site.comments_enabled), {
     hint: '关闭后访客无法提交新评论。',
   });
-  const commentsModeration = checkboxField('评论需要审核', Boolean(site.comments_moderation), {
+  const commentsModeration = checkboxField('新评论需要审核', Boolean(site.comments_moderation), {
     hint: '开启后新评论默认为待审核状态。',
   });
+  const captchaEnabled = checkboxField('启用评论验证码', Boolean(site.comments_captcha), {
+    hint: '开启后访客提交评论前需要完成验证。',
+  });
+  const captchaType = h('select', { class: 'input' },
+    option('math', '算术题（推荐）', (site.comments_captcha_type || 'math') === 'math'),
+    option('numeric', '数字验证码', site.comments_captcha_type === 'numeric'),
+    option('alphanumeric', '字母数字验证码', site.comments_captcha_type === 'alphanumeric'),
+    option('turnstile', 'Cloudflare Turnstile', site.comments_captcha_type === 'turnstile'));
   const postsPerPage = h('input', {
-    class: 'input',
-    type: 'number',
-    min: '1',
-    max: '50',
-    step: '1',
+    class: 'input', type: 'number', min: '1', max: '50', step: '1',
     value: String(site.posts_per_page || 10),
   });
+  const archivePerPage = h('input', {
+    class: 'input', type: 'number', min: '1', max: '100', step: '1',
+    value: String(site.archive_per_page || 30),
+  });
+  const categoryPerPage = h('input', {
+    class: 'input', type: 'number', min: '1', max: '100', step: '1',
+    value: String(site.category_per_page || 10),
+  });
+  const tagPerPage = h('input', {
+    class: 'input', type: 'number', min: '1', max: '100', step: '1',
+    value: String(site.tag_per_page || 10),
+  });
+  const slugStrategy = h('select', { class: 'input' },
+    option('title', '标题别名（默认）', (site.slug_strategy || 'title') === 'title'),
+    option('date', '日期 + 标题', site.slug_strategy === 'date'),
+    option('random', '随机短码', site.slug_strategy === 'random'));
+  const blockedIPsInput = h('textarea', {
+    class: 'input', rows: 4, spellcheck: 'false',
+    placeholder: '每行一个 IP，例如：\n203.0.113.7\n198.51.100.0/24',
+  }, site.blocked_ips || '');
   const timezone = timezoneField(site.timezone);
 
-  const formError = h('div', { class: 'form-error', role: 'alert', hidden: true });
-  const saveBtn = button('保存设置', { variant: 'primary', icon: 'check', type: 'submit' });
-  const resetBtn = button('重新加载', {
-    icon: 'refresh',
-    onClick: () => ctx.reload(),
+  /* SEO and indexing. Empty values fall back to the site title/description so
+     an existing instance keeps working without configuring anything. */
+  const seo = site.seo || {};
+  const seoTitleInput = textInput(seo.default_title || '', {
+    maxlength: '120',
+    placeholder: site.title || '留空则使用站点标题',
+  });
+  const seoDescInput = h('textarea', {
+    class: 'input', rows: 2, maxlength: '300',
+    placeholder: '留空则使用站点描述',
+  }, seo.default_description || '');
+  const seoShareInput = textInput(seo.share_image || '', {
+    placeholder: 'https://example.com/share.jpg 或 /share.jpg',
+  });
+  const seoCanonicalInput = textInput(seo.canonical_url || '', {
+    placeholder: 'https://blog.example.com',
+  });
+  const seoGoogleInput = textInput(seo.google_verification || '', {
+    maxlength: '200',
+    placeholder: 'Google Search Console 的 content 值',
+    spellcheck: 'false',
+    autocomplete: 'off',
+  });
+  const seoBingInput = textInput(seo.bing_verification || '', {
+    maxlength: '200',
+    placeholder: 'Bing Webmaster Tools 的 content 值',
+    spellcheck: 'false',
+    autocomplete: 'off',
+  });
+  const seoIndexing = checkboxField('允许搜索引擎索引本站', seo.allow_indexing !== false, {
+    hint: '关闭后公开页面会输出 noindex，robots.txt 也会禁止抓取。',
+  });
+  const seoCanonicalField = field('Canonical 域名', seoCanonicalInput, {
+    hint: '用于 canonical、sitemap 和分享链接的公开域名；留空时使用前端域名，再退回到当前访问域名。',
+  });
+  const seoShareField = field('默认分享图', seoShareInput, {
+    hint: '文章没有封面时使用；建议 1200×630，可填 http(s) 地址或站内路径。',
+  });
+  const seoGoogleField = field('Google 站点验证', seoGoogleInput, {
+    hint: '填写 Search Console 验证方式中的 meta 标签 content 值；也可改用 DNS TXT 或 HTML 文件验证。',
+  });
+  const seoBingField = field('Bing 站点验证', seoBingInput, {
+    hint: '填写 Bing Webmaster Tools 提供的 meta content 值；也可改用 XML 文件或 DNS 验证。',
   });
 
-  const siteForm = h('form', { class: 'form-stack', novalidate: true },
-    formError,
-    titleField,
-    field('站点描述', descInput, { hint: '最多 500 个字符，用于 SEO 描述和页脚。' }),
-    h('div', { class: 'form-grid' },
-      logoField,
-      field('页脚文本', footerInput, { hint: '例如版权声明，可留空。' })),
-    h('div', { class: 'form-grid' },
-      frontendField,
-      backendField),
-    h('div', { class: 'form-grid' },
-      field('ICP 备案号', icpInput, { hint: '展示在前台页脚，可留空。' }),
-      field('每页文章数', postsPerPage, { hint: '1 – 50，影响公开文章列表分页。' })),
-    field('CORS 允许来源', corsInput, { hint: '多个来源用逗号分隔；前端与后端分离部署时使用。' }),
-    field('统计代码', analyticsInput, { hint: '原样注入到公开页面，请只粘贴可信代码。' }),
-    timezone.wrap,
-    h('div', { class: 'form-grid' }, commentsEnabled, commentsModeration),
-    h('div', { class: 'form-actions' }, resetBtn, saveBtn));
+  function seoPreviewBase() {
+    const canonical = seoCanonicalInput.value.trim().replace(/\/+$/, '');
+    if (canonical) return canonical;
+    const frontend = frontendInput.value.trim().replace(/\/+$/, '');
+    if (frontend) return frontend;
+    return location.origin;
+  }
+  const seoSitemapCode = h('code', {}, '');
+  const seoRobotsCode = h('code', {}, '');
+  const seoStateText = h('p', { class: 'seo-state-text' }, '');
+  function refreshSeoPreview() {
+    const base = seoPreviewBase();
+    seoSitemapCode.textContent = base + '/sitemap.xml';
+    seoRobotsCode.textContent = base + '/robots.txt';
+    const enabled = seoIndexing.control.checked;
+    seoStateText.textContent = enabled
+      ? '当前允许搜索引擎索引公开页面，robots.txt 会放行文章、页面与静态资源，并屏蔽后台和搜索页。'
+      : '当前已关闭索引：公开页面输出 noindex，robots.txt 禁止抓取全部路径。';
+    seoStateText.classList.toggle('is-off', !enabled);
+  }
+  seoCanonicalInput.addEventListener('input', refreshSeoPreview);
+  frontendInput.addEventListener('input', refreshSeoPreview);
+  seoIndexing.control.addEventListener('change', refreshSeoPreview);
 
-  function showFormError(message) {
-    formError.textContent = message || '';
-    formError.hidden = !message;
-    if (message) formError.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  const probe = site.probe || {};
+  const probeEnabled = checkboxField('启用探针页面', Boolean(probe.enabled), {
+    hint: '开启后前台导航会显示「探针」，数据由 Mote 代理读取。',
+  });
+  const probeProvider = h('select', { class: 'input' },
+    option('cf', 'CF-Server-Monitor（/api/servers）', (probe.provider || 'cf') === 'cf'),
+    option('minimal', '极简探针 monitor（/api/nodes）', probe.provider === 'minimal'));
+  const probeLabel = textInput(probe.label || 'CF 探针', { maxlength: '40', placeholder: 'CF 探针' });
+  const probeURL = textInput(probe.url || '', { placeholder: 'https://ping.example.com', autocomplete: 'off' });
+  const probePanel = textInput(probe.panel_url || '', { placeholder: 'https://ping.example.com/#/', autocomplete: 'off' });
+  const probeURLField = field('探针地址', probeURL, { hint: '填监控面板首页即可；Mote 会自行拼接 /api/servers 或 /api/nodes。' });
+  const probePanelField = field('监控后台地址', probePanel, { hint: '可选，前台「打开监控后台」按钮使用。' });
+
+  function sitePayload() {
+    return {
+      title: titleInput.value.trim(),
+      description: descInput.value.trim(),
+      logo: logoInput.value.trim(),
+      favicon: faviconInput.value.trim(),
+      language: languageSelect.value,
+      private: privateField.control.checked,
+      frontend_url: frontendInput.value.trim(),
+      backend_url: backendInput.value.trim(),
+      footer: footerInput.value.trim(),
+      copyright: copyrightInput.value.trim(),
+      icp: icpInput.value.trim(),
+      analytics: analyticsInput.value.trim(),
+      cors_origins: corsInput.value.trim(),
+      comments_enabled: commentsEnabled.control.checked,
+      comments_moderation: commentsModeration.control.checked,
+      comments_captcha: captchaEnabled.control.checked,
+      comments_captcha_type: captchaType.value,
+      posts_per_page: Number(postsPerPage.value),
+      archive_per_page: Number(archivePerPage.value),
+      category_per_page: Number(categoryPerPage.value),
+      tag_per_page: Number(tagPerPage.value),
+      slug_strategy: slugStrategy.value,
+      timezone: timezone.input.value.trim(),
+      blocked_ips: blockedIPsInput.value.trim(),
+      seo: {
+        default_title: seoTitleInput.value.trim(),
+        default_description: seoDescInput.value.trim(),
+        share_image: seoShareInput.value.trim(),
+        canonical_url: seoCanonicalInput.value.trim(),
+        allow_indexing: seoIndexing.control.checked,
+        google_verification: seoGoogleInput.value.trim(),
+        bing_verification: seoBingInput.value.trim(),
+      },
+      probe: {
+        enabled: probeEnabled.control.checked,
+        provider: probeProvider.value,
+        label: probeLabel.value.trim(),
+        url: probeURL.value.trim(),
+        panel_url: probePanel.value.trim(),
+      },
+    };
+  }
+
+  function setFormError(el, message) {
+    el.textContent = message || '';
+    el.hidden = !message;
+    if (message) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
   }
 
   function validateSite() {
     if (!titleInput.value.trim()) {
-      setFieldError(titleField, '请填写站点标题。');
+      setFieldError(fieldFor(titleInput), '请填写站点标题。');
       titleInput.focus();
       return '请填写站点标题。';
     }
-    setFieldError(titleField, '');
-    if (logoInput.value.trim()) {
-      const logo = logoInput.value.trim();
-      if (!isHttpUrl(logo) && !(logo.startsWith('/') && !logo.startsWith('//'))) {
-        setFieldError(logoField, 'Logo 必须是 http(s) 地址或站内 / 路径。');
-        return 'Logo 地址格式不正确。';
+    setFieldError(fieldFor(titleInput), '');
+    for (const [input, wrapper, label] of [[logoInput, logoField, 'Logo'], [faviconInput, faviconField, 'Favicon']]) {
+      const value = input.value.trim();
+      if (value && !isHttpUrl(value) && !(value.startsWith('/') && !value.startsWith('//'))) {
+        setFieldError(wrapper, `${label} 必须是 http(s) 地址或站内 / 路径。`);
+        input.focus();
+        return `${label} 地址格式不正确。`;
       }
+      setFieldError(wrapper, '');
     }
-    setFieldError(logoField, '');
+    for (const [inputWrap, input, label] of [[probeURLField, probeURL, '探针地址'], [probePanelField, probePanel, '监控后台地址']]) {
+      const value = input.value.trim();
+      if (value && !isHttpUrl(value)) {
+        setFieldError(inputWrap, '请输入完整的 http(s) 地址。');
+        input.focus();
+        return `${label}格式不正确。`;
+      }
+      setFieldError(inputWrap, '');
+    }
     for (const [inputWrap, input] of [[frontendField, frontendInput], [backendField, backendInput]]) {
       const value = input.value.trim();
       if (value && !isHttpUrl(value)) {
@@ -593,68 +737,164 @@ export async function settingsPage({ ctx }) {
       }
       setFieldError(inputWrap, '');
     }
-    const n = Number(postsPerPage.value);
-    if (!Number.isInteger(n) || n < 1 || n > 50) {
-      showFormError('每页文章数必须是 1 到 50 之间的整数。');
-      postsPerPage.focus();
-      return '每页文章数格式不正确。';
+    const limits = [
+      [postsPerPage, 1, 50, '首页每页文章数'],
+      [archivePerPage, 1, 100, '归档每页条数'],
+      [categoryPerPage, 1, 100, '分类页每页条数'],
+      [tagPerPage, 1, 100, '标签页每页条数'],
+    ];
+    for (const [el, min, max, label] of limits) {
+      const n = Number(el.value);
+      if (!Number.isInteger(n) || n < min || n > max) {
+        el.focus();
+        return `${label}必须是 ${min} 到 ${max} 之间的整数。`;
+      }
     }
     if (!timezone.input.value.trim()) {
-      showFormError('请填写时区，例如 Asia/Shanghai。');
       timezone.input.focus();
-      return '请填写时区。';
+      return '请填写时区，例如 Asia/Shanghai。';
+    }
+    if (seoCanonicalInput.value.trim() && !isHttpUrl(seoCanonicalInput.value.trim())) {
+      setFieldError(seoCanonicalField, '请输入完整的 http(s) 地址。');
+      seoCanonicalInput.focus();
+      return 'Canonical 域名格式不正确。';
+    }
+    setFieldError(seoCanonicalField, '');
+    if (seoShareInput.value.trim() && !isHttpUrl(seoShareInput.value.trim())
+      && !(seoShareInput.value.trim().startsWith('/') && !seoShareInput.value.trim().startsWith('//'))) {
+      setFieldError(seoShareField, '请输入 http(s) 地址或站内 / 路径。');
+      seoShareInput.focus();
+      return '默认分享图地址格式不正确。';
+    }
+    setFieldError(seoShareField, '');
+    for (const [input, wrapper, label] of [[seoGoogleInput, seoGoogleField, 'Google 验证码'], [seoBingInput, seoBingField, 'Bing 验证码']]) {
+      const token = input.value.trim();
+      if (token && !/^[A-Za-z0-9_-]+$/.test(token)) {
+        setFieldError(wrapper, `${label}只能包含字母、数字、下划线和短横线。`);
+        input.focus();
+        return `${label}格式不正确。`;
+      }
+      setFieldError(wrapper, '');
     }
     return '';
   }
 
-  siteForm.addEventListener('submit', async (event) => {
-    event.preventDefault();
-    const error = validateSite();
-    if (error) {
-      showFormError(error);
-      return;
-    }
-    showFormError('');
-    setButtonBusy(saveBtn, true, '保存中…');
-    try {
-      await api('/api/admin/settings', {
-        method: 'PUT',
-        body: {
-          site: {
-            title: titleInput.value.trim(),
-            description: descInput.value.trim(),
-            logo: logoInput.value.trim(),
-            frontend_url: frontendInput.value.trim(),
-            backend_url: backendInput.value.trim(),
-            footer: footerInput.value.trim(),
-            icp: icpInput.value.trim(),
-            analytics: analyticsInput.value.trim(),
-            cors_origins: corsInput.value.trim(),
-            comments_enabled: commentsEnabled.control.checked,
-            comments_moderation: commentsModeration.control.checked,
-            posts_per_page: Number(postsPerPage.value),
-            timezone: timezone.input.value.trim(),
-          },
-        },
-      });
-      toast('站点设置已保存', 'success');
-      // The backend normalises values and syncs the bootstrap config, so pull
-      // the authoritative settings again instead of trusting local form state.
-      window.setTimeout(() => ctx.reload(), 500);
-    } catch (err) {
-      showFormError(err.message);
-      toast(err.message, 'error');
-    } finally {
-      setButtonBusy(saveBtn, false);
-    }
-  });
+  function fieldFor(input) {
+    return input.closest('.field') || input.parentElement;
+  }
 
-  const root = h('div', { class: 'page-stack settings-page' });
-  root.append(sectionCard('站点设置', {
-    description: '这些信息会展示在公开站点，并影响 RSS、分享链接和评论行为。',
-    actions: linkButton('访问站点', '/', { icon: 'external', size: 'sm', target: '_blank' }),
-    body: siteForm,
-  }));
+  function wireSiteForm(form, errorEl, saveBtn, successMessage) {
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const error = validateSite();
+      if (error) {
+        setFormError(errorEl, error);
+        return;
+      }
+      setFormError(errorEl, '');
+      setButtonBusy(saveBtn, true, '保存中…');
+      try {
+        await api('/api/admin/settings', { method: 'PUT', body: { site: sitePayload() } });
+        toast(successMessage, 'success');
+        setButtonBusy(saveBtn, false);
+        flashButtonSuccess(saveBtn, '已保存', 1100);
+        window.setTimeout(() => ctx.reload(), 1250);
+      } catch (err) {
+        setFormError(errorEl, err.message);
+        toast(err.message, 'error');
+      } finally {
+        if (!saveBtn.classList.contains('is-success')) setButtonBusy(saveBtn, false);
+      }
+    });
+  }
+
+  function siteFormCard(title, description, children, successMessage) {
+    const error = h('div', { class: 'form-error', role: 'alert', hidden: true });
+    const save = button('保存设置', { variant: 'primary', icon: 'check', type: 'submit' });
+    const reset = button('重新加载', { icon: 'refresh', type: 'button', onClick: () => ctx.reload() });
+    const form = h('form', { class: 'form-stack', novalidate: true },
+      error,
+      ...children,
+      h('div', { class: 'form-actions' }, reset, save));
+    wireSiteForm(form, error, save, successMessage);
+    return sectionCard(title, { description, body: form });
+  }
+
+  const basicForm = siteFormCard('基本设置', '站点标题、图标、语言和访问方式。', [
+    field('站点标题', titleInput, { required: true, hint: '显示在浏览器标题和页头。' }),
+    field('站点描述', descInput, { hint: '最多 500 个字符，用于 SEO 描述、页头和页脚。' }),
+    h('div', { class: 'form-grid' }, logoField, faviconField),
+    h('div', { class: 'form-grid' },
+      field('首选语言', languageSelect, { hint: '用于公开界面的默认语言。' }),
+      privateField),
+    h('div', { class: 'form-grid' }, frontendField, backendField),
+    timezone.wrap,
+    field('CORS 允许来源', corsInput, { hint: '多个来源用逗号分隔；前后端分离部署时使用。' }),
+    field('统计代码', analyticsInput, { hint: '原样注入到公开页面，请只粘贴可信代码。' }),
+    h('h3', { class: 'form-section-title' }, '探针设置'),
+    h('div', { class: 'form-grid' },
+      probeEnabled,
+      field('数据来源', probeProvider, { hint: '两种探针的数据结构不同，按实际使用的面板选择。' })),
+    h('div', { class: 'form-grid' },
+      field('探针名称', probeLabel, { hint: '显示在探针页脚注，最多 40 个字符。' }),
+      probePanelField),
+    probeURLField,
+  ], '基本设置已保存');
+
+  const postsForm = siteFormCard('文章设置', '列表分页与文章链接别名。', [
+    h('div', { class: 'form-grid' },
+      field('首页每页文章数', postsPerPage, { hint: '1 – 50。' }),
+      field('归档页每页条数', archivePerPage, { hint: '1 – 100。' })),
+    h('div', { class: 'form-grid' },
+      field('分类页每页条数', categoryPerPage, { hint: '1 – 100。' }),
+      field('标签页每页条数', tagPerPage, { hint: '1 – 100。' })),
+    field('别名生成策略', slugStrategy, {
+      hint: '仅在新建文章未填写别名时生效；已有链接不会改变。',
+    }),
+  ], '文章设置已保存');
+
+  const commentsForm = siteFormCard('评论设置', '审核策略与访客验证。', [
+    h('div', { class: 'form-grid' }, commentsEnabled, commentsModeration),
+    h('div', { class: 'form-grid' },
+      captchaEnabled,
+      field('验证码类型', captchaType, {
+        hint: '算术题与字符验证码由 Mote 自行生成；Cloudflare Turnstile 需在服务端配置密钥。',
+      })),
+  ], '评论设置已保存');
+
+  const brandForm = siteFormCard('品牌信息', '页脚、版权和备案信息。', [
+    field('页脚信息', footerInput, { hint: '显示在页脚站点简介之后，可留空。' }),
+    field('版权信息', copyrightInput, { hint: '例如 © 2026 StarSpace，可留空。' }),
+    field('ICP 备案号', icpInput, { hint: '展示在前台页脚，可留空。' }),
+  ], '品牌信息已保存');
+
+  const seoForm = siteFormCard('SEO 与索引', '搜索引擎、社交分享和站点验证。未填写的项目会自动回退到站点标题、描述和 Logo。', [
+    h('h3', { class: 'form-section-title' }, '基础 SEO'),
+    field('默认 SEO 标题', seoTitleInput, { hint: '首页与未单独设置标题的页面使用；留空则使用站点标题。' }),
+    field('默认 SEO 描述', seoDescInput, {
+      hint: '首页与缺少摘要的页面使用；最多 300 个字符。文章优先使用自己的摘要。',
+    }),
+    h('div', { class: 'form-grid' }, seoCanonicalField, seoShareField),
+    seoIndexing,
+    h('h3', { class: 'form-section-title' }, '搜索引擎验证'),
+    h('div', { class: 'form-grid' }, seoGoogleField, seoBingField),
+    h('h3', { class: 'form-section-title' }, '索引管理'),
+    h('div', { class: 'seo-endpoints' },
+      h('div', { class: 'seo-endpoint' }, h('span', {}, 'Sitemap 地址'), seoSitemapCode),
+      h('div', { class: 'seo-endpoint' }, h('span', {}, 'Robots 地址'), seoRobotsCode)),
+    seoStateText,
+    h('p', { class: 'muted seo-endpoint-note' },
+      'Sitemap 只收录公开内容，会自动排除草稿、私密文章和加密文章。若前台部署在 Cloudflare Pages，请将 /sitemap.xml、/robots.txt 反代到后端域名，或直接在后端域名下访问。'),
+  ], 'SEO 设置已保存');
+  refreshSeoPreview();
+
+  /* Top-level tabs are created after the notification/security/system cards
+     have been built, so every panel can own its existing widgets. */
+  const generalPanel = h('div', { class: 'settings-tab-panel' }, basicForm);
+  const postsPanel = h('div', { class: 'settings-tab-panel', hidden: true }, postsForm);
+  const commentsPanel = h('div', { class: 'settings-tab-panel', hidden: true }, commentsForm);
+  const brandPanel = h('div', { class: 'settings-tab-panel', hidden: true }, brandForm);
+  const seoPanel = h('div', { class: 'settings-tab-panel', hidden: true }, seoForm);
 
   /* Comment notifications */
   let notification = {};
@@ -666,7 +906,7 @@ export async function settingsPage({ ctx }) {
     notificationLoadError = err.message;
   }
 
-  const notifyEnabled = checkboxField('启用评论通知', Boolean(notification.enabled), {
+  const notifyEnabled = checkboxField('启用通知', Boolean(notification.enabled), {
     hint: '新评论会通知站长；评论审核通过或被回复时会邮件通知评论者。',
   });
   const smtpHost = textInput(notification.smtp_host || '', { placeholder: 'smtp.example.com', autocomplete: 'off' });
@@ -685,7 +925,7 @@ export async function settingsPage({ ctx }) {
     option('tls', 'TLS（465）', notification.smtp_tls === 'tls'),
     option('none', '不加密（仅内网）', notification.smtp_tls === 'none'));
   const adminEmail = textInput(notification.admin_email || '', { placeholder: '你接收评论通知的邮箱', autocomplete: 'off' });
-  const barkEnabled = checkboxField('启用 Bark 推送', Boolean(notification.bark_enabled), {
+  const barkEnabled = checkboxField('即时通知（Bark）', Boolean(notification.bark_enabled), {
     hint: '新评论会推送到 Bark；可填自建 Bark 服务地址。',
   });
   const barkServer = textInput(notification.bark_server || 'https://api.day.app', { placeholder: 'https://api.day.app', autocomplete: 'off' });
@@ -702,6 +942,7 @@ export async function settingsPage({ ctx }) {
     notifyError,
     notificationLoadError ? inlineError(`通知配置加载失败：${notificationLoadError}`) : null,
     notifyEnabled,
+    h('h3', { class: 'form-section-title' }, '邮件通知'),
     h('div', { class: 'form-grid' },
       field('SMTP 服务器', smtpHost, { hint: '例如 smtp.qq.com、smtp.gmail.com。' }),
       field('端口', smtpPort, { hint: '465 用 TLS，587 通常用 STARTTLS。' })),
@@ -712,6 +953,7 @@ export async function settingsPage({ ctx }) {
       field('发件人', smtpFrom, { hint: '可写 “Mote <noreply@example.com>”。' }),
       field('加密方式', smtpTLS)),
     field('站长邮箱', adminEmail, { hint: '接收新评论邮件；留空则只发 Bark。' }),
+    h('h3', { class: 'form-section-title' }, '即时通知'),
     h('div', { class: 'form-grid' },
       barkEnabled,
       field('Bark 服务地址', barkServer, { hint: '默认 https://api.day.app。' })),
@@ -775,13 +1017,21 @@ export async function settingsPage({ ctx }) {
     }
   });
 
-  root.append(sectionCard('评论通知', {
-    description: 'SMTP 邮件通知评论者，Bark 将新评论推送到你的手机。保存后可发送测试。',
-    body: notifyForm,
-  }));
+  const notifyPanel = h('div', { class: 'settings-tab-panel', hidden: true },
+    sectionCard('通知设置', {
+      description: 'SMTP 邮件通知评论者，Bark 将新评论推送到你的手机。保存后可发送测试。',
+      body: notifyForm,
+    }));
 
   const accountGrid = h('div', { class: 'settings-grid' });
-  root.append(accountGrid);
+  const accountCard = sectionCard('管理员账户', {
+    description: '当前登录后台的唯一管理员账号。',
+    body: h('dl', { class: 'info-list' },
+      h('div', { class: 'info-item' }, h('dt', {}, '用户名'), h('dd', { class: 'mono' }, (state.me && state.me.username) || '管理员')),
+      h('div', { class: 'info-item' }, h('dt', {}, '权限'), h('dd', {}, '超级管理员')),
+      h('div', { class: 'info-item' }, h('dt', {}, '安全建议'), h('dd', {}, '开启两步验证并至少添加一枚通行密钥；定期检查登录设备与 IP 黑名单。'))),
+  });
+  const securityPanel = h('div', { class: 'settings-tab-panel', hidden: true }, accountCard, accountGrid);
 
   /* Password */
   const currentPassword = h('input', { class: 'input', type: 'password', autocomplete: 'current-password' });
@@ -832,6 +1082,347 @@ export async function settingsPage({ ctx }) {
     description: '修改后会登出除当前浏览器之外的其他设备。',
     body: passwordForm,
   }));
+
+  /* Two-factor authentication */
+  const totpBody = h('div', { class: 'form-stack' }, loadingState('正在读取两步验证状态…'));
+  const totpCard = sectionCard('两步验证', {
+    description: '登录时除密码外再验证一次动态码，支持身份验证器 App。',
+    body: totpBody,
+  });
+  accountGrid.append(totpCard);
+
+  function badgeText(text, variant) {
+    return h('span', { class: `badge badge-${variant}` }, text);
+  }
+
+  function formatSecret(secret) {
+    return String(secret || '').replace(/(.{4})/g, '$1 ').trim();
+  }
+
+  function showRecoveryCodes(codes, notice) {
+    const list = h('div', { class: 'recovery-codes' },
+      ...(codes || []).map((code) => h('code', { class: 'mono' }, code)));
+    const copyBtn = button('复制全部恢复码', {
+      icon: 'copy',
+      variant: 'secondary',
+      onClick: async () => {
+        const ok = await copyText((codes || []).join('\n'));
+        toast(ok ? '恢复码已复制' : '复制失败，请手动保存', ok ? 'success' : 'error');
+      },
+    });
+    openModal({
+      title: '保存恢复码',
+      size: 'md',
+      body: h('div', { class: 'form-stack' },
+        h('div', { class: 'notice notice-warning' }, svgIcon('alert-circle'),
+          h('span', {}, notice || '恢复码只在此时显示一次。每枚恢复码可使用一次，请离线妥善保存。')),
+        list,
+        h('div', { class: 'form-actions' }, copyBtn)),
+      footer: button('我已保存', {
+        variant: 'primary',
+        onClick: () => { if (state.activeModal) state.activeModal.close(); },
+      }),
+    });
+  }
+
+  function openVerifyCodeModal({ title, description, confirmText, submitLabel, onVerify }) {
+    const codeInput = h('input', {
+      class: 'input mono',
+      type: 'text',
+      autocomplete: 'one-time-code',
+      placeholder: '动态验证码或恢复码',
+      required: true,
+      autofocus: true,
+    });
+    const content = h('div', { class: 'form-stack' },
+      h('p', { class: 'muted' }, description),
+      field('验证码', codeInput, { required: true, hint: '输入身份验证器中的动态码，或使用一枚恢复码。' }));
+    return formModal({
+      title,
+      content,
+      submitLabel: submitLabel || confirmText,
+      danger: true,
+      onSubmit: async () => {
+        const code = codeInput.value.trim();
+        if (!code) {
+          codeInput.focus();
+          throw new Error('请输入验证码或恢复码。');
+        }
+        await onVerify(code);
+      },
+    });
+  }
+
+  async function openTOTPSetup(pending) {
+    let data = pending || {};
+    if (!pending) {
+      const res = await api('/api/auth/2fa/setup', { method: 'POST' });
+      data = res.data || {};
+    }
+    const secretText = h('code', { class: 'mono break-all' }, formatSecret(data.secret));
+    const copySecret = button('复制密钥', {
+      size: 'sm',
+      icon: 'copy',
+      onClick: async () => {
+        const ok = await copyText(data.secret || '');
+        toast(ok ? '密钥已复制' : '复制失败，请手动输入', ok ? 'success' : 'error');
+      },
+    });
+    const qr = data.qr_data_url
+      ? h('img', {
+        class: 'totp-qr',
+        src: data.qr_data_url,
+        width: '200',
+        height: '200',
+        alt: '两步验证二维码',
+      })
+      : null;
+    const codeInput = h('input', {
+      class: 'input mono',
+      type: 'text',
+      inputmode: 'numeric',
+      autocomplete: 'one-time-code',
+      maxlength: '6',
+      placeholder: '6 位验证码',
+      required: true,
+      autofocus: true,
+    });
+    const content = h('div', { class: 'form-stack' },
+      h('p', { class: 'muted' }, data.qr_data_url
+        ? '用身份验证器 App 扫描二维码，然后输入 App 中显示的 6 位验证码。'
+        : '此前已生成密钥。请在身份验证器中手动添加下面的密钥，再输入当前验证码。'),
+      qr,
+      h('div', { class: 'totp-secret' },
+        h('span', { class: 'field-label' }, '密钥'),
+        h('div', { class: 'row-inline' }, secretText, copySecret)),
+      field('验证码', codeInput, { required: true }));
+    let recoveryCodes = null;
+    const modal = formModal({
+      title: '启用两步验证',
+      content,
+      submitLabel: '启用',
+      size: 'md',
+      onSubmit: async () => {
+        const code = codeInput.value.trim();
+        if (!/^\d{6}$/.test(code)) {
+          throw new Error('请输入 6 位数字验证码。');
+        }
+        const res = await api('/api/auth/2fa/enable', { method: 'POST', body: { code } });
+        recoveryCodes = (res.data && res.data.recovery_codes) || [];
+        toast('两步验证已开启', 'success');
+        loadTOTP();
+      },
+    });
+    const originalClose = modal.modal.close;
+    modal.modal.close = () => {
+      originalClose();
+      if (recoveryCodes && recoveryCodes.length) {
+        const codes = recoveryCodes;
+        recoveryCodes = null;
+        window.setTimeout(() => showRecoveryCodes(codes), 120);
+      }
+    };
+    return modal;
+  }
+
+  async function loadTOTP() {
+    totpBody.replaceChildren(loadingState('正在读取两步验证状态…'));
+    try {
+      const res = await api('/api/auth/2fa');
+      const data = res.data || {};
+      const rows = [];
+      if (data.enabled) {
+        rows.push(h('div', { class: 'account-status' },
+          badgeText('已启用', 'approved'),
+          h('span', { class: 'muted small' }, `剩余 ${formatNumber(data.recovery_codes_remaining || 0)} 枚恢复码`)));
+        rows.push(h('p', { class: 'muted' }, '每次登录都需要输入身份验证器中的动态验证码。请妥善保存恢复码，以免丢失设备后无法登录。'));
+        rows.push(h('div', { class: 'form-actions' },
+          button('重新生成恢复码', {
+            icon: 'refresh',
+            onClick: () => openVerifyCodeModal({
+              title: '重新生成恢复码',
+              description: '验证当前身份后，旧的恢复码将立即失效。',
+              submitLabel: '生成',
+              onVerify: async (code) => {
+                const result = await api('/api/auth/2fa/recovery-codes', { method: 'POST', body: { code } });
+                const codes = (result.data && result.data.recovery_codes) || [];
+                window.setTimeout(() => showRecoveryCodes(codes, result.data && result.data.notice), 120);
+                toast('恢复码已重新生成', 'success');
+                loadTOTP();
+              },
+            }),
+          }),
+          button('关闭两步验证', {
+            variant: 'danger',
+            onClick: () => openVerifyCodeModal({
+              title: '关闭两步验证',
+              description: '验证通过后将不再要求动态验证码，账号安全性会降低。',
+              submitLabel: '关闭',
+              onVerify: async (code) => {
+                await api('/api/auth/2fa/disable', { method: 'POST', body: { code } });
+                toast('两步验证已关闭', 'success');
+                loadTOTP();
+              },
+            }),
+          })));
+      } else if (data.pending) {
+        rows.push(h('div', { class: 'account-status' }, badgeText('待完成', 'pending')));
+        rows.push(h('p', { class: 'muted' }, '已生成两步验证密钥，但还没有完成验证。继续完成设置即可启用。'));
+        rows.push(h('div', { class: 'form-actions' },
+          button('继续设置', {
+            variant: 'primary',
+            icon: 'shield',
+            onClick: () => openTOTPSetup({ secret: data.secret, otpauth_url: data.otpauth_url }).catch((err) => toast(err.message, 'error')),
+          })));
+      } else {
+        rows.push(h('div', { class: 'account-status' }, badgeText('未启用', 'muted')));
+        rows.push(h('p', { class: 'muted' }, '开启后，登录管理后台时除密码外还需要输入身份验证器生成的动态验证码。'));
+        rows.push(h('div', { class: 'form-actions' },
+          button('启用两步验证', {
+            variant: 'primary',
+            icon: 'shield',
+            onClick: () => openTOTPSetup().catch((err) => toast(err.message, 'error')),
+          })));
+      }
+      totpBody.replaceChildren(...rows);
+    } catch (err) {
+      totpBody.replaceChildren(errorState(err, loadTOTP));
+    }
+  }
+
+  /* Passkeys */
+  const passkeyBody = h('div', { class: 'session-list' }, loadingState('正在加载通行密钥…'));
+  const addPasskeyBtn = button('添加通行密钥', {
+    variant: 'primary',
+    icon: 'key',
+    size: 'sm',
+    disabled: !passkeySupported(),
+    title: passkeySupported() ? '添加通行密钥' : '需要 HTTPS 与支持 WebAuthn 的浏览器',
+    onClick: () => openAddPasskey(),
+  });
+  const passkeyCard = sectionCard('通行密钥', {
+    description: '用指纹、面容或系统 PIN 登录后台，免去输入密码。通行密钥与域名绑定。',
+    actions: addPasskeyBtn,
+    body: passkeyBody,
+  });
+  accountGrid.append(passkeyCard);
+
+  function openAddPasskey() {
+    const nameInput = h('input', {
+      class: 'input',
+      type: 'text',
+      maxlength: '60',
+      placeholder: '例如：MacBook 触控 ID',
+      autofocus: true,
+    });
+    const nameField = field('通行密钥名称', nameInput, {
+      required: true,
+      hint: '用来说明这台设备，之后可在列表中识别。',
+    });
+    const content = h('div', { class: 'form-stack' },
+      h('p', { class: 'muted' }, '点击继续后，浏览器会要求使用指纹、面容或安全密钥确认。'),
+      nameField);
+    return formModal({
+      title: '添加通行密钥',
+      content,
+      submitLabel: '继续',
+      onSubmit: async () => {
+        const name = nameInput.value.trim();
+        if (!name) {
+          setFieldError(nameField, '请填写名称。');
+          throw new Error('请填写名称。');
+        }
+        try {
+          const begin = await api('/api/auth/passkeys/register/begin', { method: 'POST', body: { name } });
+          const payload = begin.data || {};
+          const credential = await createPasskey(payload.options);
+          await api('/api/auth/passkeys/register/finish', {
+            method: 'POST',
+            body: {
+              challenge_id: payload.challenge_id,
+              credential: credentialToJSON(credential),
+            },
+          });
+          toast('通行密钥已添加', 'success');
+          loadPasskeys();
+        } catch (err) {
+          throw new Error(passkeyErrorMessage(err));
+        }
+      },
+    });
+  }
+
+  function openRenamePasskey(passkey) {
+    const nameInput = h('input', { class: 'input', type: 'text', maxlength: '60', value: passkey.name || '' });
+    const nameField = field('名称', nameInput, { required: true });
+    return formModal({
+      title: '重命名通行密钥',
+      content: h('div', { class: 'form-stack' }, nameField),
+      onSubmit: async () => {
+        const name = nameInput.value.trim();
+        if (!name) {
+          setFieldError(nameField, '请填写名称。');
+          throw new Error('请填写名称。');
+        }
+        await api(`/api/auth/passkeys/${encodeURIComponent(passkey.id)}`, {
+          method: 'PUT',
+          body: { name },
+        });
+        toast('名称已更新', 'success');
+        loadPasskeys();
+      },
+    });
+  }
+
+  async function loadPasskeys() {
+    passkeyBody.replaceChildren(loadingState('正在加载通行密钥…'));
+    try {
+      const res = await api('/api/auth/passkeys');
+      const items = Array.isArray(res.data) ? res.data : [];
+      if (!items.length) {
+        passkeyBody.replaceChildren(emptyState({
+          icon: 'key',
+          title: '还没有通行密钥',
+          description: passkeySupported()
+            ? '添加后可以在登录页直接使用指纹或面容登录。'
+            : '当前浏览器或访问方式不支持通行密钥，请使用 HTTPS 访问后再试。',
+          action: passkeySupported() ? button('添加通行密钥', {
+            variant: 'primary',
+            icon: 'key',
+            onClick: () => openAddPasskey(),
+          }) : null,
+        }));
+        return;
+      }
+      passkeyBody.replaceChildren(...items.map((passkey) => h('div', { class: 'session-row' },
+        h('span', { class: 'session-icon' }, svgIcon('key')),
+        h('div', { class: 'session-info' },
+          h('div', { class: 'session-name' }, passkey.name || '未命名通行密钥'),
+          h('div', { class: 'row-sub' },
+            `添加于 ${formatDate(passkey.created_at)} · ${passkey.last_used_at ? `最近使用 ${formatRelative(passkey.last_used_at)}` : '尚未使用'}`)),
+        h('div', { class: 'row-actions' },
+          rowAction('edit', '重命名', () => openRenamePasskey(passkey)),
+          rowAction('trash', '删除通行密钥', async (event) => {
+            const ok = await confirmDialog({
+              title: '删除通行密钥',
+              message: `确定删除「${passkey.name || '该通行密钥'}」吗？删除后这台设备将无法再用它登录。`,
+              confirmText: '删除',
+            });
+            if (!ok) return;
+            setButtonBusy(event.currentTarget, true, '删除中…');
+            try {
+              await api(`/api/auth/passkeys/${encodeURIComponent(passkey.id)}`, { method: 'DELETE' });
+              toast('通行密钥已删除', 'success');
+              loadPasskeys();
+            } catch (err) {
+              toast(err.message, 'error');
+              setButtonBusy(event.currentTarget, false);
+            }
+          }, { variant: 'danger' })))));
+    } catch (err) {
+      passkeyBody.replaceChildren(errorState(err, loadPasskeys));
+    }
+  }
 
   /* Sessions */
   const sessionsBody = h('div', { class: 'session-list' }, loadingState('正在加载登录设备…'));
@@ -1055,10 +1646,11 @@ export async function settingsPage({ ctx }) {
       size: 'sm',
       target: '_blank',
     }) : null);
-  root.append(sectionCard('系统信息', {
-    description: '当前构建和运行环境。',
-    body: h('div', { class: 'system-info' }, info, links),
-  }));
+  const systemPanel = h('div', { class: 'settings-tab-panel', hidden: true },
+    sectionCard('系统信息', {
+      description: '当前构建和运行环境。',
+      body: h('div', { class: 'system-info' }, info, links),
+    }));
 
   const deployCard = sectionCard('前端部署包', {
     description: '下载包含当前站点配置的前端静态文件，解压后上传到 Cloudflare Pages 或任意静态托管。修改站点信息后请重新下载。',
@@ -1072,19 +1664,72 @@ export async function settingsPage({ ctx }) {
         download: 'mote-frontend.zip',
       })),
   });
-  root.append(deployCard);
+  systemPanel.append(deployCard);
 
   if (system.update_enabled === false) {
-    root.append(sectionCard('版本与更新', {
+    systemPanel.append(sectionCard('版本与更新', {
       description: '当前构建未启用更新检查。',
       body: h('p', { class: 'muted' }, '如需检查 GitHub Releases，请在服务端开启更新检查。'),
     }));
   } else {
-    root.append(updatePanel(undefined));
+    systemPanel.append(updatePanel(undefined));
   }
+
+  securityPanel.append(siteFormCard('IP 黑名单', '被列入的访客无法访问公开站点和 API。每行一个 IP 或 CIDR。', [
+    field('黑名单', blockedIPsInput, { hint: '支持 IPv4、IPv6 和 CIDR；修改后立即生效。' }),
+  ], '黑名单已保存'));
+
+  const tabItems = [
+    { label: '基本设置', panel: generalPanel },
+    { label: '文章设置', panel: postsPanel },
+    { label: '评论设置', panel: commentsPanel },
+    { label: '品牌信息', panel: brandPanel },
+    { label: 'SEO 设置', panel: seoPanel },
+    { label: '安全设置', panel: securityPanel },
+    { label: '通知设置', panel: notifyPanel },
+    { label: '系统', panel: systemPanel },
+  ];
+  const tabBar = h('div', { class: 'settings-tabs', role: 'tablist', 'aria-label': '设置分类' });
+  const tabPanels = h('div', { class: 'settings-tab-panels' });
+  let activeTab = 0;
+  const tabButtons = [];
+  function activateTab(index) {
+    activeTab = index;
+    tabButtons.forEach((btn, i) => {
+      btn.classList.toggle('is-active', i === index);
+      btn.setAttribute('aria-selected', i === index ? 'true' : 'false');
+      btn.tabIndex = i === index ? 0 : -1;
+    });
+    tabItems.forEach((item, i) => { item.panel.hidden = i !== index; });
+    const activeButton = tabButtons[index];
+    if (activeButton && tabBar.scrollWidth > tabBar.clientWidth) {
+      activeButton.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' });
+    }
+  }
+  tabItems.forEach((item, i) => {
+    const btn = h('button', {
+      class: 'settings-tab', type: 'button', role: 'tab',
+      onClick: () => activateTab(i),
+      onKeydown: (event) => {
+        if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
+        event.preventDefault();
+        const next = (activeTab + (event.key === 'ArrowRight' ? 1 : -1) + tabItems.length) % tabItems.length;
+        activateTab(next);
+        tabButtons[next].focus();
+      },
+    }, item.label);
+    tabButtons.push(btn);
+    tabBar.append(btn);
+    tabPanels.append(item.panel);
+  });
+  activateTab(0);
+
+  const root = h('div', { class: 'page-stack settings-page' }, tabBar, tabPanels);
 
   loadSessions();
   loadKeys();
+  loadTOTP();
+  loadPasskeys();
   return root;
 }
 
@@ -1110,7 +1755,7 @@ export const systemRoutes = [
   {
     path: ['settings'],
     title: '设置',
-    subtitle: '站点信息、账号安全与 API 集成',
+    subtitle: '站点、内容、品牌、安全与通知',
     nav: 'settings',
     render: settingsPage,
   },

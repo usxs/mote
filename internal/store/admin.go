@@ -34,20 +34,20 @@ func (s *Store) CreateAdmin(ctx context.Context, username, passwordHash string) 
 // AdminByUsername looks up an administrator by username.
 func (s *Store) AdminByUsername(ctx context.Context, username string) (*Admin, error) {
 	row := s.db.QueryRowContext(ctx,
-		`SELECT id, username, password_hash, created_at, updated_at FROM admins WHERE username = ?`, username)
+		`SELECT id, username, password_hash, totp_secret, totp_enabled, recovery_codes, created_at, updated_at FROM admins WHERE username = ?`, username)
 	return scanAdmin(row)
 }
 
 // AdminByID looks up an administrator by numeric id.
 func (s *Store) AdminByID(ctx context.Context, id int64) (*Admin, error) {
 	row := s.db.QueryRowContext(ctx,
-		`SELECT id, username, password_hash, created_at, updated_at FROM admins WHERE id = ?`, id)
+		`SELECT id, username, password_hash, totp_secret, totp_enabled, recovery_codes, created_at, updated_at FROM admins WHERE id = ?`, id)
 	return scanAdmin(row)
 }
 
 func scanAdmin(row *sql.Row) (*Admin, error) {
 	var a Admin
-	err := row.Scan(&a.ID, &a.Username, &a.PasswordHash, &a.CreatedAt, &a.UpdatedAt)
+	err := row.Scan(&a.ID, &a.Username, &a.PasswordHash, &a.TOTPSecret, &a.TOTPEnabled, &a.RecoveryCodes, &a.CreatedAt, &a.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -81,12 +81,12 @@ func (s *Store) SessionByTokenHash(ctx context.Context, hash string) (*Session, 
 	)
 	err := s.db.QueryRowContext(ctx, `
 		SELECT s.token_hash, s.admin_id, s.name, s.ip, s.user_agent, s.created_at, s.last_seen_at, s.expires_at,
-		       a.id, a.username, a.password_hash, a.created_at, a.updated_at
+		       a.id, a.username, a.password_hash, a.totp_secret, a.totp_enabled, a.recovery_codes, a.created_at, a.updated_at
 		FROM sessions s JOIN admins a ON a.id = s.admin_id
 		WHERE s.token_hash = ? AND s.expires_at > ?`, hash, time.Now().Unix()).
 		Scan(&sess.TokenHash, &sess.AdminID, &sess.Name, &sess.IP, &sess.UserAgent,
 			&sess.CreatedAt, &sess.LastSeenAt, &sess.ExpiresAt,
-			&a.ID, &a.Username, &a.PasswordHash, &a.CreatedAt, &a.UpdatedAt)
+			&a.ID, &a.Username, &a.PasswordHash, &a.TOTPSecret, &a.TOTPEnabled, &a.RecoveryCodes, &a.CreatedAt, &a.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil, ErrNotFound
 	}

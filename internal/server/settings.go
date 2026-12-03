@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -17,29 +18,67 @@ import (
 
 // SiteConfig is the public personality of the instance.
 type SiteConfig struct {
-	Title              string `json:"title"`
-	Description        string `json:"description"`
-	Logo               string `json:"logo"`
-	FrontendURL        string `json:"frontend_url"`
-	BackendURL         string `json:"backend_url"`
-	Footer             string `json:"footer"`
-	ICP                string `json:"icp"`
-	Analytics          string `json:"analytics"`
-	CORSOrigins        string `json:"cors_origins,omitempty"`
-	CommentsEnabled    bool   `json:"comments_enabled"`
-	CommentsModeration bool   `json:"comments_moderation"`
-	PostsPerPage       int    `json:"posts_per_page"`
-	Timezone           string `json:"timezone"`
+	Title               string      `json:"title"`
+	Description         string      `json:"description"`
+	Logo                string      `json:"logo"`
+	Favicon             string      `json:"favicon"`
+	Language            string      `json:"language"`
+	Private             bool        `json:"private"`
+	FrontendURL         string      `json:"frontend_url"`
+	BackendURL          string      `json:"backend_url"`
+	Footer              string      `json:"footer"`
+	Copyright           string      `json:"copyright"`
+	ICP                 string      `json:"icp"`
+	Analytics           string      `json:"analytics"`
+	CORSOrigins         string      `json:"cors_origins,omitempty"`
+	CommentsEnabled     bool        `json:"comments_enabled"`
+	CommentsModeration  bool        `json:"comments_moderation"`
+	CommentsCaptcha     bool        `json:"comments_captcha"`
+	CommentsCaptchaType string      `json:"comments_captcha_type"`
+	PostsPerPage        int         `json:"posts_per_page"`
+	ArchivePerPage      int         `json:"archive_per_page"`
+	CategoryPerPage     int         `json:"category_per_page"`
+	TagPerPage          int         `json:"tag_per_page"`
+	SlugStrategy        string      `json:"slug_strategy"`
+	Timezone            string      `json:"timezone"`
+	BlockedIPs          string      `json:"blocked_ips"`
+	Probe               ProbeConfig `json:"probe"`
+	SEO                 SEOConfig   `json:"seo"`
+}
+
+// SEOConfig stores the site-wide search engine and social sharing defaults.
+// Per-post values still win; these only fill the gaps.
+type SEOConfig struct {
+	DefaultTitle       string `json:"default_title"`
+	DefaultDescription string `json:"default_description"`
+	ShareImage         string `json:"share_image"`
+	CanonicalURL       string `json:"canonical_url"`
+	AllowIndexing      bool   `json:"allow_indexing"`
+	GoogleVerification string `json:"google_verification"`
+	BingVerification   string `json:"bing_verification"`
+}
+
+func defaultSEOConfig() SEOConfig {
+	return SEOConfig{AllowIndexing: true}
 }
 
 func defaultSiteConfig() SiteConfig {
 	return SiteConfig{
-		Title:              "Mote",
-		Description:        "一个轻量、开放、AI 友好的博客与导航系统",
-		CommentsEnabled:    true,
-		CommentsModeration: true,
-		PostsPerPage:       10,
-		Timezone:           "Asia/Shanghai",
+		Title:               "Mote",
+		Description:         "一个轻量、开放、AI 友好的博客与导航系统",
+		CommentsEnabled:     true,
+		CommentsModeration:  true,
+		CommentsCaptcha:     false,
+		CommentsCaptchaType: "math",
+		PostsPerPage:        10,
+		ArchivePerPage:      30,
+		CategoryPerPage:     10,
+		TagPerPage:          10,
+		SlugStrategy:        "title",
+		Language:            "zh-CN",
+		Timezone:            "Asia/Shanghai",
+		Probe:               ProbeConfig{Provider: "cf", Label: "CF 探针"},
+		SEO:                 defaultSEOConfig(),
 	}
 }
 
@@ -67,18 +106,45 @@ func (s *Server) siteSettings() (SiteConfig, error) {
 	sc.Title = st.Setting("site.title", sc.Title)
 	sc.Description = st.Setting("site.description", sc.Description)
 	sc.Logo = st.Setting("site.logo", sc.Logo)
+	sc.Favicon = st.Setting("site.favicon", sc.Favicon)
+	sc.Language = st.Setting("site.language", sc.Language)
+	sc.Private = boolSetting(st, "site.private", sc.Private)
 	sc.FrontendURL = st.Setting("site.frontend_url", sc.FrontendURL)
 	sc.BackendURL = st.Setting("site.backend_url", sc.BackendURL)
 	sc.Footer = st.Setting("site.footer", sc.Footer)
+	sc.Copyright = st.Setting("site.copyright", sc.Copyright)
 	sc.ICP = st.Setting("site.icp", sc.ICP)
 	sc.Analytics = st.Setting("site.analytics", sc.Analytics)
 	sc.CORSOrigins = st.Setting("site.cors_origins", sc.CORSOrigins)
 	sc.CommentsEnabled = boolSetting(st, "site.comments_enabled", sc.CommentsEnabled)
 	sc.CommentsModeration = boolSetting(st, "site.comments_moderation", sc.CommentsModeration)
-	if n, err := strconv.Atoi(st.Setting("site.posts_per_page", "")); err == nil && n > 0 {
-		sc.PostsPerPage = n
+	sc.CommentsCaptcha = boolSetting(st, "site.comments_captcha", sc.CommentsCaptcha)
+	sc.CommentsCaptchaType = st.Setting("site.comments_captcha_type", sc.CommentsCaptchaType)
+	sc.SlugStrategy = st.Setting("site.slug_strategy", sc.SlugStrategy)
+	sc.BlockedIPs = st.Setting("site.blocked_ips", sc.BlockedIPs)
+	for key, dst := range map[string]*int{
+		"site.posts_per_page":    &sc.PostsPerPage,
+		"site.archive_per_page":  &sc.ArchivePerPage,
+		"site.category_per_page": &sc.CategoryPerPage,
+		"site.tag_per_page":      &sc.TagPerPage,
+	} {
+		if n, err := strconv.Atoi(st.Setting(key, "")); err == nil && n > 0 {
+			*dst = n
+		}
 	}
 	sc.Timezone = st.Setting("site.timezone", sc.Timezone)
+	if raw := st.Setting("site.probe", ""); raw != "" {
+		var probe ProbeConfig
+		if err := json.Unmarshal([]byte(raw), &probe); err == nil {
+			sc.Probe = probe
+		}
+	}
+	if raw := st.Setting("site.seo", ""); raw != "" {
+		var seo SEOConfig
+		if err := json.Unmarshal([]byte(raw), &seo); err == nil {
+			sc.SEO = seo
+		}
+	}
 	return sc.normalized(), nil
 }
 
@@ -86,12 +152,31 @@ func (sc SiteConfig) normalized() SiteConfig {
 	sc.Title = strings.TrimSpace(sc.Title)
 	sc.Description = strings.TrimSpace(sc.Description)
 	sc.Logo = strings.TrimSpace(sc.Logo)
+	sc.Favicon = strings.TrimSpace(sc.Favicon)
+	sc.Language = strings.TrimSpace(sc.Language)
 	sc.Footer = strings.TrimSpace(sc.Footer)
+	sc.Copyright = strings.TrimSpace(sc.Copyright)
 	sc.ICP = strings.TrimSpace(sc.ICP)
 	sc.Analytics = strings.TrimSpace(sc.Analytics)
 	sc.CORSOrigins = strings.TrimSpace(sc.CORSOrigins)
 	sc.FrontendURL = strings.TrimRight(strings.TrimSpace(sc.FrontendURL), "/")
 	sc.BackendURL = strings.TrimRight(strings.TrimSpace(sc.BackendURL), "/")
+	sc.Probe = sc.Probe.normalized()
+	sc.SEO = sc.SEO.normalized()
+	sc.BlockedIPs = strings.TrimSpace(sc.BlockedIPs)
+	if sc.Language == "" {
+		sc.Language = "zh-CN"
+	}
+	switch sc.SlugStrategy {
+	case "title", "date", "random":
+	default:
+		sc.SlugStrategy = "title"
+	}
+	switch sc.CommentsCaptchaType {
+	case "numeric", "alphanumeric", "math", "turnstile":
+	default:
+		sc.CommentsCaptchaType = "math"
+	}
 	sc.Timezone = strings.TrimSpace(sc.Timezone)
 	if sc.Timezone == "" {
 		sc.Timezone = "Asia/Shanghai"
@@ -101,6 +186,14 @@ func (sc SiteConfig) normalized() SiteConfig {
 	}
 	if sc.PostsPerPage > 50 {
 		sc.PostsPerPage = 50
+	}
+	for _, dst := range []*int{&sc.ArchivePerPage, &sc.CategoryPerPage, &sc.TagPerPage} {
+		if *dst < 1 {
+			*dst = 10
+		}
+		if *dst > 100 {
+			*dst = 100
+		}
 	}
 	if sc.Title == "" {
 		sc.Title = "Mote"
@@ -146,6 +239,39 @@ func (sc SiteConfig) Validate() error {
 	if sc.PostsPerPage < 1 || sc.PostsPerPage > 50 {
 		return fmt.Errorf("每页文章数必须在 1 到 50 之间")
 	}
+	for name, raw := range map[string]string{"Favicon": sc.Favicon} {
+		raw = strings.TrimSpace(raw)
+		if raw == "" {
+			continue
+		}
+		if !validHTTPURL(raw) {
+			return fmt.Errorf("%s 必须是 http(s) URL 或站内路径", name)
+		}
+	}
+	if sc.Language != "zh-CN" && sc.Language != "en" {
+		return fmt.Errorf("首选语言无效")
+	}
+	switch sc.SlugStrategy {
+	case "title", "date", "random":
+	default:
+		return fmt.Errorf("别名生成策略无效")
+	}
+	switch sc.CommentsCaptchaType {
+	case "numeric", "alphanumeric", "math", "turnstile":
+	default:
+		return fmt.Errorf("验证码类型无效")
+	}
+	for _, dst := range []int{sc.ArchivePerPage, sc.CategoryPerPage, sc.TagPerPage} {
+		if dst < 1 || dst > 100 {
+			return fmt.Errorf("列表每页条数必须在 1 到 100 之间")
+		}
+	}
+	if err := sc.Probe.Validate(); err != nil {
+		return err
+	}
+	if err := sc.SEO.Validate(); err != nil {
+		return err
+	}
 	for _, raw := range strings.Split(sc.CORSOrigins, ",") {
 		raw = strings.TrimSpace(raw)
 		if raw == "" {
@@ -161,20 +287,96 @@ func (sc SiteConfig) Validate() error {
 func siteSettingsMap(sc SiteConfig) map[string]string {
 	sc = sc.normalized()
 	return map[string]string{
-		"site.title":               sc.Title,
-		"site.description":         sc.Description,
-		"site.logo":                sc.Logo,
-		"site.frontend_url":        sc.FrontendURL,
-		"site.backend_url":         sc.BackendURL,
-		"site.footer":              sc.Footer,
-		"site.icp":                 sc.ICP,
-		"site.analytics":           sc.Analytics,
-		"site.cors_origins":        sc.CORSOrigins,
-		"site.comments_enabled":    boolString(sc.CommentsEnabled),
-		"site.comments_moderation": boolString(sc.CommentsModeration),
-		"site.posts_per_page":      strconv.Itoa(sc.PostsPerPage),
-		"site.timezone":            sc.Timezone,
+		"site.title":                 sc.Title,
+		"site.description":           sc.Description,
+		"site.logo":                  sc.Logo,
+		"site.favicon":               sc.Favicon,
+		"site.language":              sc.Language,
+		"site.private":               boolString(sc.Private),
+		"site.frontend_url":          sc.FrontendURL,
+		"site.backend_url":           sc.BackendURL,
+		"site.footer":                sc.Footer,
+		"site.copyright":             sc.Copyright,
+		"site.icp":                   sc.ICP,
+		"site.analytics":             sc.Analytics,
+		"site.cors_origins":          sc.CORSOrigins,
+		"site.comments_enabled":      boolString(sc.CommentsEnabled),
+		"site.comments_moderation":   boolString(sc.CommentsModeration),
+		"site.comments_captcha":      boolString(sc.CommentsCaptcha),
+		"site.comments_captcha_type": sc.CommentsCaptchaType,
+		"site.posts_per_page":        strconv.Itoa(sc.PostsPerPage),
+		"site.archive_per_page":      strconv.Itoa(sc.ArchivePerPage),
+		"site.category_per_page":     strconv.Itoa(sc.CategoryPerPage),
+		"site.tag_per_page":          strconv.Itoa(sc.TagPerPage),
+		"site.slug_strategy":         sc.SlugStrategy,
+		"site.blocked_ips":           sc.BlockedIPs,
+		"site.timezone":              sc.Timezone,
+		"site.probe":                 probeSettingsJSON(sc.Probe),
+		"site.seo":                   seoSettingsJSON(sc.SEO),
 	}
+}
+
+func (seo SEOConfig) normalized() SEOConfig {
+	seo.DefaultTitle = strings.TrimSpace(seo.DefaultTitle)
+	seo.DefaultDescription = strings.TrimSpace(seo.DefaultDescription)
+	seo.ShareImage = strings.TrimSpace(seo.ShareImage)
+	seo.CanonicalURL = strings.TrimRight(strings.TrimSpace(seo.CanonicalURL), "/")
+	seo.GoogleVerification = strings.TrimSpace(seo.GoogleVerification)
+	seo.BingVerification = strings.TrimSpace(seo.BingVerification)
+	return seo
+}
+
+func (seo SEOConfig) Validate() error {
+	if len([]rune(seo.DefaultTitle)) > 120 {
+		return fmt.Errorf("SEO 默认标题不能超过 120 个字符")
+	}
+	if len([]rune(seo.DefaultDescription)) > 300 {
+		return fmt.Errorf("SEO 默认描述不能超过 300 个字符")
+	}
+	if seo.CanonicalURL != "" {
+		u, err := url.Parse(seo.CanonicalURL)
+		if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
+			return fmt.Errorf("Canonical 域名必须是完整的 http(s) 地址")
+		}
+	}
+	if seo.ShareImage != "" && !validHTTPURL(seo.ShareImage) {
+		return fmt.Errorf("默认分享图必须是 http(s) URL 或站内路径")
+	}
+	for name, token := range map[string]string{
+		"Google 站点验证码": seo.GoogleVerification,
+		"Bing 站点验证码":   seo.BingVerification,
+	} {
+		if token == "" {
+			continue
+		}
+		if len(token) > 200 {
+			return fmt.Errorf("%s不能超过 200 个字符", name)
+		}
+		for _, r := range token {
+			ok := r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_'
+			if !ok {
+				return fmt.Errorf("%s只能包含字母、数字、下划线和短横线", name)
+			}
+		}
+	}
+	return nil
+}
+
+func seoSettingsJSON(seo SEOConfig) string {
+	raw, err := json.Marshal(seo.normalized())
+	if err != nil {
+		return "{}"
+	}
+	return string(raw)
+}
+
+func probeSettingsJSON(probe ProbeConfig) string {
+	probe = probe.normalized()
+	raw, err := json.Marshal(probe)
+	if err != nil {
+		return "{}"
+	}
+	return string(raw)
 }
 
 func (s *Server) saveSiteSettings(ctx context.Context, sc SiteConfig) error {

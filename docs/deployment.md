@@ -61,7 +61,7 @@ unzip mote-frontend.zip -d mote-frontend
 npx wrangler pages deploy mote-frontend --project-name mote-blog
 ```
 
-ZIP 内已包含 `_redirects`（SPA 回退）和 `assets/config.js`（`apiBase` 指向后端域名）。以后改域名时，重新在向导/设置页下载即可。
+ZIP 内已包含 `_redirects`（SPA 回退）、`functions/_middleware.js`（把 sitemap/robots 转发到后端）和 `assets/config.js`（`apiBase` 指向后端域名）。以后改域名时，重新在向导/设置页下载即可。
 
 ### 5. 绑定自定义域
 
@@ -70,6 +70,16 @@ Pages 项目 → Custom domains → 添加 `blog.example.com`。Cloudflare 自�
 ### 6. 更新内容
 
 后台 `/admin/` 始终由后端域名提供；前端只负责展示。发布文章后前端刷新即可，无需重新部署 Pages（除非改了站点域名或前端模板）。
+
+### 7. SEO、Sitemap 与 Robots
+
+同一个二级域访问时，后端会为首页、文章、页面和列表页直接注入 title、description、canonical、Open Graph、Twitter Card 与 JSON-LD。
+
+前后端分离时：
+
+- 在后台「设置 → SEO 设置」把 **Canonical 域名** 填成 `https://blog.example.com`，否则 canonical 和 sitemap 可能指回后端域名。
+- 生成的 Pages 包会在 `functions/_middleware.js` 中把 `/sitemap.xml`、`/sitemap/{n}.xml` 和 `/robots.txt` 转发到后端 `apiBase`。Cloudflare Pages 不支持 `_redirects` 对站外 URL 的 200 反代，因此不要删除该 Functions 目录。
+- Pages 的 `index.html` 是静态通用页面，服务端无法按文章路由注入不同的 meta；文章页的完整 SEO 依赖后端托管或自定义 SSR。需要逐篇收录时，优先使用同域部署或由边缘函数回源。
 
 ## 拓扑 B：Nginx 反代 + Cloudflare
 

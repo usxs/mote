@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -169,6 +170,34 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		writeFail(w, http.StatusUnauthorized, "invalid_credentials", "用户名或密码错误")
 		return
 	}
+	if admin.TOTPEnabled {
+		challenge := s.challenges.put("mfa", admin.ID, nil, mfaChallengeTTL)
+		passkeys, _ := st.CountWebAuthnCredentials(r.Context())
+		writeOK(w, map[string]any{
+			"mfa_required": true,
+			"challenge":    challenge,
+			"methods":      []string{"totp", "recovery_code"},
+			"passkeys":     passkeys > 0,
+		}, nil)
+		return
+	}
+	expires, err := s.startSession(w, r, admin)
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	writeOK(w, map[string]any{
+		"admin":      map[string]any{"id": admin.ID, "username": admin.Username},
+		"expires_at": expires,
+	}, nil)
+}
+
+// startSession creates a browser session and sets the session cookie.
+func (s *Server) startSession(w http.ResponseWriter, r *http.Request, admin *store.Admin) (int64, error) {
+	st := s.db()
+	if st == nil {
+		return 0, errors.New("store unavailable")
+	}
 	now := time.Now()
 	token := "mote_" + randomHex(32)
 	expires := now.Add(sessionTTL)
@@ -176,21 +205,88 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		TokenHash:  hashToken(token),
 		AdminID:    admin.ID,
 		Name:       sessionName(r.UserAgent()),
-		IP:         ip,
+		IP:         clientIP(r),
 		UserAgent:  strings.TrimSpace(textTruncate(r.UserAgent(), 180)),
 		CreatedAt:  now.Unix(),
 		LastSeenAt: now.Unix(),
 		ExpiresAt:  expires.Unix(),
 	}
 	if err := st.CreateSession(r.Context(), sess); err != nil {
+		return 0, err
+	}
+	s.setSessionCookie(w, r, token, expires)
+	return expires.Unix(), nil
+}
+
+type mfaLoginRequest struct {
+	Challenge string `json:"challenge"`
+	Code      string `json:"code"`
+}
+
+// handleMFALogin completes the second step of password login with a TOTP code
+// or a one-time recovery code.
+func (s *Server) handleMFALogin(w http.ResponseWriter, r *http.Request) {
+	if !s.csrfOK(r) {
+		writeFail(w, http.StatusForbidden, "csrf", "跨站请求已被拒绝")
+		return
+	}
+	ip := clientIP(r)
+	if !s.loginLimiter.allow("mfa:" + ip) {
+		writeFail(w, http.StatusTooManyRequests, "rate_limited", "尝试次数过多，请稍后再试")
+		return
+	}
+	var req mfaLoginRequest
+	if !decodeJSON(w, r, &req, 8<<10) {
+		return
+	}
+	entry, ok := s.challenges.get(strings.TrimSpace(req.Challenge), "mfa")
+	if !ok {
+		writeFail(w, http.StatusBadRequest, "challenge_expired", "登录验证已过期，请重新输入密码")
+		return
+	}
+	st := s.db()
+	if st == nil {
+		writeFail(w, http.StatusServiceUnavailable, "setup_required", "站点尚未初始化")
+		return
+	}
+	admin, err := st.AdminByID(r.Context(), entry.AdminID)
+	if err != nil {
 		writeStoreError(w, err)
 		return
 	}
-	s.setSessionCookie(w, r, token, expires)
-	writeOK(w, map[string]any{
+	ok, usedRecovery, updated := verifyAdminSecondFactor(admin, req.Code)
+	if !ok {
+		attempts := s.challenges.fail(req.Challenge, "mfa", mfaAttempts)
+		remaining := mfaAttempts - attempts
+		message := "验证码或恢复码不正确"
+		if remaining > 0 {
+			message += fmt.Sprintf("，还可尝试 %d 次", remaining)
+		}
+		writeFail(w, http.StatusUnauthorized, "invalid_code", message)
+		return
+	}
+	if usedRecovery {
+		if err := st.UpdateAdminTOTP(r.Context(), admin.ID, admin.TOTPSecret, true, updated); err != nil {
+			writeStoreError(w, err)
+			return
+		}
+	}
+	s.challenges.consume(req.Challenge, "mfa")
+	expires, err := s.startSession(w, r, admin)
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	payload := map[string]any{
 		"admin":      map[string]any{"id": admin.ID, "username": admin.Username},
-		"expires_at": expires.Unix(),
-	}, nil)
+		"expires_at": expires,
+		"method":     "totp",
+	}
+	if usedRecovery {
+		payload["method"] = "recovery_code"
+		payload["recovery_codes_remaining"] = len(parseRecoveryHashes(updated))
+	}
+	writeOK(w, payload, nil)
 }
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {

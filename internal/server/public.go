@@ -22,9 +22,12 @@ func (s *Server) handlePublicSite(w http.ResponseWriter, r *http.Request) {
 		writeStoreError(w, err)
 		return
 	}
+	// Never expose security lists through the public site payload.
+	publicSite := sc
+	publicSite.BlockedIPs = ""
 	st := s.db()
 	payload := map[string]any{
-		"site":        sc,
+		"site":        publicSite,
 		"version":     versionPayload(),
 		"initialized": s.configSnapshot().Initialized,
 	}
@@ -191,15 +194,19 @@ func (s *Server) handlePublicComments(w http.ResponseWriter, r *http.Request) {
 	writeOK(w, out, map[string]any{
 		"comments_enabled":    sc.CommentsEnabled && post.AllowComments,
 		"moderation_required": sc.CommentsModeration,
+		"captcha_enabled":     sc.CommentsCaptcha && sc.CommentsEnabled && post.AllowComments,
+		"captcha_type":        sc.CommentsCaptchaType,
 	})
 }
 
 type commentSubmission struct {
-	Name     string `json:"name"`
-	Email    string `json:"email"`
-	Content  string `json:"content"`
-	ParentID *int64 `json:"parent_id"`
-	Website  string `json:"website"` // honeypot, must stay empty
+	Name        string `json:"name"`
+	Email       string `json:"email"`
+	Content     string `json:"content"`
+	ParentID    *int64 `json:"parent_id"`
+	Website     string `json:"website"` // honeypot, must stay empty
+	CaptchaID   string `json:"captcha_id"`
+	CaptchaCode string `json:"captcha_answer"`
 }
 
 func (s *Server) handlePublicCommentCreate(w http.ResponseWriter, r *http.Request) {
@@ -233,6 +240,10 @@ func (s *Server) handlePublicCommentCreate(w http.ResponseWriter, r *http.Reques
 	if strings.TrimSpace(req.Website) != "" {
 		// Silently accept bots into a dead end.
 		writeCreated(w, map[string]any{"status": "pending", "message": "留言已提交，等待审核。"})
+		return
+	}
+	if sc.CommentsCaptcha && !s.consumeCaptcha(req.CaptchaID, req.CaptchaCode) {
+		writeFail(w, http.StatusBadRequest, "invalid_captcha", "验证码不正确或已过期，请刷新后重试")
 		return
 	}
 	req.Name = strings.TrimSpace(req.Name)

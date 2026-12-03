@@ -1,16 +1,20 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-seo-lang>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#f7f3ea" id="meta-theme-color">
-  <title>Mote</title>
-  <meta name="description" content="Mote — 一个轻量、开放、AI 友好的博客与导航系统">
-  <link rel="stylesheet" href="/assets/style.css">
+  <!--seo:start-->
+  <title>博客</title>
+  <meta name="description" content="">
+  <!--seo:end-->
+  <link rel="stylesheet" href="/assets/style.css?v=0.4.4">
   <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
+  <script src="/assets/config.js?v=0.4.4"></script>
   <script>
-    // Apply a stored theme before first paint to avoid a colour flash.
+    // Apply stored theme and site branding before first paint to avoid a
+    // colour flash and a flash of the default product name.
     (function () {
       try {
         var theme = localStorage.getItem('mote.theme');
@@ -18,6 +22,19 @@
           document.documentElement.setAttribute('data-theme', theme);
         }
       } catch (e) { /* storage can be unavailable */ }
+      try {
+        var cfg = window.MOTE_CONFIG || {};
+        var cached = JSON.parse(localStorage.getItem('mote.site') || 'null') || {};
+        var title = String(cfg.siteName || cached.title || '').trim();
+        var description = String(cfg.description || cached.description || '').trim();
+        // Only fill the generic fallback. Server-rendered pages already carry a
+        // per-article title and must not be overwritten before the app boots.
+        if (title && (document.title === '博客' || !document.title)) document.title = title;
+        var meta = document.querySelector('meta[name="description"]');
+        if (meta && description && !(meta.getAttribute('content') || '').trim()) {
+          meta.setAttribute('content', description);
+        }
+      } catch (e) { /* ignore malformed cached data */ }
     }());
   </script>
 </head>
@@ -30,16 +47,17 @@
         <span class="brand-logo" id="brand-logo" hidden>
           <img id="brand-logo-img" src="" alt="" width="36" height="36" decoding="async">
         </span>
-        <span class="brand-mark" id="brand-mark" aria-hidden="true">M</span>
+        <span class="brand-mark" id="brand-mark" aria-hidden="true"></span>
         <span class="brand-text">
-          <span class="brand-name" id="brand-name">Mote</span>
-          <span class="brand-tagline" id="brand-tagline">轻量博客与导航</span>
+          <span class="brand-name" id="brand-name"></span>
+          <span class="brand-tagline" id="brand-tagline"></span>
         </span>
       </a>
 
       <nav class="primary-nav" id="primary-nav" aria-label="主导航">
         <a href="/" data-nav="home">首页</a>
         <a href="/moments" data-nav="moments">瞬间</a>
+        <a href="/probe" data-nav="probe">探针</a>
         <a href="/nav" data-nav="nav">导航</a>
         <a href="/archive" data-nav="archive">归档</a>
         <a href="/search" data-nav="search">搜索</a>
@@ -67,10 +85,40 @@
     </div>
   </header>
 
+  <script>
+    // Fill the header from cached config/site data while the parser continues,
+    // so a slow /api/v1/site response cannot flash the product name.
+    (function () {
+      try {
+        var cfg = window.MOTE_CONFIG || {};
+        var cached;
+        try { cached = JSON.parse(localStorage.getItem('mote.site') || 'null') || {}; } catch (e) { cached = {}; }
+        var title = String(cfg.siteName || cached.title || '').trim();
+        var description = String(cfg.description || cached.description || '').trim();
+        if (!title) return;
+        var chars = Array.from(title);
+        var mark = chars.length ? (/^[a-z]$/i.test(chars[0]) ? chars[0].toUpperCase() : chars[0]) : '·';
+        var name = document.getElementById('brand-name');
+        if (name) name.textContent = title;
+        var tagline = document.getElementById('brand-tagline');
+        if (tagline) tagline.textContent = description;
+        var markEl = document.getElementById('brand-mark');
+        if (markEl) markEl.textContent = mark;
+        var bootMarks = document.querySelectorAll('.boot-mark, .footer-mark');
+        for (var i = 0; i < bootMarks.length; i += 1) bootMarks[i].textContent = mark;
+        var reduced = false;
+        try { reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (errMotion) { reduced = false; }
+        if ((location.pathname === '/' || location.pathname === '') && !location.search && !reduced) {
+          document.body.classList.add('hero-pending');
+        }
+      } catch (e) { /* branding is best-effort */ }
+    }());
+  </script>
+
   <main class="site-main" id="main" tabindex="-1">
     <div class="boot-screen" role="status">
-      <div class="boot-mark" aria-hidden="true">M</div>
-      <p>正在加载 Mote…</p>
+      <div class="boot-mark" aria-hidden="true"></div>
+      <p>正在加载…</p>
     </div>
   </main>
 
@@ -79,10 +127,10 @@
       <div class="footer-top">
         <div class="footer-about">
           <a class="footer-brand" href="/">
-            <span class="footer-mark" aria-hidden="true">M</span>
-            <span id="footer-name">Mote</span>
+            <span class="footer-mark" aria-hidden="true"></span>
+            <span id="footer-name"></span>
           </a>
-          <p class="footer-desc" id="footer-desc">轻量博客与导航</p>
+          <p class="footer-desc" id="footer-desc"></p>
           <p class="footer-custom" id="footer-custom" hidden></p>
         </div>
         <nav class="footer-links" aria-label="页脚导航">
@@ -103,10 +151,9 @@
   </footer>
 
   <noscript>
-    <p class="noscript">Mote 需要启用 JavaScript 才能浏览内容。</p>
+    <p class="noscript">本站需要启用 JavaScript 才能浏览内容。</p>
   </noscript>
 
-  <script src="/assets/config.js" defer></script>
-  <script src="/assets/app.js" defer></script>
+  <script src="/assets/app.js?v=0.4.4" defer></script>
 </body>
 </html>

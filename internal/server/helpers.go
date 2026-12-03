@@ -12,6 +12,7 @@ import (
 	"mime"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"path"
 	"strconv"
@@ -89,6 +90,34 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, dst any, maxBytes int64)
 		}
 		if errors.Is(err, io.EOF) {
 			writeFail(w, http.StatusBadRequest, "invalid_json", "请求体为空")
+			return false
+		}
+		writeFail(w, http.StatusBadRequest, "invalid_json", "JSON 格式无效: "+err.Error())
+		return false
+	}
+	if dec.More() {
+		writeFail(w, http.StatusBadRequest, "invalid_json", "请求体只能包含一个 JSON 对象")
+		return false
+	}
+	return true
+}
+
+// decodeOptionalJSON behaves like decodeJSON but treats an empty body as an
+// empty object, which suits optional request payloads.
+func decodeOptionalJSON(w http.ResponseWriter, r *http.Request, dst any, maxBytes int64) bool {
+	if maxBytes <= 0 {
+		maxBytes = 1 << 20
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxBytes)
+	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(dst); err != nil {
+		if errors.Is(err, io.EOF) {
+			return true
+		}
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			writeFail(w, http.StatusRequestEntityTooLarge, "body_too_large", "请求体过大")
 			return false
 		}
 		writeFail(w, http.StatusBadRequest, "invalid_json", "JSON 格式无效: "+err.Error())
@@ -451,4 +480,54 @@ func fmtErr(err error) string {
 		return ""
 	}
 	return fmt.Sprintf("%v", err)
+}
+
+// blockedIP reports whether the request comes from an address on the site
+// blacklist. Entries may be plain IPs or CIDR ranges, one per line.
+func (s *Server) blockedIP(r *http.Request) bool {
+	sc, err := s.siteSettings()
+	if err != nil || strings.TrimSpace(sc.BlockedIPs) == "" {
+		return false
+	}
+	raw := clientIP(r)
+	addr, err := netip.ParseAddr(raw)
+	if err != nil {
+		return false
+	}
+	for _, line := range strings.Split(sc.BlockedIPs, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		if prefix, err := netip.ParsePrefix(line); err == nil {
+			if prefix.Contains(addr) {
+				return true
+			}
+			continue
+		}
+		if blocked, err := netip.ParseAddr(line); err == nil && blocked == addr {
+			return true
+		}
+	}
+	return false
+}
+
+// privateBlocks reports whether a public endpoint must be hidden while the
+// site is in private mode. The site metadata endpoint stays available so the
+// frontend can render a branded private notice.
+func (s *Server) privateBlocks(path string) bool {
+	if strings.HasPrefix(path, "/admin") || strings.HasPrefix(path, "/api/auth") || strings.HasPrefix(path, "/api/setup") {
+		return false
+	}
+	sc, err := s.siteSettings()
+	if err != nil || !sc.Private {
+		return false
+	}
+	if path == "/api/v1/site" || path == "/api/v1/version" || path == "/healthz" || strings.HasPrefix(path, "/assets/") {
+		return false
+	}
+	if strings.HasPrefix(path, "/api/v1/") || path == "/feed.xml" || path == "/rss.xml" || path == "/sitemap.xml" || strings.HasPrefix(path, "/media/") {
+		return true
+	}
+	return false
 }

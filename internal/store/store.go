@@ -113,6 +113,15 @@ func Open(cfg config.Database, dataDir string) (*Store, error) {
 		_ = db.Close()
 		return nil, err
 	}
+	// migrateV2 creates the FTS index and only runs when upgrading an older
+	// schema. Detect the table for databases that are already migrated, so
+	// search keeps refreshing after a restart.
+	if s.dialect == "sqlite" {
+		var fts int
+		if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'search_fts'`).Scan(&fts); err == nil && fts > 0 {
+			s.fts = true
+		}
+	}
 	if err := s.LoadSettings(ctx); err != nil {
 		_ = db.Close()
 		return nil, err
@@ -181,6 +190,67 @@ func (s *Store) Migrate(ctx context.Context) error {
 		if _, err := s.db.ExecContext(ctx, `INSERT INTO schema_migrations (version, applied_at) VALUES (3, ?)`, time.Now().Unix()); err != nil {
 			return fmt.Errorf("record schema version 3: %w", err)
 		}
+		current = 3
+	}
+	if current < 4 {
+		if err := s.migrateV4(ctx); err != nil {
+			return err
+		}
+		if _, err := s.db.ExecContext(ctx, `INSERT INTO schema_migrations (version, applied_at) VALUES (4, ?)`, time.Now().Unix()); err != nil {
+			return fmt.Errorf("record schema version 4: %w", err)
+		}
+	}
+	return nil
+}
+
+// migrateV4 adds two-step verification (TOTP + recovery codes) and WebAuthn
+// passkey storage.
+func (s *Store) migrateV4(ctx context.Context) error {
+	text := "TEXT NOT NULL DEFAULT ''"
+	flag := "INTEGER NOT NULL DEFAULT 0"
+	if s.dialect == "mysql" {
+		text = "TEXT NULL"
+		flag = "TINYINT NOT NULL DEFAULT 0"
+	}
+	columns := []struct {
+		name string
+		typ  string
+	}{
+		{"totp_secret", text},
+		{"totp_enabled", flag},
+		{"recovery_codes", text},
+	}
+	for _, col := range columns {
+		_, err := s.db.ExecContext(ctx, `ALTER TABLE admins ADD COLUMN `+col.name+` `+col.typ)
+		if err != nil && !strings.Contains(strings.ToLower(err.Error()), "duplicate column") {
+			return fmt.Errorf("add admins.%s: %w", col.name, err)
+		}
+	}
+	table := `CREATE TABLE IF NOT EXISTS webauthn_credentials (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		admin_id INTEGER NOT NULL,
+		name TEXT NOT NULL DEFAULT '',
+		credential_id TEXT NOT NULL UNIQUE,
+		data TEXT NOT NULL DEFAULT '',
+		sign_count INTEGER NOT NULL DEFAULT 0,
+		created_at INTEGER NOT NULL DEFAULT 0,
+		last_used_at INTEGER NOT NULL DEFAULT 0
+	)`
+	if s.dialect == "mysql" {
+		table = `CREATE TABLE IF NOT EXISTS webauthn_credentials (
+			id BIGINT PRIMARY KEY AUTO_INCREMENT,
+			admin_id BIGINT NOT NULL,
+			name VARCHAR(191) NOT NULL DEFAULT '',
+			credential_id VARCHAR(255) NOT NULL UNIQUE,
+			data LONGTEXT NULL,
+			sign_count BIGINT NOT NULL DEFAULT 0,
+			created_at BIGINT NOT NULL DEFAULT 0,
+			last_used_at BIGINT NOT NULL DEFAULT 0,
+			INDEX idx_webauthn_admin (admin_id)
+		) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`
+	}
+	if _, err := s.db.ExecContext(ctx, table); err != nil {
+		return fmt.Errorf("create webauthn_credentials: %w", err)
 	}
 	return nil
 }
@@ -364,6 +434,9 @@ CREATE TABLE IF NOT EXISTS admins (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   username TEXT NOT NULL UNIQUE,
   password_hash TEXT NOT NULL,
+  totp_secret TEXT NOT NULL DEFAULT '',
+  totp_enabled INTEGER NOT NULL DEFAULT 0,
+  recovery_codes TEXT NOT NULL DEFAULT '',
   created_at INTEGER NOT NULL DEFAULT 0,
   updated_at INTEGER NOT NULL DEFAULT 0
 );
@@ -527,6 +600,9 @@ CREATE TABLE IF NOT EXISTS admins (
   id BIGINT PRIMARY KEY AUTO_INCREMENT,
   username VARCHAR(191) NOT NULL UNIQUE,
   password_hash VARCHAR(255) NOT NULL,
+  totp_secret TEXT NULL,
+  totp_enabled TINYINT NOT NULL DEFAULT 0,
+  recovery_codes TEXT NULL,
   created_at BIGINT NOT NULL DEFAULT 0,
   updated_at BIGINT NOT NULL DEFAULT 0
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

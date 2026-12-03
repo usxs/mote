@@ -220,10 +220,11 @@ curl -X POST https://api.example.com/api/admin/media \
 ```
 GET /feed.xml
 GET /sitemap.xml
+GET /sitemap/{n}.xml
 GET /robots.txt
 ```
 
-绝对链接优先使用「前端域名」，未配置时使用请求的 Host。前端部署在 Pages 时，RSS 中的链接会指向 Pages 域名。
+绝对链接优先使用后台「SEO 设置 → Canonical 域名」，其次「前端域名」，未配置时使用请求的 Host。sitemap 只收录公开文章、页面、瞬间列表、导航、归档、分类、标签和首页，排除草稿、私密、加密文章；条目超过 2000 个时 `/sitemap.xml` 返回 sitemap index，子地图为 `/sitemap/{n}.xml`。站点私密或关闭索引时 sitemap 返回 404，robots.txt 输出 `Disallow: /`。前端部署在 Pages 时，ZIP 的 `functions/_middleware.js` 会把这两条路径转发到后端；RSS 中的链接会指向公开前端域名。
 
 ## 版本与更新
 

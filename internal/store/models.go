@@ -215,11 +215,28 @@ type Media struct {
 
 // Admin is the single-site administrator account.
 type Admin struct {
+	ID            int64  `json:"id"`
+	Username      string `json:"username"`
+	PasswordHash  string `json:"-"`
+	TOTPSecret    string `json:"-"`
+	TOTPEnabled   bool   `json:"totp_enabled"`
+	RecoveryCodes string `json:"-"`
+	CreatedAt     int64  `json:"created_at"`
+	UpdatedAt     int64  `json:"updated_at"`
+}
+
+// WebAuthnCredential stores one passkey. Data holds the serialised
+// webauthn.Credential (public key, counter, flags) as JSON; CredentialID is the
+// base64url raw credential id used for lookups.
+type WebAuthnCredential struct {
 	ID           int64  `json:"id"`
-	Username     string `json:"username"`
-	PasswordHash string `json:"-"`
+	AdminID      int64  `json:"-"`
+	Name         string `json:"name"`
+	CredentialID string `json:"credential_id"`
+	Data         string `json:"-"`
+	SignCount    int64  `json:"sign_count"`
 	CreatedAt    int64  `json:"created_at"`
-	UpdatedAt    int64  `json:"updated_at"`
+	LastUsedAt   int64  `json:"last_used_at"`
 }
 
 // Session is a browser login session (token hashes only).

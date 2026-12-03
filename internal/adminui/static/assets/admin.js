@@ -4,11 +4,12 @@ import {
   api, state, setSetupToken, h, svgIcon, button, linkButton, field,
   setFieldError, toast, confirmDialog, emptyState, errorState, loadingState,
   formatNumber, formatDateTime, formatRelative, safeHref, isHttpUrl,
-  setButtonBusy, statusBadge,
-} from './js/core.js';
-import { contentRoutes } from './js/content.js';
-import { navRoutes } from './js/nav.js';
-import { systemRoutes } from './js/system.js';
+  setButtonBusy, statusBadge, initialOf, passkeySupported, passkeyErrorMessage,
+  getPasskeyAssertion, credentialToJSON, setupFloatingLabels,
+} from './js/core.js?v=0.4.4';
+import { contentRoutes } from './js/content.js?v=0.4.4';
+import { navRoutes } from './js/nav.js?v=0.4.4';
+import { systemRoutes } from './js/system.js?v=0.4.4';
 
 /* ------------------------------------------------------------------ */
 /* Helpers                                                             */
@@ -44,8 +45,126 @@ function navigate(hash) {
   location.hash = hash;
 }
 
+const ADMIN_SITE_CACHE = 'mote.admin.site';
+
+function readCachedSite() {
+  try {
+    const cached = JSON.parse(localStorage.getItem(ADMIN_SITE_CACHE) || 'null');
+    if (!cached || typeof cached !== 'object') return {};
+    return { title: String(cached.title || ''), description: String(cached.description || '') };
+  } catch {
+    return {};
+  }
+}
+
+function brandTitle() {
+  return state.siteTitle || readCachedSite().title || '';
+}
+
+function brandLabel() {
+  return brandTitle() || '管理后台';
+}
+
+let faviconLetter = '';
+
+function accentColor() {
+  const value = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
+  return /^#[0-9a-f]{3,8}$/i.test(value) ? value : '#b0492d';
+}
+
+function setAdminFavicon(letter) {
+  const value = String(letter || '').trim();
+  if (!value) return;
+  faviconLetter = value;
+  const text = value.replace(/[&<>"']/g, (ch) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  }[ch]));
+  const fill = '#b0492d'.replace(/[&<>"']/g, (ch) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  }[ch]));
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">' +
+    `<rect width="32" height="32" rx="8" fill="${fill}"/>` +
+    `<text x="16" y="17" fill="#ffffff" font-family="ui-sans-serif, system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="17" font-weight="700" text-anchor="middle" dominant-baseline="central">${text}</text></svg>`;
+  let link = document.querySelector('link[rel="icon"]');
+  if (!link) {
+    link = document.createElement('link');
+    link.setAttribute('rel', 'icon');
+    document.head.append(link);
+  }
+  link.setAttribute('type', 'image/svg+xml');
+  link.setAttribute('href', `data:image/svg+xml,${encodeURIComponent(svg)}`);
+}
+
+if (typeof window.matchMedia === 'function') {
+  const scheme = window.matchMedia('(prefers-color-scheme: dark)');
+  if (typeof scheme.addEventListener === 'function') {
+    scheme.addEventListener('change', () => {
+      if (faviconLetter) setAdminFavicon(faviconLetter);
+    });
+  }
+}
+
+function applySiteBranding(site) {
+  const title = String((site && site.title) || '').trim();
+  const description = String((site && site.description) || '').trim();
+  if (!title) return;
+  state.siteTitle = title;
+  state.siteDescription = description;
+  const logo = String((site && site.logo) || '').trim();
+  const favicon = String((site && site.favicon) || '').trim();
+  try {
+    localStorage.setItem(ADMIN_SITE_CACHE, JSON.stringify({ title, description, logo, favicon }));
+  } catch { /* storage can be unavailable */ }
+  state.siteLogo = logo;
+  paintAdminBrand(title, logo);
+  if (favicon) {
+    let link = document.querySelector('link[rel="icon"]');
+    if (!link) {
+      link = document.createElement('link');
+      link.setAttribute('rel', 'icon');
+      document.head.append(link);
+    }
+    link.setAttribute('href', favicon);
+    link.removeAttribute('type');
+  } else {
+    setAdminFavicon(initialOf(title));
+  }
+}
+
+function paintAdminBrand(title, logo) {
+  const marks = document.querySelectorAll('.brand-mark');
+  for (const mark of marks) {
+    if (logo) {
+      const img = document.createElement('img');
+      img.src = logo;
+      img.alt = '';
+      img.decoding = 'async';
+      img.addEventListener('error', () => {
+        mark.replaceChildren(document.createTextNode(initialOf(title)));
+      });
+      mark.replaceChildren(img);
+    } else {
+      mark.textContent = initialOf(title);
+    }
+  }
+  for (const name of document.querySelectorAll('.brand-name')) {
+    name.textContent = title;
+  }
+}
+
+async function loadSiteBranding() {
+  const cached = readCachedSite();
+  if (cached.title) applySiteBranding(cached);
+  try {
+    const res = await api('/api/v1/site');
+    const site = res.data && res.data.site ? res.data.site : {};
+    if (site.title) applySiteBranding(site);
+  } catch { /* branding is best-effort; the shell still works */ }
+}
+
 function setDocumentTitle(title) {
-  document.title = title ? `${title} · Mote 管理后台` : 'Mote 管理后台';
+  const brand = brandLabel();
+  document.title = title ? `${title} · ${brand}` : brand;
 }
 
 function describeSummary(value) {
@@ -69,6 +188,47 @@ function loginPath() {
 /* ------------------------------------------------------------------ */
 /* Login                                                               */
 /* ------------------------------------------------------------------ */
+
+function authBrandPanel(subtitle) {
+  return h('section', { class: 'auth-brand' },
+    h('a', { class: 'brand brand-large', href: loginPath() },
+      h('span', { class: 'brand-mark', 'aria-hidden': 'true' }, initialOf(brandLabel())),
+      h('span', { class: 'brand-copy' },
+        h('strong', { class: 'brand-name' }, brandLabel()),
+        h('span', { class: 'brand-sub' }, subtitle))),
+    h('h1', { class: 'auth-headline' }, '把内容，', h('br'), '留在自己手里。'),
+    h('p', { class: 'auth-lede' },
+      '一个安静的后台：写文章、记瞬间、整理页面。'),
+    h('ul', { class: 'auth-points' },
+      h('li', {}, svgIcon('check'), 'Markdown 写作与预览'),
+      h('li', {}, svgIcon('check'), '数据保存在自己的主机'),
+      h('li', {}, svgIcon('check'), '单二进制，无外部依赖')));
+}
+
+function completeLogin(res, fallbackUsername = '') {
+  const data = res.data || {};
+  state.me = data.admin || { username: fallbackUsername || '管理员' };
+  if (!location.hash || location.hash === '#') {
+    history.replaceState(null, '', `${loginPath()}#/dashboard`);
+  }
+  renderShell();
+}
+
+async function passkeyLogin(username) {
+  const begin = await api('/api/auth/passkey/login/begin', {
+    method: 'POST',
+    body: username ? { username } : {},
+  });
+  const payload = begin.data || {};
+  const assertion = await getPasskeyAssertion(payload.options);
+  return api('/api/auth/passkey/login/finish', {
+    method: 'POST',
+    body: {
+      challenge_id: payload.challenge_id,
+      credential: credentialToJSON(assertion),
+    },
+  });
+}
 
 function renderLogin({ message = '', error = '' } = {}) {
   setDocumentTitle('登录');
@@ -126,11 +286,15 @@ function renderLogin({ message = '', error = '' } = {}) {
           password: passwordInput.value,
         },
       });
-      state.me = (res.data && res.data.admin) || { username: usernameInput.value.trim() };
-      if (!location.hash || location.hash === '#') {
-        history.replaceState(null, '', `${loginPath()}#/dashboard`);
+      if (res.data && res.data.mfa_required) {
+        renderMfaChallenge({
+          challenge: res.data.challenge,
+          passkeys: Boolean(res.data.passkeys),
+          username: usernameInput.value.trim(),
+        });
+        return;
       }
-      renderShell();
+      completeLogin(res, usernameInput.value.trim());
     } catch (err) {
       formError.textContent = err.message;
       formError.hidden = false;
@@ -143,37 +307,164 @@ function renderLogin({ message = '', error = '' } = {}) {
     }
   });
 
+  /* Passkey login — only offered when the account actually has one. */
+  const passkeyBtn = button('使用通行密钥登录', {
+    icon: 'key',
+    variant: 'secondary',
+    className: 'btn-block',
+    onClick: async () => {
+      formError.hidden = true;
+      setButtonBusy(passkeyBtn, true, '等待设备确认…');
+      try {
+        const res = await passkeyLogin(usernameInput.value.trim());
+        completeLogin(res, usernameInput.value.trim());
+      } catch (err) {
+        formError.textContent = passkeyErrorMessage(err);
+        formError.hidden = false;
+        setButtonBusy(passkeyBtn, false);
+      }
+    },
+  });
+  const passkeyWrap = h('div', { class: 'login-alt' },
+    h('p', { class: 'muted small login-alt-label' }, '或'),
+    passkeyBtn);
+  passkeyWrap.hidden = true;
+  if (passkeySupported()) {
+    api('/api/auth/passkey/available').then((res) => {
+      passkeyWrap.hidden = !(res.data && res.data.available);
+    }).catch(() => { /* passkeys are optional */ });
+  }
+
   const notice = message
     ? h('div', { class: 'notice notice-info' }, svgIcon('info'), h('span', {}, message))
     : null;
 
   const view = h('div', { class: 'auth-page' },
     h('div', { class: 'auth-grid' },
-      h('section', { class: 'auth-brand' },
-        h('a', { class: 'brand brand-large', href: loginPath() },
-          h('span', { class: 'brand-mark', 'aria-hidden': 'true' }, 'M'),
-          h('span', { class: 'brand-copy' },
-            h('strong', { class: 'brand-name' }, 'Mote'),
-            h('span', { class: 'brand-sub' }, '写作与归档'))),
-        h('h1', { class: 'auth-headline' }, '把内容，', h('br'), '留在自己手里。'),
-        h('p', { class: 'auth-lede' },
-          '一个安静的后台：写文章、记瞬间、整理页面。'),
-        h('ul', { class: 'auth-points' },
-          h('li', {}, svgIcon('check'), 'Markdown 写作与预览'),
-          h('li', {}, svgIcon('check'), '数据保存在自己的主机'),
-          h('li', {}, svgIcon('check'), '单二进制，无外部依赖'))),
+      authBrandPanel('写作与归档'),
       h('section', { class: 'auth-card card' },
         h('div', { class: 'auth-card-head' },
           h('h2', {}, '登录管理后台'),
           h('p', { class: 'muted' }, '使用初始化时创建的管理员账号登录。')),
         notice,
         form,
+        passkeyWrap,
         h('div', { class: 'auth-foot' },
           h('span', { class: 'muted small' }, '还没有初始化站点？'),
           h('a', { href: '/admin/setup' }, '运行初始化向导')))));
 
   appRoot().replaceChildren(view);
   window.setTimeout(() => usernameInput.focus(), 30);
+}
+
+function renderMfaChallenge({ challenge, passkeys = false, username = '' }) {
+  setDocumentTitle('两步验证');
+  state.me = null;
+
+  const codeInput = h('input', {
+    class: 'input mono',
+    type: 'text',
+    inputmode: 'numeric',
+    autocomplete: 'one-time-code',
+    placeholder: '6 位验证码',
+    maxlength: '20',
+    required: true,
+    autofocus: true,
+  });
+  const hint = h('p', { class: 'field-hint' }, '输入身份验证器中的 6 位动态验证码，或改用一次性恢复码。');
+  const codeField = field('验证码', codeInput, { required: true });
+  codeField.append(hint);
+  const formError = h('div', { class: 'form-error', role: 'alert', hidden: true });
+  const submitBtn = button('验证并登录', { variant: 'primary', type: 'submit', className: 'btn-block' });
+  const recoveryBtn = button('使用恢复码', {
+    variant: 'ghost',
+    size: 'sm',
+    onClick: () => {
+      recoveryMode = !recoveryMode;
+      codeInput.placeholder = recoveryMode ? 'XXXX-XXXXXX' : '6 位验证码';
+      codeInput.inputMode = recoveryMode ? 'text' : 'numeric';
+      hint.textContent = recoveryMode
+        ? '输入一枚恢复码，每枚只能使用一次。'
+        : '输入身份验证器中的 6 位动态验证码，或改用一次性恢复码。';
+      recoveryBtn.querySelector('.btn-label').textContent = recoveryMode ? '使用验证器验证码' : '使用恢复码';
+      codeInput.focus();
+    },
+  });
+  let recoveryMode = false;
+
+  const form = h('form', { class: 'login-form', novalidate: true },
+    formError,
+    codeField,
+    submitBtn,
+    h('div', { class: 'form-actions' }, recoveryBtn));
+
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    formError.hidden = true;
+    const code = codeInput.value.trim();
+    if (!code) {
+      formError.textContent = recoveryMode ? '请输入恢复码。' : '请输入验证码。';
+      formError.hidden = false;
+      codeInput.focus();
+      return;
+    }
+    setButtonBusy(submitBtn, true, '验证中…');
+    try {
+      const res = await api('/api/auth/login/mfa', {
+        method: 'POST',
+        body: { challenge, code },
+      });
+      completeLogin(res, username);
+    } catch (err) {
+      formError.textContent = err.message;
+      formError.hidden = false;
+      codeInput.focus();
+      codeInput.select();
+      if (err.code === 'challenge_expired') {
+        formError.append(h('br'), h('a', { href: loginPath() }, '返回登录'));
+      }
+      setButtonBusy(submitBtn, false);
+    }
+  });
+
+  let passkeyBtn = null;
+  if (passkeys && passkeySupported()) {
+    passkeyBtn = button('改用通行密钥', {
+      icon: 'key',
+      variant: 'secondary',
+      className: 'btn-block',
+      onClick: async () => {
+        formError.hidden = true;
+        setButtonBusy(passkeyBtn, true, '等待设备确认…');
+        try {
+          const res = await passkeyLogin(username);
+          completeLogin(res, username);
+        } catch (err) {
+          formError.textContent = passkeyErrorMessage(err);
+          formError.hidden = false;
+          setButtonBusy(passkeyBtn, false);
+        }
+      },
+    });
+  }
+
+  const view = h('div', { class: 'auth-page' },
+    h('div', { class: 'auth-grid' },
+      authBrandPanel('写作与归档'),
+      h('section', { class: 'auth-card card' },
+        h('div', { class: 'auth-card-head' },
+          h('h2', {}, '两步验证'),
+          h('p', { class: 'muted' }, '账号已开启两步验证，请输入动态验证码完成登录。')),
+        formError,
+        form,
+        passkeyBtn ? h('div', { class: 'login-alt' },
+          h('p', { class: 'muted small login-alt-label' }, '或'),
+          passkeyBtn) : null,
+        h('div', { class: 'auth-foot' },
+          h('a', { href: loginPath(), onClick: (event) => { event.preventDefault(); renderLogin(); } }, '← 返回登录')))));
+
+  appRoot().replaceChildren(view);
+  window.setTimeout(() => codeInput.focus(), 30);
 }
 
 /* ------------------------------------------------------------------ */
@@ -212,9 +503,9 @@ function setupPageShell(body) {
   return h('div', { class: 'setup-page' },
     h('header', { class: 'setup-header' },
       h('a', { class: 'brand', href: loginPath() },
-        h('span', { class: 'brand-mark', 'aria-hidden': 'true' }, 'M'),
+        h('span', { class: 'brand-mark', 'aria-hidden': 'true' }, initialOf(brandLabel())),
         h('span', { class: 'brand-copy' },
-          h('strong', { class: 'brand-name' }, 'Mote'),
+          h('strong', { class: 'brand-name' }, brandLabel()),
           h('span', { class: 'brand-sub' }, '初始化向导'))),
       h('span', { class: 'muted small' }, '整个流程大约需要 3 分钟')),
     h('main', { class: 'setup-main' }, body));
@@ -228,9 +519,9 @@ function renderSetupLoading() {
 function renderBootLoading() {
   setDocumentTitle('加载中');
   appRoot().replaceChildren(h('div', { class: 'boot-screen', role: 'status' },
-    h('span', { class: 'boot-mark', 'aria-hidden': 'true' }, 'M'),
+    h('span', { class: 'boot-mark', 'aria-hidden': 'true' }, initialOf(brandLabel())),
     h('span', { class: 'spinner', 'aria-hidden': 'true' }),
-    h('p', {}, '正在加载管理后台…')));
+    h('p', {}, brandTitle() ? `正在加载 ${brandTitle()}…` : '正在加载管理后台…')));
 }
 
 function renderSetupError(err, retry) {
@@ -795,9 +1086,9 @@ function renderShell() {
   const sidebar = h('aside', { class: 'sidebar', id: 'admin-sidebar', 'aria-label': '管理导航' },
     h('div', { class: 'sidebar-head' },
       h('a', { class: 'brand', href: '#/dashboard' },
-        h('span', { class: 'brand-mark', 'aria-hidden': 'true' }, 'M'),
+        h('span', { class: 'brand-mark', 'aria-hidden': 'true' }, initialOf(brandLabel())),
         h('span', { class: 'brand-copy' },
-          h('strong', { class: 'brand-name' }, 'Mote'),
+          h('strong', { class: 'brand-name' }, brandLabel()),
           h('span', { class: 'brand-sub' }, '管理后台')))),
     h('nav', { class: 'sidebar-nav' },
       NAV_SECTIONS.map((section) => h('div', { class: 'nav-section' },
@@ -947,7 +1238,7 @@ async function renderRoute() {
   shell.titleEl.textContent = route ? route.title : '页面不存在';
   shell.subtitleEl.textContent = route ? route.subtitle || '' : '';
   shell.subtitleEl.hidden = !route || !route.subtitle;
-  document.title = route ? `${route.title} · Mote 管理后台` : '页面不存在 · Mote 管理后台';
+  setDocumentTitle(route ? route.title : '页面不存在');
 
   for (const link of shell.sidebar.querySelectorAll('.nav-link')) {
     const active = Boolean(navItem && link.dataset.nav === navItem.key);
@@ -1185,15 +1476,20 @@ async function boot() {
   window.addEventListener('mote:unauthorized', onUnauthorized);
   window.addEventListener('hashchange', onHashChange);
   document.addEventListener('click', onSkipLinkClick);
+  setupFloatingLabels();
 
   if (isSetupPath()) {
     await renderSetup();
     return;
   }
 
+  const cached = readCachedSite();
+  if (cached.title) applySiteBranding(cached);
   renderBootLoading();
+  const sitePromise = loadSiteBranding();
   try {
     const res = await api('/api/auth/me');
+    await sitePromise;
     const data = res.data || {};
     if (!data.authenticated) {
       renderLogin();
@@ -1205,6 +1501,7 @@ async function boot() {
     }
     renderShell();
   } catch (err) {
+    await sitePromise;
     renderLogin({ error: err.message });
   }
 }

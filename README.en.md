@@ -17,6 +17,9 @@ Mote is designed to be readable by **both humans and AI**: an open `/api/v1`, an
 - **Write everything in the browser**: posts, pages, moments, categories, tags, media, comment moderation and navigation.
 - **Lightweight full-text search**: SQLite FTS5 with trigram indexing for CJK substring queries; short queries and MySQL fall back to `LIKE`, with no external search service.
 - **Comment notifications**: new comments reach the owner by SMTP email and Bark; authors get an email when a comment is approved or replied to.
+- **Search-friendly by default**: per-page title / description / canonical, Open Graph, Twitter Cards and Article/Breadcrumb JSON-LD; generated paged sitemaps and robots.txt, with Google / Bing verification and an indexing switch in the admin.
+- **Comfortable editing**: posts and moments accept click, drag and paste image uploads with automatic Markdown or image-list insertion; admin buttons share consistent loading / success / error states, and the success check never keeps spinning.
+- **Hero and timeline**: a direct visit or refresh of `/` shows the hero, while in-site “Home” or the logo opens the post list; moments group same-day entries in the site timezone and show the date only on the day's latest entry.
 - **Self-hosted media**: uploaded images become 320 / 640 / 1280 / 2560 px WebP variants and the original is discarded; listings use the smallest thumbnail.
 - **Private and encrypted posts**: hide a post from the public site, or protect the whole body with an access password. Passwords are never stored; the server decrypts only for an unlock request.
 - **Bookmark navigation**: collapsible groups; three-level icon fallback — custom URL → site `favicon.ico` → name initial.
@@ -27,13 +30,23 @@ Mote is designed to be readable by **both humans and AI**: an open `/api/v1`, an
 
 ## Screenshots
 
-| Home | Navigation |
+| Home hero | Post list |
 | --- | --- |
-| ![Home](docs/screenshots/home.png) | ![Navigation](docs/screenshots/nav.png) |
+| ![Home hero](docs/screenshots/home.png) | ![Post list](docs/screenshots/posts.png) |
 
-| Admin | Setup |
+| Post detail | Moments timeline |
 | --- | --- |
-| ![Admin](docs/screenshots/admin.png) | ![Setup](docs/screenshots/setup.png) |
+| ![Post detail](docs/screenshots/post.png) | ![Moments timeline](docs/screenshots/moments.png) |
+
+| Admin | Post editor |
+| --- | --- |
+| ![Admin](docs/screenshots/admin.png) | ![Post editor](docs/screenshots/editor.png) |
+
+| SEO settings | Mobile |
+| --- | --- |
+| ![SEO settings](docs/screenshots/seo.png) | ![Mobile home](docs/screenshots/mobile.png) |
+
+> Screenshots come from a running instance; your first-run data is up to you.
 
 ## Quick start
 

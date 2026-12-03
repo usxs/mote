@@ -46,6 +46,10 @@ type Server struct {
 	updater  *update.Checker
 	setupTok string
 
+	challenges     *challengeStore
+	captchas       map[string]captchaEntry
+	probeMu        sync.Mutex
+	probeCache     *probeCacheEntry
 	loginLimiter   *rateLimiter
 	commentLimiter *rateLimiter
 	unlockLimiter  *rateLimiter
@@ -70,6 +74,8 @@ func New(opt Options) (*Server, error) {
 		openapi:        opt.OpenAPI,
 		updater:        opt.Updater,
 		setupTok:       strings.TrimSpace(opt.SetupToken),
+		challenges:     newChallengeStore(),
+		captchas:       make(map[string]captchaEntry),
 		loginLimiter:   newRateLimiter(10, 10),
 		commentLimiter: newRateLimiter(20, 5),
 		unlockLimiter:  newRateLimiter(8, 4),
@@ -109,7 +115,21 @@ func (s *Server) buildHandler() http.Handler {
 
 	// Authentication and machine credentials.
 	mux.HandleFunc("POST /api/auth/login", s.handleLogin)
+	mux.HandleFunc("POST /api/auth/login/mfa", s.handleMFALogin)
 	mux.HandleFunc("POST /api/auth/logout", s.handleLogout)
+	mux.HandleFunc("GET /api/auth/2fa", s.requireAuth(s.handleTOTPStatus, false))
+	mux.HandleFunc("POST /api/auth/2fa/setup", s.requireAuth(s.handleTOTPSetup, true))
+	mux.HandleFunc("POST /api/auth/2fa/enable", s.requireAuth(s.handleTOTPEnable, true))
+	mux.HandleFunc("POST /api/auth/2fa/disable", s.requireAuth(s.handleTOTPDisable, true))
+	mux.HandleFunc("POST /api/auth/2fa/recovery-codes", s.requireAuth(s.handleTOTPRecoveryCodes, true))
+	mux.HandleFunc("GET /api/auth/passkeys", s.requireAuth(s.handlePasskeyList, false))
+	mux.HandleFunc("POST /api/auth/passkeys/register/begin", s.requireAuth(s.handlePasskeyRegisterBegin, true))
+	mux.HandleFunc("POST /api/auth/passkeys/register/finish", s.requireAuth(s.handlePasskeyRegisterFinish, true))
+	mux.HandleFunc("PUT /api/auth/passkeys/{id}", s.requireAuth(s.handlePasskeyRename, true))
+	mux.HandleFunc("DELETE /api/auth/passkeys/{id}", s.requireAuth(s.handlePasskeyDelete, true))
+	mux.HandleFunc("GET /api/auth/passkey/available", s.handlePasskeyAvailable)
+	mux.HandleFunc("POST /api/auth/passkey/login/begin", s.handlePasskeyLoginBegin)
+	mux.HandleFunc("POST /api/auth/passkey/login/finish", s.handlePasskeyLoginFinish)
 	mux.HandleFunc("GET /api/auth/me", s.handleMe)
 	mux.HandleFunc("POST /api/auth/password", s.requireAuth(s.handleChangePassword, true))
 	mux.HandleFunc("GET /api/auth/sessions", s.requireAuth(s.handleListSessions, false))
@@ -120,6 +140,8 @@ func (s *Server) buildHandler() http.Handler {
 
 	// Public read API.
 	mux.HandleFunc("GET /api/v1/site", s.handlePublicSite)
+	mux.HandleFunc("GET /api/v1/captcha", s.handlePublicCaptcha)
+	mux.HandleFunc("GET /api/v1/probe", s.handlePublicProbe)
 	mux.HandleFunc("GET /api/v1/posts", s.handlePublicPosts)
 	mux.HandleFunc("GET /api/v1/posts/{slug}", s.handlePublicPost)
 	mux.HandleFunc("POST /api/v1/posts/{slug}/unlock", s.handlePublicPostUnlock)
@@ -137,6 +159,7 @@ func (s *Server) buildHandler() http.Handler {
 	mux.HandleFunc("GET /feed.xml", s.handleFeed)
 	mux.HandleFunc("GET /rss.xml", s.handleFeed)
 	mux.HandleFunc("GET /sitemap.xml", s.handleSitemap)
+	mux.HandleFunc("GET /sitemap/{page}", s.handleSitemap)
 	mux.HandleFunc("GET /robots.txt", s.handleRobots)
 
 	// Admin write API.
@@ -223,6 +246,14 @@ func (s *Server) middleware(next http.Handler) http.Handler {
 			w.Header().Set("X-Frame-Options", "SAMEORIGIN")
 		}
 		if s.applyCORS(w, r) {
+			return
+		}
+		if !strings.HasPrefix(r.URL.Path, "/admin") && s.blockedIP(r) {
+			writeFail(w, http.StatusForbidden, "ip_blocked", "该访问地址已被站点管理员阻止")
+			return
+		}
+		if s.privateBlocks(r.URL.Path) {
+			writeFail(w, http.StatusUnauthorized, "private_site", "站点当前为私有模式")
 			return
 		}
 		if strings.HasPrefix(r.URL.Path, "/api/") || strings.HasPrefix(r.URL.Path, "/admin") {
@@ -382,7 +413,9 @@ func (s *Server) handleAdminStatic(w http.ResponseWriter, r *http.Request) {
 	if rel == "index.html" {
 		w.Header().Set("Cache-Control", "no-store")
 	} else {
-		w.Header().Set("Cache-Control", "public, max-age=300")
+		// Revalidate console assets on every load so a new binary never pairs
+		// a fresh ES module with a stale one from the browser cache.
+		w.Header().Set("Cache-Control", "no-cache")
 	}
 	_, _ = w.Write(data)
 }
@@ -436,6 +469,14 @@ func (s *Server) handleFrontend(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "public, max-age=3600")
 	} else {
 		w.Header().Set("Cache-Control", "no-cache")
+	}
+	if rel == "index.html" {
+		view := s.resolveSEO(r)
+		sc, _ := s.siteSettings()
+		data = injectSEO(data, sc.Language, s.seoHead(view, sc))
+		if view.NotFound {
+			w.WriteHeader(http.StatusNotFound)
+		}
 	}
 	_, _ = w.Write(data)
 }

@@ -43,7 +43,15 @@ func newTestServer(t *testing.T) *server.Server {
 		"index.html": &fstest.MapFile{Data: []byte("<html>admin</html>"), Mode: 0o444},
 	}
 	frontFS := fstest.MapFS{
-		"index.html":    &fstest.MapFile{Data: []byte("<html>front</html>"), Mode: 0o444},
+		"index.html": &fstest.MapFile{Data: []byte(`<!doctype html>
+<html lang="zh-CN" data-seo-lang>
+<head>
+  <!--seo:start-->
+  <title>博客</title>
+  <!--seo:end-->
+</head>
+<body><main id="main"></main></body>
+</html>`), Mode: 0o444},
 		"assets/app.js": &fstest.MapFile{Data: []byte("console.log(1)"), Mode: 0o444},
 	}
 	srv, err := server.New(server.Options{Config: cfg, AdminFS: adminFS, FrontendFS: frontFS})
@@ -309,7 +317,18 @@ func TestFullSetupAndContentFlow(t *testing.T) {
 		t.Fatalf("unzip: %v", err)
 	}
 	found := false
+	foundMiddleware := false
 	for _, f := range zr.File {
+		if f.Name == "functions/_middleware.js" {
+			rc, _ := f.Open()
+			js, _ := io.ReadAll(rc)
+			_ = rc.Close()
+			if !bytes.Contains(js, []byte("new-api.example.com")) || !bytes.Contains(js, []byte("/sitemap.xml")) {
+				t.Fatalf("middleware missing API base or sitemap route: %s", js)
+			}
+			foundMiddleware = true
+			continue
+		}
 		if f.Name != "assets/config.js" {
 			continue
 		}
@@ -323,6 +342,9 @@ func TestFullSetupAndContentFlow(t *testing.T) {
 	}
 	if !found {
 		t.Fatal("config.js missing from bundle")
+	}
+	if !foundMiddleware {
+		t.Fatal("Pages sitemap middleware missing from bundle")
 	}
 
 	// Navigation exposes the icon fallback chain.

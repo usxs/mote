@@ -1,12 +1,16 @@
 package server
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/usxs/mote/internal/markdown"
 	"github.com/usxs/mote/internal/store"
+	"github.com/usxs/mote/internal/textutil"
 )
 
 // ---------------- Dashboard ----------------
@@ -78,12 +82,41 @@ func (s *Server) handleAdminCreatePost(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	s.applySlugStrategy(&in)
 	post, err := st.CreatePost(r.Context(), in)
 	if err != nil {
 		writeStoreError(w, err)
 		return
 	}
 	writeCreated(w, post)
+}
+
+// applySlugStrategy fills an empty slug according to the site setting. An
+// explicitly supplied slug always wins, so existing links stay stable.
+func (s *Server) applySlugStrategy(in *store.PostInput) {
+	if in == nil || strings.TrimSpace(in.Slug) != "" {
+		return
+	}
+	sc, _ := s.siteSettings()
+	switch sc.SlugStrategy {
+	case "date":
+		loc := time.Local
+		if tz, err := time.LoadLocation(sc.Timezone); err == nil {
+			loc = tz
+		}
+		base := textutil.Slugify(in.Title)
+		if base == "" {
+			base = "post"
+		}
+		in.Slug = time.Now().In(loc).Format("20060102") + "-" + base
+	case "random":
+		buf := make([]byte, 4)
+		if _, err := rand.Read(buf); err != nil {
+			in.Slug = "post-" + time.Now().Format("20060102150405")
+			return
+		}
+		in.Slug = "post-" + hex.EncodeToString(buf)
+	}
 }
 
 func (s *Server) handleAdminUnlockPost(w http.ResponseWriter, r *http.Request) {
