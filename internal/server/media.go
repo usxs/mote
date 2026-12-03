@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"image"
-	_ "image/gif"
+	"image/gif"
 	_ "image/jpeg"
 	_ "image/png"
 	"io"
@@ -12,10 +12,13 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
+	"github.com/gen2brain/vpx/webp"
 	"github.com/usxs/mote/internal/store"
+	"golang.org/x/image/draw"
 )
 
 const maxMediaSize = 25 << 20
@@ -103,7 +106,7 @@ func (s *Server) handleAdminUploadMedia(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if _, err := file.Seek(0, io.SeekStart); err != nil {
-		writeFail(w, http.StatusInternalServerError, "upload_failed", "读取上传文件失败")
+		writeFail(w, http.StatusBadRequest, "upload_failed", "读取文件失败")
 		return
 	}
 	if !s.configSnapshot().Initialized {
@@ -112,33 +115,191 @@ func (s *Server) handleAdminUploadMedia(w http.ResponseWriter, r *http.Request) 
 		writeFail(w, http.StatusServiceUnavailable, "setup_required", "站点尚未初始化")
 		return
 	}
+	media, err := s.processMediaUpload(file, safeFilename(header.Filename), mime, ext)
+	if err != nil {
+		writeFail(w, http.StatusBadRequest, "upload_failed", err.Error())
+		return
+	}
+	if err := st.CreateMedia(r.Context(), media); err != nil {
+		s.removeMediaFiles(media)
+		writeStoreError(w, err)
+		return
+	}
+	writeCreated(w, media)
+}
+
+var imageWidths = []int{320, 640, 1280, 2560}
+
+// processMediaUpload converts raster images to responsive WebP variants and
+// deliberately discards the uploaded original. PDFs, AVIF and animated GIFs
+// cannot be represented faithfully by the encoder, so those keep the original
+// file as a compatibility path.
+func (s *Server) processMediaUpload(file io.Reader, filename, mime, ext string) (*store.Media, error) {
+	if mime == "application/pdf" || mime == "image/avif" {
+		return s.storeOriginalUpload(file, filename, mime, ext)
+	}
+	data, err := io.ReadAll(io.LimitReader(file, maxMediaSize+1))
+	if err != nil || len(data) > maxMediaSize {
+		return nil, errors.New("文件不能超过 25MB")
+	}
+	if mime == "image/gif" && isAnimatedGIF(data) {
+		return s.storeBytes(filename, "image/gif", ".gif", data, nil)
+	}
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil {
+		return nil, errors.New("无法读取图片尺寸")
+	}
+	if cfg.Width <= 0 || cfg.Height <= 0 || int64(cfg.Width)*int64(cfg.Height) > 80_000_000 {
+		return nil, errors.New("图片像素过大")
+	}
+	img, _, err := image.Decode(bytes.NewReader(data))
+	if err != nil {
+		return nil, errors.New("图片解码失败")
+	}
+	base := randomHex(12)
+	targets := make([]int, 0, len(imageWidths)+1)
+	for _, width := range imageWidths {
+		if width < cfg.Width {
+			targets = append(targets, width)
+		}
+	}
+	if cfg.Width <= imageWidths[len(imageWidths)-1] {
+		targets = append(targets, cfg.Width)
+	}
+	if len(targets) == 0 {
+		targets = append(targets, imageWidths[len(imageWidths)-1])
+	}
+
+	variants := make([]store.MediaVariant, 0, len(targets))
+	for _, width := range targets {
+		height := int(float64(cfg.Height) * float64(width) / float64(cfg.Width))
+		if height < 1 {
+			height = 1
+		}
+		resized := resizeImage(img, width, height)
+		var buf bytes.Buffer
+		if err := webp.Encode(&buf, resized, webp.EncodeOptions{Quality: 82, Method: 4}); err != nil {
+			continue
+		}
+		name := base + "-" + itoa(width) + ".webp"
+		if err := writeUploadFile(s.uploads, name, buf.Bytes()); err != nil {
+			cleanupVariants(s.uploads, variants)
+			return nil, errors.New("保存 WebP 失败")
+		}
+		variants = append(variants, store.MediaVariant{
+			Width: width, Height: height, Path: "/media/" + name, Size: int64(buf.Len()),
+		})
+	}
+	if len(variants) == 0 {
+		return s.storeBytes(filename, mime, ext, data, nil)
+	}
+	primary := variants[len(variants)-1]
+	return &store.Media{
+		Path: primary.Path, Filename: filename, MIME: "image/webp",
+		Size: primary.Size, Width: primary.Width, Height: primary.Height,
+		Variants: variants, Thumbnail: variants[0].Path, CreatedAt: time.Now().Unix(),
+	}, nil
+}
+
+func (s *Server) storeOriginalUpload(file io.Reader, filename, mime, ext string) (*store.Media, error) {
 	name := randomHex(12) + ext
 	dest := filepath.Join(s.uploads, name)
 	out, err := os.OpenFile(dest, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 	if err != nil {
-		writeFail(w, http.StatusInternalServerError, "upload_failed", "保存文件失败")
-		return
+		return nil, errors.New("保存文件失败")
 	}
 	size, err := io.Copy(out, io.LimitReader(file, maxMediaSize+1))
 	closeErr := out.Close()
 	if err != nil || closeErr != nil || size > maxMediaSize {
 		_ = os.Remove(dest)
-		writeFail(w, http.StatusInternalServerError, "upload_failed", "保存文件失败")
-		return
+		return nil, errors.New("保存文件失败")
 	}
-	media := &store.Media{
-		Path: "/media/" + name, Filename: safeFilename(header.Filename), MIME: mime,
-		Size: size, CreatedAt: time.Now().Unix(),
-	}
+	m := &store.Media{Path: "/media/" + name, Filename: filename, MIME: mime, Size: size, CreatedAt: time.Now().Unix()}
 	if width, height, err := imageDimensions(dest); err == nil {
-		media.Width, media.Height = width, height
+		m.Width, m.Height = width, height
 	}
-	if err := st.CreateMedia(r.Context(), media); err != nil {
-		_ = os.Remove(dest)
-		writeStoreError(w, err)
+	return m, nil
+}
+
+func (s *Server) storeBytes(filename, mime, ext string, data []byte, variants []store.MediaVariant) (*store.Media, error) {
+	name := randomHex(12) + ext
+	if err := writeUploadFile(s.uploads, name, data); err != nil {
+		return nil, errors.New("保存文件失败")
+	}
+	m := &store.Media{Path: "/media/" + name, Filename: filename, MIME: mime, Size: int64(len(data)), Variants: variants, CreatedAt: time.Now().Unix()}
+	if width, height, err := imageDimensions(filepath.Join(s.uploads, name)); err == nil {
+		m.Width, m.Height = width, height
+	}
+	return m, nil
+}
+
+func (s *Server) deleteMediaFiles(m *store.Media) error {
+	paths := []string{m.Path}
+	for _, v := range m.Variants {
+		paths = append(paths, v.Path)
+	}
+	for _, p := range paths {
+		name := filepath.Base(p)
+		if name == "." || name == string(filepath.Separator) || name == "" {
+			continue
+		}
+		if err := os.Remove(filepath.Join(s.uploads, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *Server) removeMediaFiles(m *store.Media) {
+	if m == nil {
 		return
 	}
-	writeCreated(w, media)
+	paths := []string{m.Path}
+	for _, v := range m.Variants {
+		paths = append(paths, v.Path)
+	}
+	for _, p := range paths {
+		name := filepath.Base(p)
+		if name != "." && name != "" {
+			_ = os.Remove(filepath.Join(s.uploads, name))
+		}
+	}
+}
+
+func writeUploadFile(dir, name string, data []byte) error {
+	dest := filepath.Join(dir, name)
+	out, err := os.OpenFile(dest, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		return err
+	}
+	_, writeErr := out.Write(data)
+	closeErr := out.Close()
+	if writeErr != nil || closeErr != nil {
+		_ = os.Remove(dest)
+		return errors.New("write upload")
+	}
+	return nil
+}
+
+func cleanupVariants(dir string, variants []store.MediaVariant) {
+	for _, v := range variants {
+		_ = os.Remove(filepath.Join(dir, filepath.Base(v.Path)))
+	}
+}
+
+func resizeImage(src image.Image, width, height int) image.Image {
+	dst := image.NewRGBA(image.Rect(0, 0, width, height))
+	draw.CatmullRom.Scale(dst, dst.Bounds(), src, src.Bounds(), draw.Over, nil)
+	return dst
+}
+
+func isAnimatedGIF(data []byte) bool {
+	decoded, err := gif.DecodeAll(bytes.NewReader(data))
+	return err == nil && len(decoded.Image) > 1
+}
+
+func itoa(n int) string {
+	return strconv.Itoa(n)
 }
 
 func (s *Server) handleAdminDeleteMedia(w http.ResponseWriter, r *http.Request) {
@@ -156,12 +317,7 @@ func (s *Server) handleAdminDeleteMedia(w http.ResponseWriter, r *http.Request) 
 		writeStoreError(w, err)
 		return
 	}
-	name := filepath.Base(media.Path)
-	if name == "." || name == string(filepath.Separator) || name == "" {
-		s.badRequest(w, "媒体路径无效")
-		return
-	}
-	if err := os.Remove(filepath.Join(s.uploads, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err := s.deleteMediaFiles(media); err != nil {
 		writeFail(w, http.StatusInternalServerError, "delete_failed", "删除文件失败")
 		return
 	}

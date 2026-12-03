@@ -24,6 +24,7 @@ import (
 type Store struct {
 	db      *sql.DB
 	dialect string // "sqlite" or "mysql"
+	fts     bool   // SQLite FTS5 search index is available
 
 	settingsMu sync.RWMutex
 	settings   map[string]string
@@ -116,6 +117,7 @@ func Open(cfg config.Database, dataDir string) (*Store, error) {
 		_ = db.Close()
 		return nil, err
 	}
+	s.RebuildSearchBestEffort(ctx)
 	return s, nil
 }
 
@@ -161,7 +163,70 @@ func (s *Store) Migrate(ctx context.Context) error {
 		if _, err := s.db.ExecContext(ctx, `INSERT INTO schema_migrations (version, applied_at) VALUES (1, ?)`, time.Now().Unix()); err != nil {
 			return fmt.Errorf("record schema version: %w", err)
 		}
+		current = 1
 	}
+	if current < 2 {
+		if err := s.migrateV2(ctx); err != nil {
+			return err
+		}
+		if _, err := s.db.ExecContext(ctx, `INSERT INTO schema_migrations (version, applied_at) VALUES (2, ?)`, time.Now().Unix()); err != nil {
+			return fmt.Errorf("record schema version 2: %w", err)
+		}
+	}
+	return nil
+}
+
+// migrateV2 adds responsive media metadata and the SQLite full-text index.
+// FTS5 is optional: if the SQLite build lacks it (or trigram tokenization), the
+// feature degrades to the original LIKE search instead of failing startup.
+func (s *Store) migrateV2(ctx context.Context) error {
+	column := "TEXT NOT NULL DEFAULT '[]'"
+	if s.dialect == "mysql" {
+		column = "LONGTEXT NULL"
+	}
+	if _, err := s.db.ExecContext(ctx, `ALTER TABLE media ADD COLUMN variants `+column); err != nil {
+		// A fresh schema may already contain the column in a future release.
+		if !strings.Contains(strings.ToLower(err.Error()), "duplicate column") {
+			return fmt.Errorf("add media.variants: %w", err)
+		}
+	}
+	if s.dialect != "sqlite" {
+		return nil
+	}
+	if _, err := s.db.ExecContext(ctx, `
+		CREATE TABLE IF NOT EXISTS search_docs (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			kind TEXT NOT NULL,
+			ref_id INTEGER NOT NULL,
+			slug TEXT NOT NULL DEFAULT '',
+			title TEXT NOT NULL DEFAULT '',
+			body TEXT NOT NULL DEFAULT '',
+			excerpt TEXT NOT NULL DEFAULT '',
+			url TEXT NOT NULL DEFAULT '',
+			group_name TEXT NOT NULL DEFAULT '',
+			published_at INTEGER NOT NULL DEFAULT 0,
+			UNIQUE (kind, ref_id)
+		)`); err != nil {
+		return fmt.Errorf("create search_docs: %w", err)
+	}
+	if _, err := s.db.ExecContext(ctx, `
+		CREATE VIRTUAL TABLE IF NOT EXISTS search_fts USING fts5(
+			title, body,
+			content='search_docs', content_rowid='id',
+			tokenize='trigram'
+		)`); err != nil {
+		// unicode61 still handles word-based queries; Chinese substring search
+		// then falls back to LIKE for short queries.
+		if _, fallbackErr := s.db.ExecContext(ctx, `
+			CREATE VIRTUAL TABLE IF NOT EXISTS search_fts USING fts5(
+				title, body,
+				content='search_docs', content_rowid='id',
+				tokenize='unicode61'
+			)`); fallbackErr != nil {
+			return fmt.Errorf("create search_fts: %w", fallbackErr)
+		}
+	}
+	s.fts = true
 	return nil
 }
 

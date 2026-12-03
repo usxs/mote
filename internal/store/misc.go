@@ -92,6 +92,7 @@ func (s *Store) CreateMoment(ctx context.Context, in MomentInput) (*Moment, erro
 		return nil, err
 	}
 	id, _ := res.LastInsertId()
+	s.RebuildSearchBestEffort(ctx)
 	return s.GetMoment(ctx, id)
 }
 
@@ -112,6 +113,7 @@ func (s *Store) UpdateMoment(ctx context.Context, id int64, in MomentInput) (*Mo
 	if err != nil {
 		return nil, err
 	}
+	s.RebuildSearchBestEffort(ctx)
 	return s.GetMoment(ctx, id)
 }
 
@@ -125,6 +127,7 @@ func (s *Store) DeleteMoment(ctx context.Context, id int64) error {
 	if n == 0 {
 		return ErrNotFound
 	}
+	s.RebuildSearchBestEffort(ctx)
 	return nil
 }
 
@@ -199,6 +202,7 @@ func (s *Store) CreatePage(ctx context.Context, in PageInput) (*Page, error) {
 		return nil, err
 	}
 	id, _ := res.LastInsertId()
+	s.RebuildSearchBestEffort(ctx)
 	return s.GetPageByID(ctx, id)
 }
 
@@ -223,6 +227,7 @@ func (s *Store) UpdatePage(ctx context.Context, id int64, in PageInput) (*Page, 
 	if err != nil {
 		return nil, err
 	}
+	s.RebuildSearchBestEffort(ctx)
 	return s.GetPageByID(ctx, id)
 }
 
@@ -236,6 +241,7 @@ func (s *Store) DeletePage(ctx context.Context, id int64) error {
 	if n == 0 {
 		return ErrNotFound
 	}
+	s.RebuildSearchBestEffort(ctx)
 	return nil
 }
 
@@ -368,6 +374,26 @@ func (s *Store) DeleteComment(ctx context.Context, id int64) error {
 
 // ---------------- Media ----------------
 
+func scanMedia(sc rowScanner) (Media, error) {
+	var (
+		m        Media
+		variants string
+	)
+	if err := sc.Scan(&m.ID, &m.Path, &m.Filename, &m.MIME, &m.Size, &m.Width, &m.Height, &variants, &m.CreatedAt); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return m, ErrNotFound
+		}
+		return m, err
+	}
+	if variants != "" {
+		_ = json.Unmarshal([]byte(variants), &m.Variants)
+	}
+	if len(m.Variants) > 0 {
+		m.Thumbnail = m.Variants[0].Path
+	}
+	return m, nil
+}
+
 // ListMedia returns uploaded media, newest first.
 func (s *Store) ListMedia(ctx context.Context, query string, page, limit int) ([]Media, PageMeta, error) {
 	page, limit = NormalizePage(page, 24)
@@ -385,7 +411,7 @@ func (s *Store) ListMedia(ctx context.Context, query string, page, limit int) ([
 	}
 	args = append(args, limit, (page-1)*limit)
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT id, path, filename, mime, size, width, height, created_at
+		SELECT id, path, filename, mime, size, width, height, variants, created_at
 		FROM media WHERE `+where+` ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`, args...)
 	if err != nil {
 		return nil, PageMeta{}, err
@@ -393,8 +419,8 @@ func (s *Store) ListMedia(ctx context.Context, query string, page, limit int) ([
 	defer rows.Close()
 	out := []Media{}
 	for rows.Next() {
-		var m Media
-		if err := rows.Scan(&m.ID, &m.Path, &m.Filename, &m.MIME, &m.Size, &m.Width, &m.Height, &m.CreatedAt); err != nil {
+		m, err := scanMedia(rows)
+		if err != nil {
 			return nil, PageMeta{}, err
 		}
 		out = append(out, m)
@@ -404,27 +430,30 @@ func (s *Store) ListMedia(ctx context.Context, query string, page, limit int) ([
 
 // GetMedia returns one media row.
 func (s *Store) GetMedia(ctx context.Context, id int64) (*Media, error) {
-	var m Media
-	err := s.db.QueryRowContext(ctx, `
-		SELECT id, path, filename, mime, size, width, height, created_at FROM media WHERE id = ?`, id).
-		Scan(&m.ID, &m.Path, &m.Filename, &m.MIME, &m.Size, &m.Width, &m.Height, &m.CreatedAt)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, ErrNotFound
+	m, err := scanMedia(s.db.QueryRowContext(ctx, `
+		SELECT id, path, filename, mime, size, width, height, variants, created_at FROM media WHERE id = ?`, id))
+	if err != nil {
+		return nil, err
 	}
-	return &m, err
+	return &m, nil
 }
 
 // CreateMedia records an uploaded file.
 func (s *Store) CreateMedia(ctx context.Context, m *Media) error {
+	variants, _ := json.Marshal(m.Variants)
+	if m.Variants == nil {
+		variants = []byte("[]")
+	}
+	now := time.Now().Unix()
 	res, err := s.db.ExecContext(ctx, `
-		INSERT INTO media (path, filename, mime, size, width, height, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		m.Path, m.Filename, m.MIME, m.Size, m.Width, m.Height, time.Now().Unix())
+		INSERT INTO media (path, filename, mime, size, width, height, variants, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		m.Path, m.Filename, m.MIME, m.Size, m.Width, m.Height, string(variants), now)
 	if err != nil {
 		return err
 	}
 	m.ID, _ = res.LastInsertId()
-	m.CreatedAt = time.Now().Unix()
+	m.CreatedAt = now
 	return nil
 }
 
@@ -443,13 +472,13 @@ func (s *Store) DeleteMedia(ctx context.Context, id int64) error {
 
 // ---------------- Search ----------------
 
-// Search queries posts, pages, moments and navigation in one call.
-func (s *Store) Search(ctx context.Context, query string, limit int) ([]SearchResult, error) {
+// searchLike is the portable fallback used by MySQL and very short queries.
+func (s *Store) searchLike(ctx context.Context, query string, limit int) ([]SearchResult, error) {
 	query = strings.TrimSpace(query)
 	if query == "" {
 		return []SearchResult{}, nil
 	}
-	if limit < 1 || limit > 10 {
+	if limit < 1 || limit > 50 {
 		limit = 5
 	}
 	like := "%" + strings.ToLower(query) + "%"

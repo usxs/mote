@@ -818,9 +818,15 @@ func (s *Server) handleAdminUpdateComment(w http.ResponseWriter, r *http.Request
 		s.badRequest(w, "评论状态无效")
 		return
 	}
+	before, _ := st.GetComment(r.Context(), id)
 	if err := st.UpdateCommentStatus(r.Context(), id, req.Status); err != nil {
 		writeStoreError(w, err)
 		return
+	}
+	if req.Status == "approved" && before != nil && before.Status != "approved" {
+		if post, err := st.GetPostByID(r.Context(), before.PostID); err == nil {
+			s.notifyCommentApproved(before, post)
+		}
 	}
 	writeOK(w, map[string]any{"updated": true, "status": req.Status}, nil)
 }

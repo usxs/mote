@@ -15,6 +15,9 @@ Mote is designed to be readable by **both humans and AI**: an open `/api/v1`, an
 - **Two deployment shapes**: one binary or the official Docker image; frontend same-origin or fully separated.
 - **First visit is the wizard**: site info → database (SQLite/MySQL) → admin account → frontend bundle, all in the browser.
 - **Write everything in the browser**: posts, pages, moments, categories, tags, media, comment moderation and navigation.
+- **Lightweight full-text search**: SQLite FTS5 with trigram indexing for CJK substring queries; short queries and MySQL fall back to `LIKE`, with no external search service.
+- **Comment notifications**: new comments reach the owner by SMTP email and Bark; authors get an email when a comment is approved or replied to.
+- **Self-hosted media**: uploaded images become 320 / 640 / 1280 / 2560 px WebP variants and the original is discarded; listings use the smallest thumbnail.
 - **Bookmark navigation**: collapsible groups; three-level icon fallback — custom URL → site `favicon.ico` → name initial.
 - **Open API**: public `/api/v1`, admin `/api/admin`, sessions and API keys under `/api/auth`; OpenAPI 3.1 included.
 - **AI-ready frontend prompt**: `/api/v1/ai-prompt.md` lets any AI build your own frontend against the same contract.
@@ -107,6 +110,7 @@ cmd/mote/               entrypoint and flags
 internal/config/        configuration and setup state
 internal/store/         SQLite/MySQL data layer, migrations, CRUD
 internal/server/        HTTP API, sessions, uploads, RSS, wizard
+internal/notify/        SMTP and Bark notifications
 internal/adminui/       embedded build-free admin console
 internal/markdown/      Markdown renderer
 internal/update/        GitHub release checker

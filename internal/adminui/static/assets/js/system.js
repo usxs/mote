@@ -262,7 +262,7 @@ export async function mediaPage({ query, ctx }) {
   },
   h('span', { class: 'upload-zone-icon' }, svgIcon('upload')),
   h('strong', {}, '拖拽文件到这里，或点击选择文件'),
-  h('span', { class: 'muted small' }, '支持 JPG / PNG / GIF / WebP / AVIF 图片与 PDF，单文件最大 25MB'),
+  h('span', { class: 'muted small' }, '支持 JPG / PNG / GIF / WebP / AVIF 图片与 PDF，单文件最大 25MB；图片会自动转为多尺寸 WebP'),
   uploadBtn.cloneNode(true));
   const zoneButton = dropZone.querySelector('button');
   if (zoneButton) zoneButton.addEventListener('click', (event) => {
@@ -320,10 +320,14 @@ export async function mediaPage({ query, ctx }) {
   const grid = h('div', { class: 'media-grid' }, items.map((item) => {
     const image = /^image\//i.test(item.mime || '');
     const href = safeHref(item.path);
+    const variants = Array.isArray(item.variants) ? item.variants : [];
+    const srcset = variants.map((variant) => `${variant.path} ${variant.width}w`).join(', ');
     const preview = image
-      ? h('a', { class: 'media-thumb', href, target: '_blank', rel: 'noopener noreferrer', title: '查看原图' },
+      ? h('a', { class: 'media-thumb', href, target: '_blank', rel: 'noopener noreferrer', title: '查看大图' },
         h('img', {
-          src: item.path,
+          src: item.thumbnail || item.path,
+          srcset: srcset || null,
+          sizes: '(max-width: 720px) 50vw, 240px',
           alt: item.filename || '',
           loading: 'lazy',
           decoding: 'async',
@@ -353,6 +357,7 @@ export async function mediaPage({ query, ctx }) {
         h('div', { class: 'media-meta' },
           h('span', {}, formatBytes(item.size)),
           item.width && item.height ? h('span', {}, `${item.width} × ${item.height}`) : null,
+          variants.length ? h('span', {}, `${variants.length} 个 WebP 尺寸`) : null,
           h('span', {}, formatDate(item.created_at)))),
       h('div', { class: 'media-card-actions' },
         h('code', { class: 'media-path', title: item.path }, item.path),
@@ -649,6 +654,130 @@ export async function settingsPage({ ctx }) {
     description: '这些信息会展示在公开站点，并影响 RSS、分享链接和评论行为。',
     actions: linkButton('访问站点', '/', { icon: 'external', size: 'sm', target: '_blank' }),
     body: siteForm,
+  }));
+
+  /* Comment notifications */
+  let notification = {};
+  let notificationLoadError = '';
+  try {
+    const notifyRes = await api('/api/admin/notify');
+    notification = notifyRes.data || {};
+  } catch (err) {
+    notificationLoadError = err.message;
+  }
+
+  const notifyEnabled = checkboxField('启用评论通知', Boolean(notification.enabled), {
+    hint: '新评论会通知站长；评论审核通过或被回复时会邮件通知评论者。',
+  });
+  const smtpHost = textInput(notification.smtp_host || '', { placeholder: 'smtp.example.com', autocomplete: 'off' });
+  const smtpPort = h('input', {
+    class: 'input', type: 'number', min: '1', max: '65535', step: '1',
+    value: String(notification.smtp_port || 587),
+  });
+  const smtpUser = textInput(notification.smtp_username || '', { placeholder: 'noreply@example.com', autocomplete: 'off' });
+  const smtpPassword = h('input', {
+    class: 'input', type: 'password', autocomplete: 'new-password',
+    placeholder: notification.password_set ? '已设置，留空保持不变' : 'SMTP 密码或授权码',
+  });
+  const smtpFrom = textInput(notification.smtp_from || '', { placeholder: 'Mote <noreply@example.com>', autocomplete: 'off' });
+  const smtpTLS = h('select', { class: 'input' },
+    option('starttls', 'STARTTLS（587）', (notification.smtp_tls || 'starttls') === 'starttls'),
+    option('tls', 'TLS（465）', notification.smtp_tls === 'tls'),
+    option('none', '不加密（仅内网）', notification.smtp_tls === 'none'));
+  const adminEmail = textInput(notification.admin_email || '', { placeholder: '你接收评论通知的邮箱', autocomplete: 'off' });
+  const barkEnabled = checkboxField('启用 Bark 推送', Boolean(notification.bark_enabled), {
+    hint: '新评论会推送到 Bark；可填自建 Bark 服务地址。',
+  });
+  const barkServer = textInput(notification.bark_server || 'https://api.day.app', { placeholder: 'https://api.day.app', autocomplete: 'off' });
+  const barkKey = h('input', {
+    class: 'input', type: 'password', autocomplete: 'new-password',
+    placeholder: notification.bark_key_set ? '已设置，留空保持不变' : 'Bark Device Key',
+  });
+  const barkGroup = textInput(notification.bark_group || '', { placeholder: 'Mote（可选）', autocomplete: 'off' });
+
+  const notifyError = h('div', { class: 'form-error', role: 'alert', hidden: true });
+  const notifySave = button('保存通知设置', { variant: 'primary', icon: 'check', type: 'submit' });
+  const notifyTest = button('发送测试', { variant: 'secondary', icon: 'bell', type: 'button' });
+  const notifyForm = h('form', { class: 'form-stack', novalidate: true },
+    notifyError,
+    notificationLoadError ? inlineError(`通知配置加载失败：${notificationLoadError}`) : null,
+    notifyEnabled,
+    h('div', { class: 'form-grid' },
+      field('SMTP 服务器', smtpHost, { hint: '例如 smtp.qq.com、smtp.gmail.com。' }),
+      field('端口', smtpPort, { hint: '465 用 TLS，587 通常用 STARTTLS。' })),
+    h('div', { class: 'form-grid' },
+      field('SMTP 用户名', smtpUser),
+      field('SMTP 密码', smtpPassword, { hint: 'QQ/163 等邮箱请使用授权码。' })),
+    h('div', { class: 'form-grid' },
+      field('发件人', smtpFrom, { hint: '可写 “Mote <noreply@example.com>”。' }),
+      field('加密方式', smtpTLS)),
+    field('站长邮箱', adminEmail, { hint: '接收新评论邮件；留空则只发 Bark。' }),
+    h('div', { class: 'form-grid' },
+      barkEnabled,
+      field('Bark 服务地址', barkServer, { hint: '默认 https://api.day.app。' })),
+    h('div', { class: 'form-grid' },
+      field('Bark Device Key', barkKey),
+      field('Bark 分组', barkGroup)),
+    h('div', { class: 'form-actions' }, notifyTest, notifySave));
+
+  function showNotifyError(message) {
+    notifyError.textContent = message || '';
+    notifyError.hidden = !message;
+    if (message) notifyError.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+
+  notifyForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    showNotifyError('');
+    setButtonBusy(notifySave, true, '保存中…');
+    try {
+      const body = {
+        enabled: notifyEnabled.control.checked,
+        smtp_host: smtpHost.value.trim(),
+        smtp_port: Number(smtpPort.value) || 587,
+        smtp_username: smtpUser.value.trim(),
+        smtp_password: smtpPassword.value,
+        smtp_from: smtpFrom.value.trim(),
+        smtp_tls: smtpTLS.value,
+        admin_email: adminEmail.value.trim(),
+        bark_enabled: barkEnabled.control.checked,
+        bark_server: barkServer.value.trim(),
+        bark_device_key: barkKey.value,
+        bark_group: barkGroup.value.trim(),
+      };
+      const saved = await api('/api/admin/notify', { method: 'PUT', body });
+      notification = saved.data || {};
+      smtpPassword.value = '';
+      barkKey.value = '';
+      smtpPassword.placeholder = notification.password_set ? '已设置，留空保持不变' : 'SMTP 密码或授权码';
+      barkKey.placeholder = notification.bark_key_set ? '已设置，留空保持不变' : 'Bark Device Key';
+      toast('通知设置已保存', 'success');
+    } catch (err) {
+      showNotifyError(err.message);
+      toast(err.message, 'error');
+    } finally {
+      setButtonBusy(notifySave, false);
+    }
+  });
+
+  notifyTest.addEventListener('click', async () => {
+    showNotifyError('');
+    setButtonBusy(notifyTest, true, '发送中…');
+    try {
+      const result = await api('/api/admin/notify/test', { method: 'POST' });
+      const sent = result.data && Array.isArray(result.data.sent) ? result.data.sent.join('、') : '通知';
+      toast(`测试已发送：${sent}`, 'success');
+    } catch (err) {
+      showNotifyError(err.message);
+      toast(err.message, 'error');
+    } finally {
+      setButtonBusy(notifyTest, false);
+    }
+  });
+
+  root.append(sectionCard('评论通知', {
+    description: 'SMTP 邮件通知评论者，Bark 将新评论推送到你的手机。保存后可发送测试。',
+    body: notifyForm,
   }));
 
   const accountGrid = h('div', { class: 'settings-grid' });

@@ -186,6 +186,9 @@ func (s *Server) buildHandler() http.Handler {
 
 	mux.HandleFunc("GET /api/admin/settings", s.requireAuth(s.handleAdminGetSettings, false))
 	mux.HandleFunc("PUT /api/admin/settings", s.requireAuth(s.handleAdminSaveSettings, true))
+	mux.HandleFunc("GET /api/admin/notify", s.requireAuth(s.handleAdminGetNotify, false))
+	mux.HandleFunc("PUT /api/admin/notify", s.requireAuth(s.handleAdminSaveNotify, true))
+	mux.HandleFunc("POST /api/admin/notify/test", s.requireAuth(s.handleAdminTestNotify, true))
 
 	mux.HandleFunc("GET /api/admin/update", s.requireAuth(s.handleAdminUpdateState, false))
 	mux.HandleFunc("POST /api/admin/update/check", s.requireAuth(s.handleAdminUpdateCheck, true))

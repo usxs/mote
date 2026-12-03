@@ -106,6 +106,7 @@ func (s *Store) CreateNavGroup(ctx context.Context, name, slug, description stri
 		return nil, err
 	}
 	id, _ := res.LastInsertId()
+	s.RebuildSearchBestEffort(ctx)
 	return &NavGroup{ID: id, Name: name, Slug: slug, Description: description, Sort: next, Collapsed: collapsed, CreatedAt: now, UpdatedAt: now, Items: []NavItem{}}, nil
 }
 
@@ -146,6 +147,7 @@ func (s *Store) UpdateNavGroup(ctx context.Context, id int64, name, slug, descri
 	if err != nil {
 		return nil, err
 	}
+	s.RebuildSearchBestEffort(ctx)
 	return s.GetNavGroupBySlug(ctx, current.Slug)
 }
 
@@ -159,6 +161,7 @@ func (s *Store) DeleteNavGroup(ctx context.Context, id int64) error {
 	if n == 0 {
 		return ErrNotFound
 	}
+	s.RebuildSearchBestEffort(ctx)
 	return nil
 }
 
@@ -191,6 +194,7 @@ func (s *Store) CreateNavItem(ctx context.Context, in NavItemInput) (*NavItem, e
 		return nil, err
 	}
 	id, _ := res.LastInsertId()
+	s.RebuildSearchBestEffort(ctx)
 	return s.GetNavItem(ctx, id)
 }
 
@@ -216,6 +220,7 @@ func (s *Store) UpdateNavItem(ctx context.Context, id int64, in NavItemInput) (*
 	if err != nil {
 		return nil, err
 	}
+	s.RebuildSearchBestEffort(ctx)
 	return s.GetNavItem(ctx, id)
 }
 
@@ -229,6 +234,7 @@ func (s *Store) DeleteNavItem(ctx context.Context, id int64) error {
 	if n == 0 {
 		return ErrNotFound
 	}
+	s.RebuildSearchBestEffort(ctx)
 	return nil
 }
 
@@ -250,7 +256,11 @@ func (s *Store) ReorderNav(ctx context.Context, in NavReorder) error {
 			return err
 		}
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.RebuildSearchBestEffort(ctx)
+	return nil
 }
 
 // SeedNavDefaults is used by the setup wizard to prefill a friendly nav page.

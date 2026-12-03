@@ -419,6 +419,7 @@ func (s *Store) CreatePost(ctx context.Context, in PostInput) (*Post, error) {
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
+	s.RebuildSearchBestEffort(ctx)
 	return s.GetPostByID(ctx, id)
 }
 
@@ -480,6 +481,7 @@ func (s *Store) UpdatePost(ctx context.Context, id int64, in PostInput) (*Post, 
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
+	s.RebuildSearchBestEffort(ctx)
 	return s.GetPostByID(ctx, id)
 }
 
@@ -493,6 +495,7 @@ func (s *Store) DeletePost(ctx context.Context, id int64) error {
 	if n == 0 {
 		return ErrNotFound
 	}
+	s.RebuildSearchBestEffort(ctx)
 	return nil
 }
 

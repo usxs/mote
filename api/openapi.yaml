@@ -228,6 +228,15 @@ paths:
   /admin/settings:
     get: {summary: 读取站点设置, responses: {'200': {description: OK}}}
     put: {summary: 保存站点设置, responses: {'200': {description: OK}}}
+  /admin/notify:
+    get: {summary: 读取评论通知配置（密码与 Bark Key 脱敏）, responses: {'200': {description: OK}}}
+    put:
+      summary: 保存评论通知配置
+      description: 密码或 Bark Device Key 留空时保留原值。
+      responses:
+        '200': {description: OK}
+  /admin/notify/test:
+    post: {summary: 发送测试邮件 / Bark 推送, responses: {'200': {description: OK}}}
   /admin/update:
     get: {summary: 更新检查状态, responses: {'200': {description: OK}}}
   /admin/update/check:
@@ -267,6 +276,27 @@ components:
         views: {type: integer}
         published_at: {type: integer}
         reading_minutes: {type: integer}
+    Media:
+      type: object
+      properties:
+        id: {type: integer}
+        path: {type: string, description: 最大尺寸 WebP（或保留的原始文件）}
+        filename: {type: string}
+        mime: {type: string}
+        size: {type: integer}
+        width: {type: integer}
+        height: {type: integer}
+        thumbnail: {type: string, description: 最小 WebP 变体，旧媒体为空}
+        variants:
+          type: array
+          items:
+            type: object
+            properties:
+              width: {type: integer}
+              height: {type: integer}
+              path: {type: string}
+              size: {type: integer}
+        created_at: {type: integer}
     NavItem:
       type: object
       properties:

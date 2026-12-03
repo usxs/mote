@@ -3,9 +3,11 @@ module github.com/usxs/mote
 go 1.27.0
 
 require (
+	github.com/gen2brain/vpx v0.4.1
 	github.com/go-sql-driver/mysql v1.11.0
 	github.com/yuin/goldmark v1.8.7
 	golang.org/x/crypto v0.59.0
+	golang.org/x/image v0.48.0
 	modernc.org/sqlite v1.64.0
 )
 

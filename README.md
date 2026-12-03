@@ -15,6 +15,9 @@ Mote 是一个 **单二进制、零外部依赖** 的内容系统：后端用 Go
 - **两种部署形态**：单个二进制 / 官方 Docker 镜像；前端可同域托管，也可前后端分离。
 - **首次打开就是向导**：网站信息 → 数据库（SQLite/MySQL）→ 管理员 → 下载前端部署包，全程网页完成。
 - **浏览器里写一切**：文章、页面、瞬间、分类、标签、媒体库、评论审核、导航配置都有管理界面。
+- **轻量全文搜索**：SQLite FTS5 + trigram 索引，中文可按子串搜索；短词与 MySQL 自动回退 `LIKE`，无需外部搜索引擎。
+- **评论通知**：新评论通过 SMTP 邮件和 Bark 推送给站长；审核通过、收到回复时邮件通知评论者。
+- **自托管媒体**：上传图片自动生成 320 / 640 / 1280 / 2560 宽 WebP 响应式变体并丢弃原图，列表使用缩略图。
 - **导航式书签**：分组可折叠；图标三级回退——自定义 URL → 站点 `favicon.ico` → 名称首字。
 - **开放 API**：`/api/v1` 公开只读、`/api/admin` 管理、`/api/auth` 会话与 API Key；附 OpenAPI 3.1。
 - **为 AI 准备的前端提示词**：`/api/v1/ai-prompt.md` 让任意 AI 按同一份接口契约生成你自己的前端。
@@ -113,6 +116,7 @@ cmd/mote/               入口与启动参数
 internal/config/        配置读写与初始化状态机
 internal/store/         数据层（SQLite/MySQL，迁移与 CRUD）
 internal/server/        HTTP API、会话、上传、RSS、向导
+internal/notify/        SMTP 与 Bark 通知
 internal/adminui/       内嵌管理后台（零构建）
 internal/markdown/      Markdown 渲染
 internal/update/        GitHub Release 更新检查
@@ -139,7 +143,8 @@ docs/                   MkDocs 文档站
 - [x] 文章/页面/瞬间/分类/标签/评论/媒体/导航管理
 - [x] 折叠导航与三级图标回退
 - [x] OpenAPI、AI 提示词、更新检查
-- [ ] 站点地图分页优化、全文搜索排序优化
+- [x] SQLite FTS5 全文搜索、评论 SMTP/Bark 通知、WebP 响应式媒体
+- [ ] 站点地图分页优化
 - [ ] 主题模板市场
 
 ## 开发

@@ -178,15 +178,24 @@ type CommentInput struct {
 }
 
 // Media is an uploaded file.
+type MediaVariant struct {
+	Width  int    `json:"width"`
+	Height int    `json:"height"`
+	Path   string `json:"path"`
+	Size   int64  `json:"size"`
+}
+
 type Media struct {
-	ID        int64  `json:"id"`
-	Path      string `json:"path"`
-	Filename  string `json:"filename"`
-	MIME      string `json:"mime"`
-	Size      int64  `json:"size"`
-	Width     int    `json:"width,omitempty"`
-	Height    int    `json:"height,omitempty"`
-	CreatedAt int64  `json:"created_at"`
+	ID        int64          `json:"id"`
+	Path      string         `json:"path"`
+	Filename  string         `json:"filename"`
+	MIME      string         `json:"mime"`
+	Size      int64          `json:"size"`
+	Width     int            `json:"width,omitempty"`
+	Height    int            `json:"height,omitempty"`
+	Variants  []MediaVariant `json:"variants,omitempty"`
+	Thumbnail string         `json:"thumbnail,omitempty"`
+	CreatedAt int64          `json:"created_at"`
 }
 
 // Admin is the single-site administrator account.

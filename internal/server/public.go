@@ -216,6 +216,10 @@ func (s *Server) handlePublicCommentCreate(w http.ResponseWriter, r *http.Reques
 			comment.Status = "approved"
 		}
 	}
+	s.notifyNewComment(comment, post)
+	if comment.Status == "approved" {
+		s.notifyCommentApproved(comment, post)
+	}
 	message := "留言已提交，等待审核。"
 	if comment.Status == "approved" {
 		message = "留言已发布。"
