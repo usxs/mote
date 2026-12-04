@@ -1822,56 +1822,139 @@ a.tag:hover {
 /* ---------- Moments ---------- */
 
 .moment-list {
+  --moment-rail: 132px;
+  --moment-gap: 32px;
+  --moment-item-gap: 32px;
+  --moment-day-gap: 56px;
+  --moment-dot: 10px;
+  --moment-dot-top: 28px;
+  --moment-day-dot-top: 11px;
   position: relative;
-  max-width: 860px;
+  max-width: 900px;
   margin: 0 auto;
   list-style: none;
 }
 
-.moment-item {
-  display: grid;
-  grid-template-columns: 132px minmax(0, 1fr);
-  gap: 32px;
-  padding-bottom: 34px;
+/* 每个自然日是一个独立分组，只在这里绘制一条连续竖线。 */
+.moment-day {
+  position: relative;
+  margin-bottom: var(--moment-day-gap);
 }
 
-.moment-rail {
+.moment-day:last-child {
+  margin-bottom: 0;
+}
+
+.moment-day::before {
+  content: "";
+  position: absolute;
+  top: var(--moment-day-dot-top);
+  bottom: 0;
+  left: var(--moment-rail);
+  width: 1px;
+  transform: translateX(-50%);
+  background: var(--border-strong);
+  opacity: 0.8;
+  pointer-events: none;
+}
+
+/* 日期分组标题：日期只出现一次，年份作为辅助信息。 */
+.moment-day-head {
   position: relative;
-  padding: 20px 26px 0 0;
-  border-right: 1px solid var(--border);
+  display: grid;
+  grid-template-columns: var(--moment-rail) minmax(0, 1fr);
+  column-gap: var(--moment-gap);
+  padding-bottom: 12px;
+}
+
+.moment-day-head::before {
+  content: "";
+  position: absolute;
+  top: var(--moment-day-dot-top);
+  left: var(--moment-rail);
+  width: var(--moment-dot);
+  height: var(--moment-dot);
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: var(--accent);
+  z-index: 1;
+}
+
+.moment-day-meta {
+  grid-column: 1;
+  min-width: 0;
+  padding-right: 26px;
   text-align: right;
 }
 
-.moment-rail::after {
-  content: "";
-  position: absolute;
-  top: 28px;
-  right: -5px;
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: var(--accent);
-  box-shadow: 0 0 0 4px var(--bg);
-}
-
-.moment-date {
+.moment-day-date {
   display: block;
   color: var(--text-soft);
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 650;
+  line-height: 1.4;
   font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
 }
 
-.moment-year {
+.moment-day-year {
   display: block;
   margin-top: 3px;
   color: var(--muted-2);
   font-size: 12px;
+  line-height: 1.5;
   font-variant-numeric: tabular-nums;
 }
 
+.moment-day-items {
+  list-style: none;
+}
+
+/* 瞬间行只负责定位圆点，竖线始终由上面的日期分组统一绘制。 */
+.moment-item {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--moment-rail) minmax(0, 1fr);
+  column-gap: var(--moment-gap);
+  padding-bottom: var(--moment-item-gap);
+}
+
+.moment-item:last-child {
+  padding-bottom: 0;
+}
+
+.moment-item::before {
+  content: "";
+  position: absolute;
+  top: var(--moment-dot-top);
+  left: var(--moment-rail);
+  width: var(--moment-dot);
+  height: var(--moment-dot);
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: var(--accent);
+  z-index: 1;
+}
+
+.moment-rail {
+  min-width: 0;
+  padding: 18px 26px 0 0;
+  text-align: right;
+}
+
+.moment-time {
+  display: block;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+}
+
 .moment-card {
-  padding: 22px 24px;
+  min-width: 0;
+  padding: 16px 22px 20px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--surface);
@@ -1880,14 +1963,19 @@ a.tag:hover {
 
 .moment-body.prose {
   font-size: 16.5px;
-  line-height: 1.78;
+  line-height: 1.75;
+  overflow-wrap: anywhere;
+}
+
+.moment-body:empty {
+  display: none;
 }
 
 .moment-images {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-  gap: 8px;
-  margin-top: 14px;
+  gap: 10px;
+  margin-top: 16px;
 }
 
 .moment-images[data-count="1"] {
@@ -1899,7 +1987,7 @@ a.tag:hover {
   display: block;
   overflow: hidden;
   aspect-ratio: 4 / 3;
-  border-radius: 9px;
+  border-radius: 10px;
   background: var(--surface-2);
 }
 
@@ -1910,6 +1998,7 @@ a.tag:hover {
 .moment-image-link img {
   display: block;
   width: 100%;
+  max-width: 100%;
   height: 100%;
   object-fit: cover;
   transition: transform 0.35s ease;
@@ -1924,20 +2013,13 @@ a.tag:hover {
   place-items: center;
   aspect-ratio: 4 / 3;
   border: 1px dashed var(--border-strong);
-  border-radius: 9px;
+  border-radius: 10px;
   color: var(--muted-2);
   font-size: 12px;
 }
 
-.moment-footer {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 16px;
-  padding-top: 12px;
-  border-top: 1px solid var(--border);
-  color: var(--muted-2);
-  font-size: 12px;
+.moment-images[data-count="1"] .moment-image-error {
+  aspect-ratio: 16 / 9;
 }
 
 /* ---------- Navigation page ---------- */
@@ -2807,11 +2889,14 @@ a.tag:hover {
     padding: 20px;
   }
 
-  .moment-item {
-    grid-template-columns: 104px minmax(0, 1fr);
-    gap: 24px;
+  .moment-list {
+    --moment-rail: 104px;
+    --moment-gap: 24px;
+    --moment-item-gap: 26px;
+    --moment-day-gap: 48px;
   }
 
+  .moment-day-meta,
   .moment-rail {
     padding-right: 18px;
   }
@@ -2901,39 +2986,57 @@ a.tag:hover {
     padding-left: 10px;
   }
 
-  .moment-item {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    padding-bottom: 26px;
+  .moment-list {
+    --moment-rail: 70px;
+    --moment-gap: 16px;
+    --moment-item-gap: 24px;
+    --moment-day-gap: 44px;
+    --moment-dot-top: 26px;
+    --moment-day-dot-top: 9px;
+  }
+
+  .moment-day-head {
+    padding-bottom: 10px;
+  }
+
+  .moment-day-meta,
+  .moment-rail {
+    padding-right: 12px;
+  }
+
+  .moment-day-date {
+    font-size: 12.5px;
+  }
+
+  .moment-day-year {
+    margin-top: 2px;
+    font-size: 11px;
   }
 
   .moment-rail {
-    padding: 0;
-    border-right: 0;
-    text-align: left;
+    padding-top: 16px;
   }
 
-  .moment-rail::after {
-    display: none;
-  }
-
-  .moment-date,
-  .moment-year {
-    display: inline;
-    margin-right: 6px;
+  .moment-time {
+    font-size: 12px;
   }
 
   .moment-card {
-    padding: 18px 16px;
+    padding: 14px 16px 18px;
   }
 
   .moment-body.prose {
-    font-size: 16px;
+    font-size: 15.5px;
   }
 
   .moment-images {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin-top: 14px;
+  }
+
+  .moment-images[data-count="1"] {
+    max-width: none;
   }
 
   .nav-group-summary {
@@ -3039,6 +3142,9 @@ a.tag:hover {
     padding-inline: 14px;
   }
 
+}
+
+@media (max-width: 360px) {
   .moment-images {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -3755,25 +3861,9 @@ body.hero-pending .home-hero-scroll {
   opacity: 0;
 }
 
-/* ---------- 瞬间时间线：同一天只显示一次日期 ---------- */
-
-.moment-time {
-  display: block;
-  color: var(--muted);
-  font-size: 13px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: 0.01em;
-}
-
 @media (max-width: 720px) {
   .home-hero-inner {
     padding: max(56px, 8vh) 20px 84px;
-  }
-
-  .moment-time {
-    display: inline;
-    margin-right: 6px;
   }
 }
 

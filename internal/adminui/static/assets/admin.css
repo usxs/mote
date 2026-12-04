@@ -3018,30 +3018,52 @@ select.input {
 .moment-list {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 18px;
 }
 
+/* 后台瞬间卡片：所有内容都在 card-body 内，避免文字和图片贴边。 */
 .moment-card .card-body {
-  padding: 16px 18px;
+  padding: 22px 24px 20px;
 }
 
 .moment-head {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 12px;
+  gap: 16px;
 }
 
 .moment-head-main {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
   min-width: 0;
   flex: 1;
 }
 
+.moment-meta-time {
+  color: var(--muted);
+  line-height: 1.6;
+  font-variant-numeric: tabular-nums;
+}
+
+.moment-actions {
+  flex: none;
+  gap: 8px;
+}
+
+.moment-actions .btn {
+  width: 32px;
+  height: 32px;
+  min-height: 32px;
+}
+
 .moment-content {
-  margin-top: 9px;
+  margin-top: 16px;
   color: var(--text-2);
-  font-size: 13.5px;
-  line-height: 1.75;
+  font-size: 14px;
+  line-height: 1.8;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -3049,14 +3071,14 @@ select.input {
 .moment-images {
   display: flex;
   align-items: center;
-  gap: 8px;
   flex-wrap: wrap;
-  margin-top: 12px;
+  gap: 10px;
+  margin-top: 14px;
 }
 
 .moment-thumb {
-  width: 92px;
-  height: 92px;
+  width: 96px;
+  height: 96px;
   border: 1px solid var(--border);
   border-radius: 10px;
   overflow: hidden;
@@ -3071,13 +3093,16 @@ select.input {
 }
 
 .moment-foot {
-  margin-top: 11px;
-  padding-top: 9px;
-  border-top: 1px dashed var(--border);
+  margin-top: 18px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
   display: flex;
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
+  color: var(--muted-2);
+  font-size: 12px;
+  line-height: 1.5;
 }
 
 /* --------------------------------------------------------------------------
@@ -6108,5 +6133,38 @@ body {
 
   .media-buttons {
     justify-content: flex-end;
+  }
+}
+
+/* Moments management: keep card padding and meta readable on phones. */
+@media (max-width: 640px) {
+  .moment-card .card-body {
+    padding: 18px 16px;
+  }
+
+  .moment-head {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  .moment-head-main {
+    gap: 8px;
+  }
+
+  .moment-meta-time {
+    font-size: 12px;
+  }
+
+  .moment-content {
+    margin-top: 14px;
+  }
+
+  .moment-thumb {
+    width: 84px;
+    height: 84px;
+  }
+
+  .moment-foot {
+    margin-top: 16px;
   }
 }

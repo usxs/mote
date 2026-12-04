@@ -1464,38 +1464,39 @@ export async function momentsPage({ ctx }) {
   const list = h('div', { class: 'moment-list' }, moments.map((moment) => {
     const images = Array.isArray(moment.images) ? moment.images : [];
     return h('article', { class: 'card moment-card' },
-      h('div', { class: 'moment-head' },
-        h('div', { class: 'moment-head-main' },
-          statusBadge(moment.status),
-          h('span', { class: 'muted small' }, formatDateTime(moment.created_at))),
-        h('div', { class: 'cell-actions' },
-          rowAction('edit', '编辑瞬间', () => openMomentModal(moment, ctx)),
-          rowAction('trash', '删除瞬间', async () => {
-            const ok = await confirmDialog({
-              title: '删除瞬间',
-              message: '确定删除这条瞬间吗？该操作不可撤销。',
-              confirmText: '删除',
-            });
-            if (!ok) return;
-            try {
-              await api(`/api/admin/moments/${encodeURIComponent(moment.id)}`, { method: 'DELETE' });
-              toast('瞬间已删除', 'success');
-              ctx.reload();
-            } catch (err) {
-              toast(err.message, 'error');
-            }
-          }))),
-      moment.content ? h('p', { class: 'moment-content' }, moment.content) : null,
-      images.length
-        ? h('div', { class: 'moment-images' }, images.map((src) => h('a', {
-          class: 'moment-thumb',
-          href: src,
-          target: '_blank',
-          rel: 'noopener noreferrer',
-        }, h('img', { src, alt: '', loading: 'lazy' }))))
-        : null,
-      h('div', { class: 'moment-foot muted small' },
-        `最后更新 ${formatDateTime(moment.updated_at)}`));
+      h('div', { class: 'card-body moment-card-body' },
+        h('div', { class: 'moment-head' },
+          h('div', { class: 'moment-head-main' },
+            statusBadge(moment.status),
+            h('span', { class: 'muted small moment-meta-time' }, formatDateTime(moment.created_at))),
+          h('div', { class: 'cell-actions moment-actions' },
+            rowAction('edit', '编辑瞬间', () => openMomentModal(moment, ctx)),
+            rowAction('trash', '删除瞬间', async () => {
+              const ok = await confirmDialog({
+                title: '删除瞬间',
+                message: '确定删除这条瞬间吗？该操作不可撤销。',
+                confirmText: '删除',
+              });
+              if (!ok) return;
+              try {
+                await api(`/api/admin/moments/${encodeURIComponent(moment.id)}`, { method: 'DELETE' });
+                toast('瞬间已删除', 'success');
+                ctx.reload();
+              } catch (err) {
+                toast(err.message, 'error');
+              }
+            }))),
+        moment.content ? h('p', { class: 'moment-content' }, moment.content) : null,
+        images.length
+          ? h('div', { class: 'moment-images' }, images.map((src) => h('a', {
+            class: 'moment-thumb',
+            href: src,
+            target: '_blank',
+            rel: 'noopener noreferrer',
+          }, h('img', { src, alt: '', loading: 'lazy' }))))
+          : null,
+        h('div', { class: 'moment-foot muted small' },
+          `最后更新 ${formatDateTime(moment.updated_at)}`)));
   }));
 
   root.append(list);

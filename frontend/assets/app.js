@@ -3013,20 +3013,18 @@
     return '';
   }
 
-  function buildMomentCard(moment, options) {
+  function buildMomentCard(moment) {
     var item = el('li', 'moment-item');
-    var showDate = Boolean(options && options.showDate);
 
     var rail = el('div', 'moment-rail');
-    if (showDate) {
-      rail.append(el('span', 'moment-date', formatMonthDay(moment.created_at) || '—'));
-      rail.append(el('span', 'moment-year', formatYear(moment.created_at)));
-      item.setAttribute('data-moment-day-start', 'true');
-    } else {
-      rail.append(el('span', 'moment-time', formatClock(moment.created_at) || '—'));
-    }
+    var time = el('time', 'moment-time', formatClock(moment.created_at) || '—');
+    var timeIso = isoDate(moment.created_at);
+    if (timeIso) time.setAttribute('datetime', timeIso);
+    var timeTitle = formatDateTime(moment.created_at);
+    if (timeTitle) time.setAttribute('title', timeTitle);
+    rail.append(time);
 
-    var card = el('div', 'moment-card');
+    var card = el('article', 'moment-card');
     var body = el('div', 'moment-body prose');
     body.innerHTML = typeof moment.content_html === 'string' ? moment.content_html : '';
     enhanceContent(body);
@@ -3070,30 +3068,65 @@
     return item;
   }
 
-  /* 同一天的多条瞬间只在当天最晚的一条上显示日期，其余显示具体时间。
-     分组 key 使用站点时区的 YYYY.MM.DD，时间比较用真实时间戳。 */
+  /* 按站点时区的自然日分组；同一天只保留一个日期标题、一条时间轴。
+     组内与组间都按发布时间倒序，日期组之间天然形成视觉分隔。 */
   function buildMomentTimeline(moments) {
-    var latestByDay = Object.create(null);
+    var groups = [];
+    var byDay = Object.create(null);
+
     moments.forEach(function (moment) {
-      var day = formatNumericDate(moment.created_at);
+      var day = formatNumericDate(moment.created_at) || 'unknown';
       var date = toDate(moment.created_at);
-      if (!day || !date) return;
-      var time = date.getTime();
-      if (!(day in latestByDay) || time > latestByDay[day]) latestByDay[day] = time;
+      var time = date ? date.getTime() : -Infinity;
+      var group = byDay[day];
+
+      if (!group) {
+        group = {
+          key: day,
+          dateLabel: formatMonthDay(moment.created_at) || '—',
+          yearLabel: formatYear(moment.created_at),
+          dateTime: day === 'unknown' ? '' : day.replace(/\./g, '-'),
+          time: -Infinity,
+          order: groups.length,
+          moments: []
+        };
+        byDay[day] = group;
+        groups.push(group);
+      }
+
+      group.moments.push({ moment: moment, time: time });
+      if (time > group.time) group.time = time;
     });
 
-    var shownDays = Object.create(null);
-    return moments.map(function (moment) {
-      var day = formatNumericDate(moment.created_at);
-      var date = toDate(moment.created_at);
-      var showDate = false;
-      if (day && date) {
-        showDate = latestByDay[day] === date.getTime() && !shownDays[day];
-        if (showDate) shownDays[day] = true;
-      } else {
-        showDate = true;
-      }
-      return buildMomentCard(moment, { showDate: showDate });
+    groups.sort(function (a, b) {
+      if (a.time !== b.time) return b.time - a.time;
+      return a.order - b.order;
+    });
+
+    return groups.map(function (group) {
+      group.moments.sort(function (a, b) {
+        if (a.time !== b.time) return b.time - a.time;
+        return 0;
+      });
+
+      var day = el('li', 'moment-day');
+      day.setAttribute('data-moment-day', group.key);
+
+      var head = el('div', 'moment-day-head');
+      var meta = el('div', 'moment-day-meta');
+      var dateEl = el('time', 'moment-day-date', group.dateLabel);
+      if (group.dateTime) dateEl.setAttribute('datetime', group.dateTime);
+      meta.append(dateEl);
+      if (group.yearLabel) meta.append(el('span', 'moment-day-year', group.yearLabel));
+      head.append(meta);
+      day.append(head);
+
+      var items = el('ol', 'moment-day-items');
+      group.moments.forEach(function (entry) {
+        items.append(buildMomentCard(entry.moment));
+      });
+      day.append(items);
+      return day;
     });
   }
 
