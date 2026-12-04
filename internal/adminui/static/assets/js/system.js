@@ -6,8 +6,8 @@ import {
   loadingState, pagination, formatDateTime, formatDate, formatNumber,
   formatBytes, formatRelative, statusBadge, statusLabel, copyText, isHttpUrl,
   safeHref, setButtonBusy, flashButtonSuccess, textInput, truncate,
-  passkeySupported, passkeyErrorMessage, createPasskey, credentialToJSON,
-} from './core.js?v=0.4.4';
+  passkeySupported, passkeyErrorMessage, createPasskey, credentialToJSON, labelTable,
+} from './core.js?v=0.4.5';
 
 /* ------------------------------------------------------------------ */
 /* Shared bits                                                         */
@@ -165,6 +165,7 @@ export async function commentsPage({ query, ctx }) {
           h('div', { class: 'cell-actions' }, approve, reject, spam, remove)));
     })));
 
+  labelTable(table);
   root.append(h('div', { class: 'card' }, h('div', { class: 'table-wrap' }, table)));
   const pager = pagination(meta, (nextPage) => {
     location.hash = commentsHash({ page: nextPage, status });
@@ -214,6 +215,7 @@ export async function mediaPage({ query, ctx }) {
     value: q,
     placeholder: '搜索文件名…',
     'aria-label': '搜索媒体文件',
+    'data-no-float': 'true',
   });
   const form = h('form', { class: 'filter-form', role: 'search' },
     searchInput,

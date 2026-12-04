@@ -448,7 +448,7 @@ export function enhanceFloatingLabels(root = document.body) {
     const wrapper = h('span', { class: `float-field${input.tagName === 'TEXTAREA' ? ' float-field--area' : ''}` });
     input.parentNode.insertBefore(wrapper, input);
     wrapper.append(input);
-    const label = h('label', { class: 'float-label', for: input.id }, labelText);
+    const label = h('label', { class: 'float-label field-label', for: input.id }, labelText);
     wrapper.append(label);
     input.removeAttribute('placeholder');
   });
@@ -467,6 +467,24 @@ export function setupFloatingLabels() {
     });
   });
   observer.observe(document.body, { childList: true, subtree: true });
+}
+
+/**
+ * Copy column headings onto table cells so the same markup can become
+ * labelled cards on small screens. The CSS only consumes these labels in
+ * the mobile breakpoint.
+ */
+export function labelTable(table) {
+  if (!table) return table;
+  const headers = Array.from(table.querySelectorAll('thead th'))
+    .map((th) => (th.textContent || '').trim());
+  table.querySelectorAll('tbody tr').forEach((row) => {
+    Array.from(row.children).forEach((cell, index) => {
+      const label = headers[index];
+      if (label) cell.setAttribute('data-label', label);
+    });
+  });
+  return table;
 }
 
 export function setFieldError(fieldWrap, message) {

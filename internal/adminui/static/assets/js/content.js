@@ -4,8 +4,8 @@ import {
   api, h, svgIcon, button, linkButton, field, setFieldError, checkboxField,
   toast, confirmDialog, formModal, emptyState, pagination, formatDate,
   formatDateTime, formatNumber, statusBadge, statusLabel, setButtonBusy, flashButtonSuccess,
-  tsToLocalInput, localInputToTs, errorBox, isHttpUrl,
-} from './core.js?v=0.4.4';
+  tsToLocalInput, localInputToTs, errorBox, isHttpUrl, labelTable,
+} from './core.js?v=0.4.5';
 
 /* ------------------------------------------------------------------ */
 /* Local helpers                                                       */
@@ -393,6 +393,7 @@ export async function postsPage({ query, ctx }) {
     value: q,
     placeholder: '搜索标题 / 内容…',
     'aria-label': '搜索文章',
+    'data-no-float': 'true',
   });
   const searchForm = h('form', { class: 'filter-form', role: 'search' },
     statusSelect,
@@ -474,6 +475,7 @@ export async function postsPage({ query, ctx }) {
             deleteBtn)));
     })));
 
+  labelTable(table);
   root.append(h('div', { class: 'card' }, h('div', { class: 'table-wrap' }, table)));
   const pager = pagination(meta, (target) => navigate(postsHash({ page: target, status, q })));
   if (pager) root.append(pager);
@@ -1145,6 +1147,7 @@ export async function categoriesPage({ ctx }) {
           deleteBtn)));
     })));
 
+  labelTable(table);
   root.append(h('div', { class: 'card' }, h('div', { class: 'table-wrap' }, table)));
   return root;
 }
@@ -1250,6 +1253,7 @@ export async function tagsPage({ ctx }) {
           deleteBtn)));
     })));
 
+  labelTable(table);
   root.append(h('div', { class: 'card' }, h('div', { class: 'table-wrap' }, table)));
   return root;
 }
@@ -1645,6 +1649,7 @@ export async function pagesPage({ ctx }) {
         h('td', { class: 'actions-col' }, h('div', { class: 'cell-actions' }, editBtn, deleteBtn)));
     })));
 
+  labelTable(table);
   root.append(h('div', { class: 'card' }, h('div', { class: 'table-wrap' }, table)));
   return root;
 }

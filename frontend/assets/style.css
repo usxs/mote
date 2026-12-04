@@ -3535,6 +3535,18 @@ body.hero-pending .site-header .brand {
   transition: none;
 }
 
+/* Once the morph lands in the header, swap back to the real brand so the
+   header keeps its sans face and measured spacing. */
+body.hero-done .site-header .brand {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+body.hero-done .hero-morph {
+  opacity: 0;
+  visibility: hidden;
+}
+
 .hero-morph {
   position: fixed;
   inset: 0;
@@ -3763,4 +3775,25 @@ body.hero-pending .home-hero-scroll {
     display: inline;
     margin-right: 6px;
   }
+}
+
+/* The hero owns the first screen; its menu button would open a panel over
+   the centered title. Show it again once the morph reaches the header. */
+@media (max-width: 860px) {
+  body.has-hero:not(.hero-done) .menu-toggle {
+    display: none;
+  }
+}
+
+/* The morph clone inherits header brand typography; give it the same
+   reading face and metrics as the static hero title. */
+.hero-morph .brand-name {
+  font-family: var(--font-reading);
+  font-weight: 600;
+  letter-spacing: -0.03em;
+}
+
+.hero-morph .brand-tagline {
+  font-weight: 400;
+  letter-spacing: 0;
 }

@@ -6,10 +6,10 @@ import {
   formatNumber, formatDateTime, formatRelative, safeHref, isHttpUrl,
   setButtonBusy, statusBadge, initialOf, passkeySupported, passkeyErrorMessage,
   getPasskeyAssertion, credentialToJSON, setupFloatingLabels,
-} from './js/core.js?v=0.4.4';
-import { contentRoutes } from './js/content.js?v=0.4.4';
-import { navRoutes } from './js/nav.js?v=0.4.4';
-import { systemRoutes } from './js/system.js?v=0.4.4';
+} from './js/core.js?v=0.4.5';
+import { contentRoutes } from './js/content.js?v=0.4.5';
+import { navRoutes } from './js/nav.js?v=0.4.5';
+import { systemRoutes } from './js/system.js?v=0.4.5';
 
 /* ------------------------------------------------------------------ */
 /* Helpers                                                             */

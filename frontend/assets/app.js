@@ -1929,12 +1929,24 @@
     return { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
   }
 
+  function scaledCssLength(value, scale) {
+    var number = parseFloat(value);
+    if (!isFinite(number)) return value;
+    if (/px$/i.test(value)) return (number * scale) + 'px';
+    return value;
+  }
+
   function heroMorphItem(source, kind, rect, scale, startX, startY, lineHeight, scaleSpan) {
     var node;
+    var sourceStyle = window.getComputedStyle(source);
+    var sourceFont = parseFloat(sourceStyle.fontSize);
+    var sourceRadius = parseFloat(sourceStyle.borderRadius);
+    var hasImage = false;
     if (kind === 'logo') {
       node = el('div', 'brand-logo hero-morph-item');
       var image = source.querySelector('img');
       if (image) {
+        hasImage = true;
         var img = document.createElement('img');
         img.src = image.src;
         img.alt = '';
@@ -1948,9 +1960,19 @@
     } else {
       node = el('span', 'brand-tagline hero-morph-item', source.textContent || '');
     }
-    node.style.width = rect.width + 'px';
-    node.style.height = rect.height + 'px';
-    node.style.lineHeight = lineHeight;
+    // Lay the clone out at its final (scaled) size, then animate scale from
+    // 1 down to 1/scale. Scaling a small header font up to hero size makes
+    // text permanently soft on high-DPI screens; this keeps the resting
+    // hero at a native 1:1 raster.
+    node.style.width = (rect.width * scale) + 'px';
+    node.style.height = (rect.height * scale) + 'px';
+    node.style.lineHeight = scaledCssLength(lineHeight, scale);
+    if (sourceFont && (kind === 'mark' || kind === 'name' || kind === 'tagline' || (kind === 'logo' && !hasImage))) {
+      node.style.fontSize = (sourceFont * scale) + 'px';
+    }
+    if (sourceRadius && (kind === 'mark' || kind === 'logo')) {
+      node.style.borderRadius = (sourceRadius * scale) + 'px';
+    }
     return {
       el: node,
       tx: rect.left,
@@ -1959,6 +1981,7 @@
       sy: startY,
       ss: scale,
       scaleSpan: scaleSpan,
+      width: rect.width * scale,
     };
   }
 
@@ -1992,9 +2015,15 @@
 
     var vw = window.innerWidth;
     var vh = window.innerHeight;
-    var nameScale = clampNumber((vw * 0.86) / nameRect.width, 1.7, 4.6);
+    // Match the static .home-hero-title/.home-hero-tagline scale so both
+    // hero modes share one typographic size and raster footprint.
+    var heroTitleSize = vw <= 720 ? clampNumber(vw * 0.11, 36, 52) : clampNumber(vw * 0.074, 42, 82);
+    var nameFont = parseFloat(window.getComputedStyle(name).fontSize) || 19;
+    var nameScale = heroTitleSize / nameFont;
     var logoScale = clampNumber((vw * 0.26) / logoRect.width, 1.8, 3.6);
-    var tagScale = tagRect ? clampNumber((vw * 0.64) / tagRect.width, 1.0, 1.9) : 1;
+    var tagFont = tagline ? (parseFloat(window.getComputedStyle(tagline).fontSize) || 12) : 12;
+    var heroTagSize = clampNumber(vw * 0.017, 15, 19);
+    var tagScale = tagRect ? clampNumber(heroTagSize / tagFont, 1.0, 1.9) : 1;
     if (tagRect) tagScale = Math.min(tagScale, (vw * 0.88) / tagRect.width);
     var logoH = logoRect.height * logoScale;
     var nameH = nameRect.height * nameScale;
@@ -2066,10 +2095,21 @@
     heroMorph.items.forEach(function (item) {
       var scaleRaw = clampNumber(raw / item.scaleSpan, 0, 1);
       var scaleEased = scaleRaw * scaleRaw * (3 - 2 * scaleRaw);
-      var scale = 1 + (item.ss - 1) * (1 - scaleEased);
-      var x = item.tx + (item.sx - item.tx) * left;
+      var endScale = 1 / item.ss;
+      var scale = 1 + (endScale - 1) * scaleEased;
+      // Stay centered while the clone is still hero-sized, then glide into
+      // the header position once it has mostly shrunk.
+      var moveRaw = clampNumber((raw - 0.55) / 0.45, 0, 1);
+      var moveEased = moveRaw * moveRaw * (3 - 2 * moveRaw);
+      var centered = (window.innerWidth - item.width * scale) / 2;
+      var x = centered + (item.tx - centered) * moveEased;
       var y = item.ty + (item.sy - item.ty) * left;
-      item.el.style.transform = 'translate3d(' + x.toFixed(2) + 'px,' + y.toFixed(2) + 'px,0) scale(' + scale.toFixed(4) + ')';
+      // Snap to the device pixel grid so the resting hero text is not
+      // resampled at a fractional offset (a major source of soft glyphs).
+      var dpr = window.devicePixelRatio || 1;
+      x = Math.round(x * dpr) / dpr;
+      y = Math.round(y * dpr) / dpr;
+      item.el.style.transform = 'translate3d(' + x.toFixed(3) + 'px,' + y.toFixed(3) + 'px,0) scale(' + scale.toFixed(4) + ')';
     });
     var hero = document.getElementById('home-hero');
     if (hero) hero.style.setProperty('--hero-progress', raw.toFixed(3));
@@ -3783,6 +3823,7 @@
     state.route = route;
     document.body.classList.remove('has-hero', 'hero-done', 'hero-pending');
     clearHeroMorph();
+    closeMenu();
     var firstRender = state.firstRender;
     state.firstRender = false;
     var seq = state.renderToken + 1;

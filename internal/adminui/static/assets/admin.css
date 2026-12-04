@@ -5842,3 +5842,271 @@ body {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* --------------------------------------------------------------------------
+   Mobile layout corrections
+   These rules intentionally sit at the end of the stylesheet: several
+   desktop overrides above are declared after the early responsive block,
+   so they would otherwise win on phones.
+   -------------------------------------------------------------------------- */
+
+@media (max-width: 1024px) {
+  .dashboard-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 860px) {
+  /* Put the editor before the metadata/protection cards on phones. */
+  .editor-form > .editor-bar { order: 0; }
+  .editor-form > .editor-heading { order: 1; }
+  .editor-form > .editor-workspace { order: 2; }
+  .editor-form > .editor-meta-card { order: 3; }
+  .editor-form > .editor-protection { order: 4; }
+  .editor-form > .editor-footer { order: 5; }
+  .editor-form > .form-error { order: 0; }
+
+  .editor-workspace-head {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 6px;
+    padding: 9px 12px;
+  }
+
+  .editor-shortcuts {
+    display: none;
+  }
+
+  .editor-toolbar {
+    gap: 1px;
+    padding: 6px 8px;
+  }
+
+  .editor-panes,
+  .editor-pane,
+  .editor-source > .float-field .editor-textarea {
+    min-height: 380px;
+  }
+
+  .editor-textarea {
+    min-height: 380px;
+    padding: 18px 16px 32px;
+    font-size: 13px;
+  }
+
+  .editor-preview {
+    padding: 20px 18px 32px;
+  }
+
+  .editor-workspace-foot {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .editor-meta-card .card-body,
+  .editor-protection .card-body {
+    padding: 16px;
+  }
+}
+
+@media (max-width: 640px) {
+  /* Show every settings tab instead of hiding the tail off-screen. */
+  .settings-tabs {
+    flex-wrap: wrap;
+    overflow: visible;
+  }
+
+  .settings-tab {
+    flex: 0 0 auto;
+    padding: 9px 12px;
+    font-size: 12.5px;
+  }
+
+  .settings-tabs {
+    padding: 4px;
+  }
+}
+
+@media (max-width: 620px) {
+  /* Search controls become a two-row form with a full-width status select. */
+  .filter-form {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    width: 100%;
+    gap: 8px;
+  }
+
+  .filter-form select.input {
+    grid-column: 1 / -1;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .filter-form .input,
+  .filter-form .input[type="search"] {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .filter-form .btn {
+    justify-self: stretch;
+    white-space: nowrap;
+  }
+
+  .toolbar-actions {
+    width: 100%;
+  }
+
+  /* Data tables become stacked, labelled rows instead of a clipped desktop grid. */
+  .table-wrap {
+    overflow: visible;
+  }
+
+  .data-table {
+    display: block;
+    min-width: 0;
+  }
+
+  .data-table thead {
+    display: none;
+  }
+
+  .data-table tbody {
+    display: block;
+  }
+
+  .data-table tr {
+    display: block;
+    padding: 13px 14px;
+    border-top: 1px solid var(--border);
+  }
+
+  .data-table tr:first-child {
+    border-top: 0;
+  }
+
+  .data-table tbody tr:hover td {
+    background: transparent;
+  }
+
+  .data-table td {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 14px;
+    width: 100%;
+    padding: 4px 0;
+    border: 0;
+    text-align: right;
+    font-size: 12.5px;
+  }
+
+  .data-table td::before {
+    content: attr(data-label);
+    flex: none;
+    color: var(--muted);
+    font-size: 11.5px;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    text-align: left;
+  }
+
+  .data-table td:first-child {
+    display: block;
+    padding: 0 0 7px;
+    text-align: left;
+    font-size: 14px;
+  }
+
+  .data-table td:first-child::before,
+  .data-table td.actions-col::before {
+    display: none;
+  }
+
+  .data-table .cell-stack {
+    align-items: flex-start;
+  }
+
+  .data-table .cell-title-link {
+    font-size: 14px;
+  }
+
+  .data-table td.actions-col {
+    display: block;
+    padding: 9px 0 0;
+    text-align: left;
+  }
+
+  .data-table td.actions-col .cell-actions {
+    justify-content: flex-start;
+    flex-wrap: wrap;
+  }
+
+  .data-table .comment-cell {
+    display: block;
+    text-align: left;
+  }
+
+  .data-table .comment-cell::before {
+    display: block;
+    margin-bottom: 4px;
+  }
+
+  .data-table .comment-text {
+    margin: 0;
+  }
+
+  /* The media drop zone is a row on desktop; stack it on a phone. */
+  .upload-zone {
+    flex-direction: column;
+    gap: 8px;
+    padding: 18px 15px;
+  }
+
+  .upload-zone strong {
+    max-width: 18rem;
+    font-size: 13.5px;
+    line-height: 1.5;
+  }
+
+  .upload-zone .muted.small {
+    max-width: 20rem;
+    line-height: 1.55;
+  }
+
+  .upload-zone > .btn {
+    margin-top: 2px;
+  }
+}
+
+/* Mobile media cards: a single column gives the path and its two action
+   buttons room to breathe. */
+@media (max-width: 520px) {
+  .media-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  .media-card {
+    min-width: 0;
+  }
+
+  .media-card-actions {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  .media-path {
+    flex: none;
+    width: 100%;
+    max-width: 100%;
+  }
+
+  .media-buttons {
+    justify-content: flex-end;
+  }
+}
