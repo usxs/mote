@@ -4,7 +4,7 @@ All notable changes to Mote are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project aims
 to use [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.4.8] - 2026-12-05
 
 ### Fixed
 
@@ -12,7 +12,8 @@ to use [Semantic Versioning](https://semver.org/).
   paths, so split frontend/backend deployments loaded them from the Pages
   origin and showed the SPA fallback instead of the image. Injected content now
   rewrites media `src`, `srcset`, `poster` and links to the backend origin.
-- RSS `content:encoded` now emits absolute `/media/...` URLs.
+- RSS feeds now include full `content:encoded` bodies, with absolute
+  `/media/...` URLs for readers that do not resolve them against the feed.
 
 ## [0.3.0] - 2026-12-03
 

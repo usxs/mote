@@ -62,7 +62,7 @@ func (s *Server) handleFeed(w http.ResponseWriter, r *http.Request) {
 		writeStoreError(w, err)
 		return
 	}
-	posts, _, err := st.ListPosts(r.Context(), store.ListOptions{Page: 1, Limit: 30}, true)
+	posts, _, err := st.ListPosts(r.Context(), store.ListOptions{Page: 1, Limit: 30, WithContent: true}, true)
 	if err != nil {
 		writeStoreError(w, err)
 		return

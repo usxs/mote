@@ -273,12 +273,13 @@ type PageMeta struct {
 
 // ListOptions is shared by public and admin list endpoints.
 type ListOptions struct {
-	Page     int
-	Limit    int
-	Query    string
-	Status   string
-	Category string // category slug
-	Tag      string // tag slug
+	Page        int
+	Limit       int
+	Query       string
+	Status      string
+	Category    string // category slug
+	Tag         string // tag slug
+	WithContent bool   // include rendered content (feeds, exports)
 }
 
 // Stats powers the admin dashboard.

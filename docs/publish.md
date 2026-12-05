@@ -53,7 +53,7 @@ chmod 600 .env.deploy
 binary 模式还需要：
 
 - `MOTE_BASE_IMAGE`：主机上已有的基础镜像，例如 `mote:0.4.6`
-- `MOTE_VERSION`：写入二进制的版本号，例如 `0.4.7`
+- `MOTE_VERSION`：写入二进制的版本号，例如 `0.4.8`
 - `MOTE_REMOTE_DATA_DIR`：生产数据目录，发布前会打 tar 快照
 - `MOTE_TARGET_ARCH`：默认 `auto`，根据远程 `uname -m` 选择 `amd64`/`arm64`
 
@@ -62,7 +62,7 @@ binary 模式还需要：
 ```bash
 MOTE_DEPLOY_MODE=binary
 MOTE_BASE_IMAGE=mote:0.4.6
-MOTE_VERSION=0.4.7
+MOTE_VERSION=0.4.8
 MOTE_SSH_HOST=192.168.100.1
 MOTE_SSH_USER=root
 MOTE_SSH_PORT=22

@@ -2,6 +2,7 @@ package store_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/usxs/mote/internal/config"
@@ -104,6 +105,13 @@ func TestPostLifecycle(t *testing.T) {
 	list, meta, err := st.ListPosts(ctx, store.ListOptions{Page: 1, Limit: 10}, true)
 	if err != nil || meta.Total != 1 || len(list) != 1 {
 		t.Fatalf("list posts: %v %+v %d", err, meta, len(list))
+	}
+	if list[0].ContentHTML != "" {
+		t.Fatalf("default list should omit content_html, got %q", list[0].ContentHTML)
+	}
+	full, _, err := st.ListPosts(ctx, store.ListOptions{Page: 1, Limit: 10, WithContent: true}, true)
+	if err != nil || len(full) != 1 || !strings.Contains(full[0].ContentHTML, "<strong>fast</strong>") {
+		t.Fatalf("list with content: %v %+v", err, full)
 	}
 	// Drafts must never leak to the public.
 	if _, err := st.CreatePost(ctx, store.PostInput{Title: "Draft", Content: "secret", Status: "draft"}); err != nil {

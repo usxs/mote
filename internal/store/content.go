@@ -267,7 +267,7 @@ func (s *Store) ListPosts(ctx context.Context, opt ListOptions, public bool) ([]
 		return nil, PageMeta{}, err
 	}
 
-	query := `SELECT ` + postSelectFields(false) + `
+	query := `SELECT ` + postSelectFields(opt.WithContent) + `
 		FROM posts p LEFT JOIN categories c ON c.id = p.category_id
 		WHERE ` + where + `
 		ORDER BY p.pinned DESC, p.published_at DESC, p.id DESC
@@ -280,7 +280,7 @@ func (s *Store) ListPosts(ctx context.Context, opt ListOptions, public bool) ([]
 	defer rows.Close()
 	var posts []Post
 	for rows.Next() {
-		p, err := scanPost(rows, false)
+		p, err := scanPost(rows, opt.WithContent)
 		if err != nil {
 			return nil, PageMeta{}, err
 		}
