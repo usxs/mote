@@ -10,10 +10,7 @@ Cloudflare Pages：
 git commit + push main
       │
       ▼
-GitHub Actions 构建镜像 ghcr.io/usxs/mote:sha-<commit>
-      │
-      ▼
-SSH 到 192.168.100.1：docker pull + compose up -d
+部署 Docker 后端（image 或 binary 模式）
       │
       ▼
 从生产 API 生成 frontend/snapshot.json
@@ -24,6 +21,14 @@ SSH 到 192.168.100.1：docker pull + compose up -d
       ▼
 检查首页 HTTP 状态
 ```
+
+后端有两种传输方式，由 `.env.deploy` 的 `MOTE_DEPLOY_MODE` 决定：
+
+- `image`（默认）：等待 GitHub Actions 构建 `ghcr.io/usxs/mote:sha-<commit>`，
+  然后 SSH 到主机 `docker pull` 并重建容器。
+- `binary`：本机交叉编译 Linux 二进制，`scp` 到主机，在主机上以现有
+  基础镜像构建新镜像并切换 Compose。适合 192.168.100.1 这种没有
+  镜像仓库登录、但已有 `mote:0.4.6` 基础镜像的小主机。
 
 任何一步失败都会停止，旧容器和旧 Pages 部署保持在线。
 
@@ -40,31 +45,46 @@ chmod 600 .env.deploy
 
 - `MOTE_SSH_HOST`、`MOTE_SSH_USER`、`MOTE_SSH_PORT`
 - `MOTE_SSH_KEY`（推荐）或确保 ssh-agent 里有已授权到主机的密钥
-- `MOTE_DIR`（可留空，脚本会从容器 label 自动探测 Compose 目录）
+- `MOTE_DIR`（默认 `/opt/mote`）
+- `MOTE_DEPLOY_MODE`（`image` 或 `binary`）
 - `CLOUDFLARE_API_TOKEN`
 - `CLOUDFLARE_ACCOUNT_ID`
+
+binary 模式还需要：
+
+- `MOTE_BASE_IMAGE`：主机上已有的基础镜像，例如 `mote:0.4.6`
+- `MOTE_VERSION`：写入二进制的版本号，例如 `0.4.7`
+- `MOTE_REMOTE_DATA_DIR`：生产数据目录，发布前会打 tar 快照
+- `MOTE_TARGET_ARCH`：默认 `auto`，根据远程 `uname -m` 选择 `amd64`/`arm64`
 
 ### 2. SSH 到生产主机
 
 生产 Mote 运行在局域网主机 `192.168.100.1:8787`，由 Cloudflare Tunnel
-`mote-api` 回源。发布脚本只通过 SSH 执行 `docker pull` 和
-`docker compose up -d`，不会暴露 Docker socket 或 SSH 到公网。
+`mote-api` 回源。发布脚本只通过 SSH 执行 Docker 命令，不会暴露 Docker
+socket 或 SSH 到公网。
 
 需要满足：
 
-1. 本机公钥已加入目标主机的 `authorized_keys`。
+1. 本机公钥已加入目标主机的 `authorized_keys`。OpenWrt/Dropbear 主机
+   通常读取 `/etc/dropbear/authorized_keys`，不是 `/root/.ssh/authorized_keys`。
 2. 目标主机有 Docker 和 Docker Compose v2。
 3. 目标主机上的 Compose 项目容器名为 `mote`，或显式设置 `MOTE_DIR`。
-4. 目标主机能拉取 GHCR 镜像；若镜像是私有的，先在主机上
-   `docker login ghcr.io`。公开仓库也可以把 package 设为 Public：
-   GitHub → 你的头像 → Packages → `mote` → Package settings →
-   Change visibility → Public。
+4. image 模式要求目标主机能拉取 GHCR 镜像；binary 模式只要求基础镜像
+   已存在。
 
 可以先用下面的命令验证，成功后再发布：
 
 ```bash
 ssh -i /path/to/key root@192.168.100.1 'docker compose version && docker ps --filter name=mote'
 ```
+
+binary 模式每次会：
+
+1. 交叉编译 `linux/<arch>` 静态二进制；
+2. 备份数据目录和 `docker-compose.yml`；
+3. 上传二进制并在主机上构建 `mote:<version>-<commit>`；
+4. 切换 Compose 的 `image:` 并 `docker compose up -d --force-recreate`；
+5. 健康检查失败时自动恢复旧 Compose 文件并重启旧镜像。
 
 ### 3. Cloudflare API Token
 
@@ -85,7 +105,7 @@ make deploy-pages
 
 `deploy-pages.sh` 会检测登录状态；CI 或无人值守环境仍建议使用 API Token。
 
-### 4. GitHub 镜像构建
+### 4. GitHub 镜像构建（image 模式）
 
 `.github/workflows/image.yml` 在每次推送 `main` 时构建：
 
@@ -94,9 +114,9 @@ ghcr.io/usxs/mote:latest
 ghcr.io/usxs/mote:sha-<完整 commit SHA>
 ```
 
-发布脚本等待精确的 `sha-<commit>` 镜像出现后再部署，避免 `latest` 还没
-更新就重启容器。该 workflow 使用仓库自带的 `GITHUB_TOKEN` 推送 GHCR，
-不需要额外 secret。
+image 模式会等待精确的 `sha-<commit>` 镜像出现后再部署，避免 `latest`
+还没更新就重启容器。该 workflow 使用仓库自带的 `GITHUB_TOKEN` 推送
+GHCR，不需要额外 secret。binary 模式不依赖这个 workflow。
 
 ## 日常发布
 
@@ -117,7 +137,7 @@ make publish MSG="feat: 首页增加离线提示"
 3. `git add -A`，有改动则提交。
 4. 推送到 `origin main`；默认 SSH 失败时自动改用
    `ssh.github.com:443`。
-5. 等待 `image` workflow 构建并部署 Docker 后端。
+5. 按 `MOTE_DEPLOY_MODE` 部署 Docker 后端（image 模式会等待 workflow）。
 6. 从 `https://api.starspace.cc/api/v1/snapshot` 更新
    `frontend/snapshot.json`，有变化则提交并推送。
 7. 构建 `dist/pages` 并上传到 Cloudflare Pages。
@@ -162,8 +182,10 @@ Dashboard 手工上传。
 
 | 现象 | 处理 |
 | --- | --- |
-| `Permission denied (publickey,password)` | 确认公钥已写入目标主机，或设置 `MOTE_SSH_KEY`；当前 root/xingyu 的旧密钥都被拒绝，需要重新授权 |
-| 等待镜像超时 | 打开 GitHub Actions 的 `image` workflow，确认构建成功、GHCR 包可见 |
+| `Permission denied (publickey,password)` | 确认公钥已写入目标主机（Dropbear 常用 `/etc/dropbear/authorized_keys`），或设置 `MOTE_SSH_KEY` |
+| 等待镜像超时 | 仅 image 模式；打开 GitHub Actions 的 `image` workflow，确认构建成功、GHCR 包可见 |
+| binary 模式找不到基础镜像 | 在主机上 `docker images` 确认 `MOTE_BASE_IMAGE` 存在，或改成实际标签 |
+| binary 模式构建后容器起不来 | 看 `docker logs --tail 100 mote`；脚本已自动回滚 Compose，旧镜像应仍在 |
 | `docker compose` 找不到 | 目标主机安装 Compose v2，或设置 `MOTE_DIR` |
 | Pages 401/403 | 检查 `CLOUDFLARE_API_TOKEN` 是否有 Pages Edit 权限，账号 ID 是否正确 |
 | Pages 部署成功但内容旧 | 确认 Wrangler 上传的是 `dist/pages`；浏览器缓存可强刷 |

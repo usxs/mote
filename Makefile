@@ -35,7 +35,7 @@ snapshot: ## Export frontend/snapshot.json from a running instance
 pages: ## Build the Cloudflare Pages upload directory into dist/pages
 	bash ./scripts/pages-build.sh
 
-deploy-backend: ## Pull the current commit image and recreate the Docker container
+deploy-backend: ## Deploy the backend (image or binary mode from .env.deploy)
 	bash ./scripts/deploy-backend.sh
 
 deploy-pages: ## Build and deploy the frontend to Cloudflare Pages

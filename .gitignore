@@ -21,6 +21,7 @@ frontend/assets/config.js
 !/.env.example
 !/.env.deploy.example
 /.deploy/
+/.deploy-tmp/
 /.wrangler/
 *.pem
 *.key
