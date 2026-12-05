@@ -56,7 +56,9 @@ chmod 600 .env.deploy
 2. 目标主机有 Docker 和 Docker Compose v2。
 3. 目标主机上的 Compose 项目容器名为 `mote`，或显式设置 `MOTE_DIR`。
 4. 目标主机能拉取 GHCR 镜像；若镜像是私有的，先在主机上
-   `docker login ghcr.io`。
+   `docker login ghcr.io`。公开仓库也可以把 package 设为 Public：
+   GitHub → 你的头像 → Packages → `mote` → Package settings →
+   Change visibility → Public。
 
 可以先用下面的命令验证，成功后再发布：
 

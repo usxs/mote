@@ -19,6 +19,10 @@ fi
 MOTE_PAGES_PROJECT="${MOTE_PAGES_PROJECT:-starspace}"
 MOTE_PAGES_BRANCH="${MOTE_PAGES_BRANCH:-main}"
 
+if [ "${CLOUDFLARE_ACCOUNT_ID:-}" = "your-cloudflare-account-id" ]; then
+  unset CLOUDFLARE_ACCOUNT_ID
+fi
+
 if command -v wrangler >/dev/null 2>&1; then
   WRANGLER=(wrangler)
 else
