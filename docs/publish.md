@@ -172,6 +172,10 @@ make snapshot BASE=https://api.starspace.cc
 
 ### Pages 构建目录
 
+`deploy-pages.sh` 会从 `dist/pages` 目录内运行 Wrangler，确保
+`functions/_middleware.js` 一并打包，`/sitemap.xml` 与 `/robots.txt`
+由 Pages Functions 代理到后端。
+
 `tools/pagesbundle` 会：
 
 - 复制 `frontend/`，但排除本地 `config.js`；

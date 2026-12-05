@@ -47,7 +47,11 @@ fi
 bash ./scripts/pages-build.sh "$ROOT/dist/pages"
 
 echo "部署 $ROOT/dist/pages -> Pages 项目 $MOTE_PAGES_PROJECT ($MOTE_PAGES_BRANCH)"
-"${WRANGLER[@]}" pages deploy "$ROOT/dist/pages" \
-  --project-name "$MOTE_PAGES_PROJECT" \
-  --branch "$MOTE_PAGES_BRANCH" \
-  --commit-dirty=true
+# Run from the output directory so Wrangler also picks up functions/.
+(
+  cd "$ROOT/dist/pages"
+  "${WRANGLER[@]}" pages deploy . \
+    --project-name "$MOTE_PAGES_PROJECT" \
+    --branch "$MOTE_PAGES_BRANCH" \
+    --commit-dirty=true
+)
