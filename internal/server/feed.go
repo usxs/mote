@@ -29,6 +29,25 @@ func rfc1123(unix int64) string {
 
 func xmlEscape(s string) string { return html.EscapeString(s) }
 
+// absoluteMediaHTML rewrites root-relative /media/ links so feed readers, which
+// may not resolve them against the feed URL, load images from the backend.
+func absoluteMediaHTML(content, base string) string {
+	base = strings.TrimRight(strings.TrimSpace(base), "/")
+	if base == "" {
+		return content
+	}
+	content = strings.ReplaceAll(content, `src="/media/`, `src="`+base+`/media/`)
+	content = strings.ReplaceAll(content, `href="/media/`, `href="`+base+`/media/`)
+	return content
+}
+
+func (s *Server) feedMediaBase(r *http.Request, sc SiteConfig) string {
+	if base := strings.TrimRight(strings.TrimSpace(sc.BackendURL), "/"); base != "" {
+		return base
+	}
+	return strings.TrimRight(requestBaseURL(r), "/")
+}
+
 func cdata(s string) string {
 	return "<![CDATA[" + strings.ReplaceAll(s, "]]>", "]]]]><![CDATA[>") + "]]>"
 }
@@ -49,6 +68,7 @@ func (s *Server) handleFeed(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	base := s.feedBase(r)
+	mediaBase := s.feedMediaBase(r, sc)
 	var b bytes.Buffer
 	b.WriteString(`<?xml version="1.0" encoding="UTF-8"?>` + "\n")
 	b.WriteString(`<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:content="http://purl.org/rss/1.0/modules/content/">` + "\n")
@@ -75,7 +95,7 @@ func (s *Server) handleFeed(w http.ResponseWriter, r *http.Request) {
 		}
 		b.WriteString("    <description>" + cdata(desc) + "</description>\n")
 		if p.ContentHTML != "" {
-			b.WriteString("    <content:encoded>" + cdata(p.ContentHTML) + "</content:encoded>\n")
+			b.WriteString("    <content:encoded>" + cdata(absoluteMediaHTML(p.ContentHTML, mediaBase)) + "</content:encoded>\n")
 		}
 		for _, t := range p.Tags {
 			b.WriteString("    <category>" + xmlEscape(t.Name) + "</category>\n")

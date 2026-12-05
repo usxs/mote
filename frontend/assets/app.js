@@ -2739,9 +2739,43 @@
     });
   }
 
+  function isBackendMedia(value) {
+    return Boolean(BACKEND && cfg.apiBase && String(value || '').indexOf('/media/') === 0);
+  }
+
+  function rewriteSrcset(value) {
+    return String(value || '').split(',').map(function (part) {
+      var bits = part.trim().split(/\s+/);
+      if (bits[0] && isBackendMedia(bits[0])) bits[0] = BACKEND + bits[0];
+      return bits.join(' ');
+    }).join(', ');
+  }
+
+  // 正文 HTML 由后端渲染，媒体地址是 /media/... 的根相对路径。前后端分域部署
+  // 时浏览器会把它解析到前端域名，因此注入后统一改写到后端域名。
+  function rewriteContentUrls(root) {
+    if (!BACKEND || !cfg.apiBase) return;
+    Array.prototype.forEach.call(root.querySelectorAll('img[src], source[src], video[src], audio[src]'), function (node) {
+      var src = node.getAttribute('src');
+      if (isBackendMedia(src)) node.setAttribute('src', BACKEND + src);
+    });
+    Array.prototype.forEach.call(root.querySelectorAll('img[srcset], source[srcset]'), function (node) {
+      var set = node.getAttribute('srcset');
+      if (set && set.indexOf('/media/') !== -1) node.setAttribute('srcset', rewriteSrcset(set));
+    });
+    Array.prototype.forEach.call(root.querySelectorAll('video[poster]'), function (node) {
+      var poster = node.getAttribute('poster');
+      if (isBackendMedia(poster)) node.setAttribute('poster', BACKEND + poster);
+    });
+    Array.prototype.forEach.call(root.querySelectorAll('a[href^="/media/"]'), function (link) {
+      link.setAttribute('href', BACKEND + link.getAttribute('href'));
+    });
+  }
+
   function enhanceContent(root) {
     if (!root) return;
     root.classList.add('rich-content');
+    rewriteContentUrls(root);
     var images = root.querySelectorAll('img');
     Array.prototype.forEach.call(images, function (img) {
       img.setAttribute('loading', 'lazy');

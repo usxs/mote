@@ -6,6 +6,14 @@ to use [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Public posts rendered `content_html` images with root-relative `/media/...`
+  paths, so split frontend/backend deployments loaded them from the Pages
+  origin and showed the SPA fallback instead of the image. Injected content now
+  rewrites media `src`, `srcset`, `poster` and links to the backend origin.
+- RSS `content:encoded` now emits absolute `/media/...` URLs.
+
 ## [0.3.0] - 2026-12-03
 
 ### Added
