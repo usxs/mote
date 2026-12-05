@@ -83,7 +83,8 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
-body.modal-open {
+body.modal-open,
+body.lightbox-open {
   overflow: hidden;
 }
 
@@ -3262,6 +3263,110 @@ select.input {
   align-items: center;
   gap: 1px;
   flex: none;
+}
+
+/* ---------- 媒体图片灯箱 ---------- */
+
+.media-thumb img {
+  cursor: zoom-in;
+}
+
+.media-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 1100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: clamp(16px, 4vw, 52px);
+  background: rgba(8, 14, 20, 0.92);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  animation: fade-in 0.16s ease both;
+}
+
+.media-lightbox-figure {
+  max-width: min(92vw, 1400px);
+  max-height: calc(100vh - 96px);
+  margin: 0;
+}
+
+.media-lightbox-image {
+  display: block;
+  max-width: 100%;
+  max-height: calc(100vh - 96px);
+  margin: 0 auto;
+  border-radius: 6px;
+  box-shadow: 0 30px 80px -20px rgba(0, 0, 0, 0.8);
+  object-fit: contain;
+  cursor: default;
+}
+
+.media-lightbox-close {
+  position: absolute;
+  top: 16px;
+  right: 18px;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+  font-size: 26px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.media-lightbox-close:hover {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.media-lightbox-nav {
+  position: absolute;
+  top: 50%;
+  width: 46px;
+  height: 46px;
+  padding: 0;
+  transform: translateY(-50%);
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+  font-size: 30px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.media-lightbox-nav:hover {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.media-lightbox-nav--prev { left: 14px; }
+.media-lightbox-nav--next { right: 14px; }
+
+.media-lightbox-counter {
+  position: absolute;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  margin: 0;
+  color: rgba(255, 255, 255, 0.72);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+}
+
+.media-lightbox-counter:empty {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  .media-lightbox { padding: 12px; }
+  .media-lightbox-figure,
+  .media-lightbox-image { max-height: calc(100vh - 120px); }
+  .media-lightbox-nav { width: 38px; height: 38px; font-size: 24px; }
+  .media-lightbox-nav--prev { left: 6px; }
+  .media-lightbox-nav--next { right: 6px; }
 }
 
 /* --------------------------------------------------------------------------

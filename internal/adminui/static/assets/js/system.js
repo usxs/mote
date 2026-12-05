@@ -188,6 +188,114 @@ function mediaHash({ page = 1, q = '' } = {}) {
 
 const ACCEPTED_MEDIA = 'image/jpeg,image/png,image/gif,image/webp,image/avif,application/pdf';
 
+let mediaLightbox = null;
+
+function closeMediaLightbox() {
+  if (!mediaLightbox) return;
+  const current = mediaLightbox;
+  mediaLightbox = null;
+  current.overlay.remove();
+  document.body.classList.remove('lightbox-open');
+  document.removeEventListener('keydown', current.onKeyDown, true);
+  window.removeEventListener('hashchange', current.onHashChange);
+  if (current.previous && typeof current.previous.focus === 'function') {
+    try { current.previous.focus({ preventScroll: true }); } catch { /* ignore */ }
+  }
+}
+
+function openMediaLightbox(items, index = 0) {
+  if (!Array.isArray(items) || !items.length) return;
+  closeMediaLightbox();
+
+  const total = items.length;
+  let current = Math.max(0, Math.min(index, total - 1));
+
+  const overlay = h('div', {
+    class: 'media-lightbox',
+    role: 'dialog',
+    'aria-modal': 'true',
+    'aria-label': '图片预览',
+  });
+  const figure = h('figure', { class: 'media-lightbox-figure' });
+  const image = h('img', { class: 'media-lightbox-image', alt: '', decoding: 'async' });
+  figure.append(image);
+  const counter = h('p', { class: 'media-lightbox-counter', 'aria-live': 'polite' });
+  const closeBtn = h('button', {
+    type: 'button',
+    class: 'media-lightbox-close',
+    'aria-label': '关闭图片预览',
+  }, '×');
+  const prevBtn = h('button', {
+    type: 'button',
+    class: 'media-lightbox-nav media-lightbox-nav--prev',
+    'aria-label': '上一张',
+  }, '‹');
+  const nextBtn = h('button', {
+    type: 'button',
+    class: 'media-lightbox-nav media-lightbox-nav--next',
+    'aria-label': '下一张',
+  }, '›');
+  overlay.append(figure, counter, closeBtn, prevBtn, nextBtn);
+
+  const render = () => {
+    const item = items[current];
+    if (!item) return;
+    image.src = item.src;
+    image.alt = item.alt || '';
+    counter.textContent = total > 1 ? `${current + 1} / ${total}` : '';
+    prevBtn.hidden = total < 2;
+    nextBtn.hidden = total < 2;
+  };
+
+  const move = (delta) => {
+    if (total < 2) return;
+    current = (current + delta + total) % total;
+    render();
+  };
+
+  const onKeyDown = (event) => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      closeMediaLightbox();
+    } else if (event.key === 'ArrowLeft') {
+      event.preventDefault();
+      move(-1);
+    } else if (event.key === 'ArrowRight') {
+      event.preventDefault();
+      move(1);
+    } else if (event.key === 'Tab') {
+      const buttons = [closeBtn, prevBtn, nextBtn].filter((btn) => !btn.hidden);
+      const first = buttons[0];
+      const last = buttons[buttons.length - 1];
+      if (event.shiftKey && (document.activeElement === first || !overlay.contains(document.activeElement))) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    }
+  };
+
+  const onHashChange = () => closeMediaLightbox();
+
+  closeBtn.addEventListener('click', closeMediaLightbox);
+  prevBtn.addEventListener('click', () => move(-1));
+  nextBtn.addEventListener('click', () => move(1));
+  overlay.addEventListener('click', (event) => {
+    if (event.target === overlay || event.target === figure) closeMediaLightbox();
+  });
+
+  const previous = document.activeElement;
+  document.body.append(overlay);
+  document.body.classList.add('lightbox-open');
+  document.addEventListener('keydown', onKeyDown, true);
+  window.addEventListener('hashchange', onHashChange);
+  mediaLightbox = { overlay, onKeyDown, onHashChange, previous };
+  render();
+  closeBtn.focus({ preventScroll: true });
+}
+
 export async function mediaPage({ query, ctx }) {
   const page = Math.max(1, parseInt(query.get('page') || '1', 10) || 1);
   const q = (query.get('q') || '').trim();
@@ -320,13 +428,23 @@ export async function mediaPage({ query, ctx }) {
     }
   }
 
+  const imageItems = [];
+  const imageIndexes = new Map();
+  items.forEach((item) => {
+    if (!/^image\//i.test(item.mime || '')) return;
+    const src = safeHref(item.path);
+    if (!src) return;
+    imageIndexes.set(item.id, imageItems.length);
+    imageItems.push({ src, alt: item.filename || '' });
+  });
+
   const grid = h('div', { class: 'media-grid' }, items.map((item) => {
     const image = /^image\//i.test(item.mime || '');
     const href = safeHref(item.path);
     const variants = Array.isArray(item.variants) ? item.variants : [];
     const srcset = variants.map((variant) => `${variant.path} ${variant.width}w`).join(', ');
     const preview = image
-      ? h('a', { class: 'media-thumb', href, target: '_blank', rel: 'noopener noreferrer', title: '查看大图' },
+      ? h('a', { class: 'media-thumb', href, title: '查看大图' },
         h('img', {
           src: item.thumbnail || item.path,
           srcset: srcset || null,
@@ -338,6 +456,15 @@ export async function mediaPage({ query, ctx }) {
       : h('a', { class: 'media-thumb media-thumb-file', href, target: '_blank', rel: 'noopener noreferrer', title: '打开文件' },
         svgIcon('file'),
         h('span', { class: 'media-ext' }, (item.filename || '').split('.').pop().toUpperCase() || 'FILE'));
+
+    if (image) {
+      preview.addEventListener('click', (event) => {
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        const index = imageIndexes.get(item.id);
+        openMediaLightbox(imageItems, index === undefined ? 0 : index);
+      });
+    }
 
     const copyBtn = button('复制路径', {
       size: 'sm',
