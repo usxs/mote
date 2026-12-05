@@ -7,13 +7,13 @@ Cloudflare Pages：
 测试 / 密钥扫描
       │
       ▼
-git commit + push main
+从当前生产 API 生成 frontend/snapshot.json
+      │
+      ▼
+git commit + push main（代码 + 快照）
       │
       ▼
 部署 Docker 后端（image 或 binary 模式）
-      │
-      ▼
-从生产 API 生成 frontend/snapshot.json
       │
       ▼
 构建 dist/pages 并用 Wrangler 上传到 Cloudflare Pages
@@ -149,14 +149,17 @@ make publish MSG="feat: 首页增加离线提示"
 
 1. 运行 `go test ./...`、`go vet ./...`、`node --check frontend/assets/app.js`。
 2. 扫描敏感文件、私钥、Cloudflare token、GitHub token。
-3. `git add -A`，有改动则提交。
-4. 推送到 `origin main`；默认 SSH 失败时自动改用
+3. 从当前生产 API 更新 `frontend/snapshot.json`；失败时保留旧快照。
+4. `git add -A`，有改动则提交。
+5. 推送到 `origin main`；默认 SSH 失败时自动改用
    `ssh.github.com:443`。
-5. 按 `MOTE_DEPLOY_MODE` 部署 Docker 后端（image 模式会等待 workflow）。
-6. 从 `https://api.starspace.cc/api/v1/snapshot` 更新
-   `frontend/snapshot.json`，有变化则提交并推送。
+6. 按 `MOTE_DEPLOY_MODE` 部署 Docker 后端（image 模式会等待 workflow）。
 7. 构建 `dist/pages` 并上传到 Cloudflare Pages。
 8. 检查首页是否返回 200。
+
+快照在部署新后端之前生成，因此一次发布只产生一个提交，后端和 Pages
+使用同一个 commit。首次部署、生产 API 还没有 `/api/v1/snapshot` 时，
+会保留旧快照并继续；升级后再次发布即可刷新。
 
 ## 分步执行
 

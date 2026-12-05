@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # One-command local publish:
 #   1. run tests and a secret scan
-#   2. commit and push to GitHub
-#   3. wait for the image workflow, deploy the Docker backend
-#   4. refresh the offline snapshot
+#   2. refresh the offline snapshot from the current production API
+#   3. commit and push to GitHub
+#   4. deploy the Docker backend
 #   5. build and deploy the Cloudflare Pages frontend
 #
 # Usage:
@@ -50,7 +50,16 @@ if command -v node >/dev/null 2>&1; then
 fi
 git diff --check
 
-echo "== 2/5 提交并推送 =="
+if [ "${MOTE_GENERATE_SNAPSHOT:-1}" = "1" ]; then
+  echo "== 2/5 更新离线快照 =="
+  if ! make snapshot BASE="$API_BASE"; then
+    echo "警告：快照更新失败，保留旧快照并继续。" >&2
+  fi
+else
+  echo "== 2/5 已跳过快照更新（MOTE_GENERATE_SNAPSHOT=0） =="
+fi
+
+echo "== 3/5 提交并推送 =="
 git add -A
 if ! git diff --cached --quiet; then
   git commit -m "$MSG"
@@ -61,27 +70,10 @@ bash ./scripts/check-secrets.sh --staged
 push_main
 
 if [ "${MOTE_DEPLOY_BACKEND:-1}" = "1" ]; then
-  echo "== 3/5 部署 Docker 后端 =="
+  echo "== 4/5 部署 Docker 后端 =="
   bash ./scripts/deploy-backend.sh
 else
-  echo "== 3/5 已跳过后端部署（MOTE_DEPLOY_BACKEND=0） =="
-fi
-
-if [ "${MOTE_GENERATE_SNAPSHOT:-1}" = "1" ]; then
-  echo "== 4/5 更新离线快照 =="
-  if make snapshot BASE="$API_BASE"; then
-    if ! git diff --quiet -- frontend/snapshot.json; then
-      git add frontend/snapshot.json
-      git commit -m "chore: refresh offline snapshot"
-      push_main
-    else
-      echo "快照没有变化。"
-    fi
-  else
-    echo "警告：快照更新失败，保留旧快照并继续。" >&2
-  fi
-else
-  echo "== 4/5 已跳过快照更新（MOTE_GENERATE_SNAPSHOT=0） =="
+  echo "== 4/5 已跳过后端部署（MOTE_DEPLOY_BACKEND=0） =="
 fi
 
 if [ "${MOTE_DEPLOY_PAGES:-1}" = "1" ]; then
