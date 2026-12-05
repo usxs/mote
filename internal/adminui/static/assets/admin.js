@@ -1153,7 +1153,6 @@ function renderShell() {
   const topbar = h('header', { class: 'topbar' },
     h('div', { class: 'topbar-left' }, menuBtn,
       h('div', { class: 'topbar-heading' },
-        h('span', { class: 'topbar-kicker' }, '管理后台'),
         titleEl,
         subtitleEl)),
     h('div', { class: 'topbar-actions' },

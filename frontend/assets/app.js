@@ -2865,32 +2865,6 @@
     return el('span', 'meta-item', text);
   }
 
-  function buildNeighborNav(neighbors) {
-    if (!neighbors) return null;
-    var prev = neighbors.prev;
-    var next = neighbors.next;
-    if (!prev && !next) return null;
-
-    var nav = el('nav', 'post-nav');
-    nav.setAttribute('aria-label', '上一篇与下一篇');
-
-    function addNeighbor(item, label, direction, placeholder) {
-      if (!item || !item.slug) {
-        if (placeholder) nav.append(el('div', 'post-nav-link post-nav-placeholder'));
-        return;
-      }
-      var link = el('a', 'post-nav-link' + (direction === 'next' ? ' post-nav-link--next' : ''));
-      link.href = '/post/' + encodeURIComponent(item.slug);
-      link.append(el('span', 'post-nav-label', label));
-      link.append(el('span', 'post-nav-title', item.title || '未命名文章'));
-      nav.append(link);
-    }
-
-    addNeighbor(prev, '上一篇', 'prev', Boolean(next));
-    addNeighbor(next, '下一篇', 'next', Boolean(prev));
-    return nav;
-  }
-
   async function renderPost(route, ctx) {
     var payload;
     try {
@@ -3017,13 +2991,6 @@
       }
       enhanceContent(prose);
       article.append(prose);
-    }
-
-    var neighborNav = buildNeighborNav(meta.neighbors);
-    if (neighborNav) {
-      var footer = el('footer', 'article-footer');
-      footer.append(neighborNav);
-      article.append(footer);
     }
 
     var container = el('div', 'container');

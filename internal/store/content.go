@@ -267,10 +267,15 @@ func (s *Store) ListPosts(ctx context.Context, opt ListOptions, public bool) ([]
 		return nil, PageMeta{}, err
 	}
 
+	orderBy := "p.pinned DESC, p.published_at DESC, p.id DESC"
+	if !public {
+		// 后台按更新时间排序，让刚编辑过的草稿（published_at=0）也能出现在第一页。
+		orderBy = "p.pinned DESC, p.updated_at DESC, p.id DESC"
+	}
 	query := `SELECT ` + postSelectFields(opt.WithContent) + `
 		FROM posts p LEFT JOIN categories c ON c.id = p.category_id
 		WHERE ` + where + `
-		ORDER BY p.pinned DESC, p.published_at DESC, p.id DESC
+		ORDER BY ` + orderBy + `
 		LIMIT ? OFFSET ?`
 	args = append(args, limit, (page-1)*limit)
 	rows, err := s.db.QueryContext(ctx, query, args...)

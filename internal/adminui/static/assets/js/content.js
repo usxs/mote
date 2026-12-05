@@ -368,7 +368,8 @@ function postsHash({ page = 1, status = '', q = '' } = {}) {
 
 export async function postsPage({ query, ctx }) {
   const page = Math.max(1, parseInt(query.get('page') || '1', 10) || 1);
-  const status = query.get('status') || '';
+  const rawStatus = query.get('status') || '';
+  const status = rawStatus === 'draft' || rawStatus === 'published' ? rawStatus : '';
   const q = (query.get('q') || '').trim();
 
   const params = new URLSearchParams({ page: String(page), limit: '20' });
@@ -486,25 +487,33 @@ function parsePostForm({
   titleField, titleInput, slugInput, excerptField, excerptInput, contentInput,
   coverInput, categorySelect, tagsInput, statusSelect, publishedInput,
   pinnedField, commentsField, hiddenField, encryptedField, encHintInput, encPasswordInput,
-}) {
-  setFieldError(titleField, '');
-  setFieldError(excerptField, '');
+}, { silent = false } = {}) {
+  if (!silent) {
+    setFieldError(titleField, '');
+    setFieldError(excerptField, '');
+  }
 
   const title = titleInput.value.trim();
   if (!title) {
-    setFieldError(titleField, '请输入文章标题。');
-    titleInput.focus();
+    if (!silent) {
+      setFieldError(titleField, '请输入文章标题。');
+      titleInput.focus();
+    }
     throw new Error('请填写文章标题。');
   }
   if (Array.from(title).length > 200) {
-    setFieldError(titleField, '标题不能超过 200 个字符。');
-    titleInput.focus();
+    if (!silent) {
+      setFieldError(titleField, '标题不能超过 200 个字符。');
+      titleInput.focus();
+    }
     throw new Error('标题过长。');
   }
   const excerpt = excerptInput.value.trim();
   if (Array.from(excerpt).length > 500) {
-    setFieldError(excerptField, '摘要不能超过 500 个字符。');
-    excerptInput.focus();
+    if (!silent) {
+      setFieldError(excerptField, '摘要不能超过 500 个字符。');
+      excerptInput.focus();
+    }
     throw new Error('摘要过长。');
   }
 
@@ -528,8 +537,8 @@ function parsePostForm({
 }
 
 export async function postEditorPage({ params, ctx }) {
-  const editing = Boolean(params.id);
-  const postId = editing ? params.id : null;
+  let editing = Boolean(params.id);
+  let postId = editing ? params.id : null;
 
   const [categoriesRes, postRes] = await Promise.all([
     api('/api/admin/categories'),
@@ -610,6 +619,7 @@ export async function postEditorPage({ params, ctx }) {
   const statusSelect = h('select', { class: 'input' },
     option('draft', '草稿', !post || post.status === 'draft'),
     option('published', '已发布', Boolean(post && post.status === 'published')));
+  statusSelect.value = post ? post.status : 'draft';
 
   const publishedInput = h('input', {
     class: 'input',
@@ -891,25 +901,33 @@ export async function postEditorPage({ params, ctx }) {
 
   const saveState = h('span', { class: 'save-state' }, editing ? '已保存' : '尚未保存');
   const topSaveBtn = button('保存文章', { variant: 'primary', icon: 'check', type: 'submit' });
+  const publishBtn = button('发布', {
+    variant: 'secondary',
+    icon: 'spark',
+    onClick: () => { saveArticle({ statusOverride: 'published' }); },
+  });
   const deleteBtn = editing
     ? button('删除', { variant: 'danger', icon: 'trash', onClick: handleDelete })
     : null;
 
+  const barContext = h('span', { class: 'editor-bar-context' }, editing ? '编辑文章' : '新建文章');
   const topbar = h('div', { class: 'editor-bar' },
     h('div', { class: 'editor-bar-left' },
       h('a', { class: 'editor-back', href: '#/posts' }, svgIcon('arrow-left'), h('span', {}, '返回列表')),
       h('span', { class: 'editor-bar-divider', 'aria-hidden': 'true' }),
-      h('span', { class: 'editor-bar-context' }, editing ? '编辑文章' : '新建文章'),
+      barContext,
       saveState),
-    h('div', { class: 'editor-bar-right' }, deleteBtn, topSaveBtn));
+    h('div', { class: 'editor-bar-right' }, deleteBtn, publishBtn, topSaveBtn));
 
+  const eyebrow = h('p', { class: 'eyebrow' }, editing ? '编辑文章' : '新建稿件');
+  const headingSub = h('p', { class: 'editor-heading-sub' },
+    editing && post
+      ? `最后更新于 ${formatDateTime(post.updated_at)}`
+      : '写好之后，随时可以回到这里继续。');
   const heading = h('div', { class: 'editor-heading' },
-    h('p', { class: 'eyebrow' }, editing ? '编辑文章' : '新建稿件'),
+    eyebrow,
     titleField,
-    h('p', { class: 'editor-heading-sub' },
-      editing && post
-        ? `最后更新于 ${formatDateTime(post.updated_at)}`
-        : '写好之后，随时可以回到这里继续。'));
+    headingSub);
 
   const bottomSaveBtn = button('保存文章', { variant: 'primary', icon: 'check', type: 'submit' });
   const footer = h('div', { class: 'editor-footer' },
@@ -924,16 +942,33 @@ export async function postEditorPage({ params, ctx }) {
   uploadPanel.attachDropTarget(form);
 
   let dirty = false;
+  let saving = false;
+  let changeSeq = 0;
+
+  const setSaveState = (text, stateClass = '') => {
+    saveState.textContent = text;
+    saveState.className = stateClass ? `save-state ${stateClass}` : 'save-state';
+  };
+
   const markDirty = () => {
-    if (dirty) return;
     dirty = true;
-    saveState.textContent = '有未保存的修改';
-    saveState.className = 'save-state is-dirty';
+    changeSeq += 1;
+    if (!saving) setSaveState('有未保存的修改', 'is-dirty');
   };
   form.addEventListener('input', (event) => {
     if (event.target !== contentInput) markDirty();
   });
   form.addEventListener('change', markDirty);
+
+  function applySavedPost() {
+    if (!post) return;
+    if (document.activeElement !== slugInput) slugInput.value = post.slug || '';
+    if (document.activeElement !== publishedInput) publishedInput.value = tsToLocalInput(post.published_at);
+    if (document.activeElement !== statusSelect) {
+      statusSelect.value = post.status === 'published' ? 'published' : 'draft';
+    }
+    headingSub.textContent = `最后更新于 ${formatDateTime(post.updated_at)}`;
+  }
 
   async function handleDelete() {
     const ok = await confirmDialog({
@@ -951,15 +986,18 @@ export async function postEditorPage({ params, ctx }) {
     }
   }
 
-  async function saveArticle() {
-    pageError.hidden = true;
+  async function saveArticle({ auto = false, statusOverride = '' } = {}) {
+    if (saving) return;
+    if (!auto) pageError.hidden = true;
+
     let body;
     try {
       body = parsePostForm({
         titleField, titleInput, slugInput, excerptField, excerptInput, contentInput,
         coverInput, categorySelect, tagsInput, statusSelect, publishedInput,
         pinnedField, commentsField, hiddenField, encryptedField, encHintInput, encPasswordInput,
-      });
+      }, { silent: auto });
+      if (statusOverride) body.status = statusOverride;
       if (body.encrypted && !body.enc_password && !(post && post.encrypted)) {
         throw new Error('整篇加密需要设置访问口令。');
       }
@@ -967,41 +1005,87 @@ export async function postEditorPage({ params, ctx }) {
         throw new Error('关闭整篇加密需要填写当前访问口令。');
       }
     } catch (err) {
-      if (err.message) toast(err.message, 'error');
+      if (auto) {
+        setSaveState('有未保存的修改', 'is-dirty');
+      } else if (err.message) {
+        toast(err.message, 'error');
+      }
       return;
     }
 
-    setButtonBusy(topSaveBtn, true, '保存中…');
-    setButtonBusy(bottomSaveBtn, true, '保存中…');
+    const versionAtStart = changeSeq;
+    const wasEditing = editing;
+    const busyLabel = statusOverride === 'published' ? '发布中…' : '保存中…';
+    const buttons = [topSaveBtn, bottomSaveBtn, publishBtn];
+    saving = true;
+    if (auto) {
+      setSaveState('正在自动保存…', 'is-dirty');
+    } else {
+      for (const btn of buttons) setButtonBusy(btn, true, busyLabel);
+    }
+
     try {
       const res = await api(
         editing ? `/api/admin/posts/${encodeURIComponent(postId)}` : '/api/admin/posts',
         { method: editing ? 'PUT' : 'POST', body });
-      toast(editing ? '文章已保存' : '文章已创建', 'success');
-      if (!editing) {
-        location.hash = `#/posts/edit/${encodeURIComponent(res.data.id)}`;
-        return;
-      }
       post = res.data;
-      slugInput.value = post.slug || '';
-      publishedInput.value = tsToLocalInput(post.published_at);
-      dirty = false;
-      saveState.textContent = '已保存';
-      saveState.className = 'save-state is-saved';
-      setButtonBusy(topSaveBtn, false);
-      setButtonBusy(bottomSaveBtn, false);
-      flashButtonSuccess(topSaveBtn, '已保存');
-      flashButtonSuccess(bottomSaveBtn, '已保存');
+      if (!editing) {
+        editing = true;
+        postId = post.id;
+        history.replaceState(null, '', `${location.pathname}${location.search}#/posts/edit/${encodeURIComponent(postId)}`);
+        barContext.textContent = '编辑文章';
+        eyebrow.textContent = '编辑文章';
+        const topbarTitle = document.querySelector('.topbar-title');
+        if (topbarTitle) topbarTitle.textContent = '编辑文章';
+        const topbarSub = document.querySelector('.topbar-sub');
+        if (topbarSub) topbarSub.textContent = '修改正文与发布设置';
+      }
+      applySavedPost();
+      if (changeSeq === versionAtStart) {
+        dirty = false;
+        setSaveState(auto ? `已自动保存 ${formatDateTime(post.updated_at).slice(-5)}` : '已保存', 'is-saved');
+      } else {
+        setSaveState('有未保存的修改', 'is-dirty');
+      }
+      if (!auto) {
+        for (const btn of buttons) setButtonBusy(btn, false);
+        toast(statusOverride === 'published' ? '文章已发布' : (wasEditing ? '文章已保存' : '文章已创建'), 'success');
+        if (statusOverride === 'published') {
+          flashButtonSuccess(publishBtn, '已发布');
+        } else {
+          flashButtonSuccess(topSaveBtn, '已保存');
+          flashButtonSuccess(bottomSaveBtn, '已保存');
+        }
+      }
     } catch (err) {
-      pageError.textContent = err.message;
-      pageError.hidden = false;
-      pageError.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-      toast(err.message, 'error');
+      const message = err && err.message ? err.message : '保存失败，请稍后重试。';
+      if (auto) {
+        setSaveState('自动保存失败，请手动保存', 'is-dirty');
+      } else {
+        pageError.textContent = message;
+        pageError.hidden = false;
+        pageError.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        toast(message, 'error');
+      }
     } finally {
-      if (!topSaveBtn.classList.contains('is-success')) setButtonBusy(topSaveBtn, false);
-      if (!bottomSaveBtn.classList.contains('is-success')) setButtonBusy(bottomSaveBtn, false);
+      saving = false;
+      if (!auto) {
+        for (const btn of buttons) {
+          if (!btn.classList.contains('is-success')) setButtonBusy(btn, false);
+        }
+      }
     }
   }
+
+  const autoSaveTimer = window.setInterval(() => {
+    if (!form.isConnected) {
+      window.clearInterval(autoSaveTimer);
+      return;
+    }
+    if (!dirty || saving || !titleInput.value.trim()) return;
+    if (encryptedField.control.checked && !(post && post.encrypted) && !encPasswordInput.value.trim()) return;
+    saveArticle({ auto: true });
+  }, 30000);
 
   form.addEventListener('submit', (event) => {
     event.preventDefault();
