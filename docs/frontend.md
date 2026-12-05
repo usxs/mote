@@ -23,10 +23,9 @@ ZIP 内容：
 ```
 index.html
 snapshot.json       # 离线兜底快照（下载 ZIP 时实时生成）
-_redirects          # /* /index.html 200，SPA 回退
 _headers            # 静态资源缓存策略
 functions/
-  _middleware.js    # 转发 sitemap/robots 到后端（apiBase 非空时生成）
+  _middleware.js    # 反代公开页面、feed、sitemap/robots、media 到后端（apiBase 非空时生成）
 assets/
   app.js
   style.css
@@ -83,10 +82,10 @@ const API = (cfg.apiBase || location.origin).replace(/\/$/, "") + "/api/v1";
 ## 官方前端约定
 
 - 路由：`/`、`/post/{slug}`、`/page/{slug}`、`/moments`、`/nav`、`/search?q=`、`/category/{slug}`、`/tag/{slug}`、`/archive`、404。
-- History API + `popstate`，站内链接拦截，刷新任意路径由 Pages 的 `_redirects` 回退到 `index.html`；`functions/_middleware.js` 只拦截 sitemap/robots。
+- History API + `popstate`，站内链接拦截；公开页面刷新时由 `functions/_middleware.js` 反代后端，直接拿到该页的 SSR 标题、正文和状态码，未命中则返回 404，不再用 `_redirects` 把所有路径回退成 200。
 - 首页 Hero：直接访问或刷新 `/` 显示首屏 Hero；站内点击「首页」或 Logo 进入文章列表。实现仅用当前 `history.state` 标记本次导航意图，不使用持久化 localStorage，后退/前进仍恢复对应视图。
 - 瞬间时间线：按 `site.timezone` 的本地日期分组，同一天只在当天最晚一条显示日期，其余显示 `HH:mm`；不会出现重复日期或空节点。
-- 客户端路由会同步 `document.title`、description、canonical、Open Graph、Twitter 与 robots meta；由后端直接托管的页面以 SSR 注入为准，Pages 包保留静态通用 meta。
+- 客户端路由会同步 `document.title`、description、canonical、Open Graph、Twitter 与 robots meta；由后端直接托管的页面以 SSR 注入为准，Pages 的公开页面经中间件回源后同样拿到逐页 SSR meta。
 - 文章内容用服务端返回的 `content_html`（本系统渲染，可信）；其它字段一律 `textContent`，评论绝不 `innerHTML`。
 - 导航图标：优先 `icon_kind`，图片 `onerror` 回退到 `initial`。
 - 主题：跟随 `prefers-color-scheme`，可手动切换并记忆。

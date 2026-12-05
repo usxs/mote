@@ -69,7 +69,7 @@ make docker      # 构建镜像
 
 - 都是原生 HTML/CSS/JS，无构建步骤；改完刷新即可。
 - 管理后台代码在 `internal/adminui/static/`，通过 `//go:embed` 打包，改完需重新编译。
-- 公开前端在 `frontend/`，根包 `embed.go` 通过 `//go:embed all:frontend` 打包；`all:` 前缀保证 `_headers`、`_redirects` 这类下划线文件也被包含。
+- 公开前端在 `frontend/`，根包 `embed.go` 通过 `//go:embed all:frontend` 打包；`all:` 前缀保证 `_headers`、`functions/_middleware.js` 这类下划线文件也被包含。
 - 前端 ZIP 由 `internal/server/zip.go` 生成，会注入 `assets/config.js`。
 
 ## 版本注入

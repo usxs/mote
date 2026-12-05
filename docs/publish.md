@@ -184,8 +184,8 @@ make snapshot BASE=https://api.starspace.cc
 ### Pages 构建目录
 
 `deploy-pages.sh` 会从 `dist/pages` 目录内运行 Wrangler，确保
-`functions/_middleware.js` 一并打包，`/sitemap.xml` 与 `/robots.txt`
-由 Pages Functions 代理到后端。
+`functions/_middleware.js` 一并打包，公开页面、`/feed.xml`、
+`/sitemap.xml`、`/robots.txt` 与 `/media/*` 由 Pages Functions 反代到后端。
 
 `tools/pagesbundle` 会：
 
@@ -193,7 +193,7 @@ make snapshot BASE=https://api.starspace.cc
 - 生成 `assets/config.js`；
 - 尝试从 `/api/v1/snapshot` 下载最新快照，失败时保留
   `frontend/snapshot.json`；
-- 补齐 `_redirects`、`_headers`、`functions/_middleware.js`。
+- 补齐 `_headers`、`functions/_middleware.js`；不再生成 SPA 回退的 `_redirects`。
 
 产物在 `dist/pages`，可直接用 Wrangler 上传，也可以在 Cloudflare
 Dashboard 手工上传。

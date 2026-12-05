@@ -381,13 +381,21 @@ func TestFullSetupAndContentFlow(t *testing.T) {
 	}
 	found := false
 	foundMiddleware := false
+	foundRedirects := false
 	for _, f := range zr.File {
+		if f.Name == "_redirects" {
+			foundRedirects = true
+			continue
+		}
 		if f.Name == "functions/_middleware.js" {
 			rc, _ := f.Open()
 			js, _ := io.ReadAll(rc)
 			_ = rc.Close()
-			if !bytes.Contains(js, []byte("new-api.example.com")) || !bytes.Contains(js, []byte("/sitemap.xml")) {
-				t.Fatalf("middleware missing API base or sitemap route: %s", js)
+			if !bytes.Contains(js, []byte("new-api.example.com")) ||
+				!bytes.Contains(js, []byte("/sitemap.xml")) ||
+				!bytes.Contains(js, []byte(`"/post/"`)) ||
+				!bytes.Contains(js, []byte(`x-mote-public-frontend`)) {
+				t.Fatalf("middleware missing API base, sitemap route, post proxy, or frontend marker: %s", js)
 			}
 			foundMiddleware = true
 			continue
@@ -407,7 +415,10 @@ func TestFullSetupAndContentFlow(t *testing.T) {
 		t.Fatal("config.js missing from bundle")
 	}
 	if !foundMiddleware {
-		t.Fatal("Pages sitemap middleware missing from bundle")
+		t.Fatal("Pages middleware missing from bundle")
+	}
+	if foundRedirects {
+		t.Fatal("Pages bundle must not contain a catch-all _redirects rule")
 	}
 
 	// Backend URLs must stay a bare origin; a rejected write must not persist.

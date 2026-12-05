@@ -61,7 +61,7 @@ unzip mote-frontend.zip -d mote-frontend
 npx wrangler pages deploy mote-frontend --project-name mote-blog
 ```
 
-ZIP 内已包含 `_redirects`（SPA 回退）、`functions/_middleware.js`（把 sitemap/robots 转发到后端）和 `assets/config.js`（`apiBase` 指向后端域名）。以后改域名时，重新在向导/设置页下载即可。
+ZIP 内已包含 `functions/_middleware.js`（把公开页面、`/feed.xml`、sitemap/robots 和 `/media/*` 反代到后端）和 `assets/config.js`（`apiBase` 指向后端域名）。以后改域名时，重新在向导/设置页下载即可。
 
 如果需要把「测试 → GitHub → Docker 后端 → 快照 → Pages」串起来，使用仓库自带的
 [自动发布](publish.md)（`make publish`）。
@@ -72,7 +72,7 @@ Pages 项目 → Custom domains → 添加 `blog.example.com`。Cloudflare 自�
 
 ### 6. 更新内容
 
-后台始终由后端域名提供，默认路径 `/admin/`；设置 `MOTE_ADMIN_PATH` 后请使用自定义前缀，旧 `/admin` 不会跳转。前端只负责展示。前后端分离时请访问后端域名下的后台入口（如 `https://api.example.com/admin/`），不要使用 Pages 域名下的同名路径（那会落到公开前端的 SPA 回退）。发布文章后前端刷新即可，无需重新部署 Pages（除非改了站点域名或前端模板）。
+后台始终由后端域名提供，默认路径 `/admin/`；设置 `MOTE_ADMIN_PATH` 后请使用自定义前缀，旧 `/admin` 不会跳转。前端只负责展示。前后端分离时请访问后端域名下的后台入口（如 `https://api.example.com/admin/`），不要使用 Pages 域名下的同名路径（Pages 中间件不会反代该路径，会直接返回 404）。发布文章后前端刷新即可，无需重新部署 Pages（除非改了站点域名或前端模板）。
 
 ### 7. SEO、Sitemap 与 Robots
 
@@ -81,8 +81,8 @@ Pages 项目 → Custom domains → 添加 `blog.example.com`。Cloudflare 自�
 前后端分离时：
 
 - 在后台「设置 → SEO 设置」把 **Canonical 域名** 填成 `https://blog.example.com`，否则 canonical 和 sitemap 可能指回后端域名。
-- 生成的 Pages 包会在 `functions/_middleware.js` 中把 `/sitemap.xml`、`/sitemap/{n}.xml` 和 `/robots.txt` 转发到后端 `apiBase`。Cloudflare Pages 不支持 `_redirects` 对站外 URL 的 200 反代，因此不要删除该 Functions 目录。
-- Pages 的 `index.html` 是静态通用页面，服务端无法按文章路由注入不同的 meta；文章页的完整 SEO 依赖后端托管或自定义 SSR。需要逐篇收录时，优先使用同域部署或由边缘函数回源。
+- 生成的 Pages 包会在 `functions/_middleware.js` 中把公开页面、`/feed.xml`、`/sitemap.xml`、`/sitemap/{n}.xml`、`/robots.txt` 和 `/media/*` 反代到后端 `apiBase`。Cloudflare Pages 不支持 `_redirects` 对站外 URL 的 200 反代，因此不要删除该 Functions 目录。
+- 中间件回源后，文章页会直接返回后端渲染的标题、正文、canonical 与正确的 404 状态；Pages 的静态 `index.html` 只作为离线兜底。预览域名（`*.pages.dev`）会额外返回 `X-Robots-Tag: noindex`。
 
 ## 拓扑 B：Nginx 反代 + Cloudflare
 

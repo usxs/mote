@@ -115,7 +115,7 @@ sitemap 和 robots.txt 由后端动态生成：
 
 - `GET /sitemap.xml`：公开文章、页面、瞬间列表、导航、归档、分类、标签和首页；草稿、私密、加密文章不会进入。条目超过 2000 个时自动输出 sitemap index，子地图为 `/sitemap/{n}.xml`。
 - `GET /robots.txt`：允许公开页面，禁止 `/api/`、`/search`，并在使用默认后台路径时禁止 `/admin/`；自定义后台前缀不会写入 `robots.txt`，避免泄露入口（后台页面自身带 `noindex`）。私密站或关闭索引时输出 `Disallow: /`，并声明 sitemap。
-- 文章/页面/列表页由后端直接托管时，HTML 会注入对应 title、description、canonical、Open Graph、Twitter Card 和 JSON-LD；Cloudflare Pages 的静态包只能输出通用 meta，sitemap/robots 由包内的 `functions/_middleware.js` 转发到后端。
+- 文章/页面/列表页由后端直接托管时，HTML 会注入对应 title、description、canonical、Open Graph、Twitter Card 和 JSON-LD；Cloudflare Pages 的公开页面经包内 `functions/_middleware.js` 回源后同样获得逐页 meta 和正文，sitemap/robots 也由该中间件转发到后端。
 
 ## 数据库选择
 
