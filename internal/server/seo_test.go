@@ -241,6 +241,33 @@ func TestServerRenderedContentIsCrawlable(t *testing.T) {
 	}
 }
 
+func TestPostSlugWithDotIsServed(t *testing.T) {
+	_, c := configuredInstance(t)
+	const slug = "分享一个-.cc-域名"
+	code, resp, _ := c.call(http.MethodPost, "/api/admin/posts", "http://blog.example.com", map[string]any{
+		"title": "分享一个 .cc 域名", "slug": slug,
+		"content": "带点的 slug 正文。", "status": "published",
+	})
+	if code != http.StatusCreated {
+		t.Fatalf("create dot-slug post: %d %+v", code, resp.Error)
+	}
+
+	code, _, body := c.call(http.MethodGet, "/post/"+slug, "", nil)
+	if code != http.StatusOK {
+		t.Fatalf("dot-slug post status = %d", code)
+	}
+	html := string(body)
+	for _, want := range []string{
+		"<title>分享一个 .cc 域名 · Mote Test</title>",
+		"带点的 slug 正文。",
+		`<h1 class="article-title">分享一个 .cc 域名</h1>`,
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("dot-slug HTML missing %q\n%s", want, html)
+		}
+	}
+}
+
 func TestBackendHostIsNoIndex(t *testing.T) {
 	srv, _ := configuredInstance(t)
 

@@ -458,6 +458,22 @@ func renderAdminIndex(data []byte, adminPath string) []byte {
 	return bytes.ReplaceAll(data, []byte("__MOTE_ADMIN_PATH__"), []byte(html.EscapeString(adminPath)))
 }
 
+// isFrontendDocumentPath reports whether a path is a public document route.
+// Slugs may contain dots (for example "分享一个-.cc-域名"), so the static file
+// extension check must not turn those pages into 404s.
+func isFrontendDocumentPath(p string) bool {
+	switch p {
+	case "/", "/moments", "/nav", "/archive", "/search", "/probe":
+		return true
+	}
+	for _, prefix := range []string{"/post/", "/page/", "/tag/", "/category/"} {
+		if strings.HasPrefix(p, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *Server) handleFrontend(w http.ResponseWriter, r *http.Request) {
 	cfg := s.configSnapshot()
 	if !cfg.Initialized {
@@ -491,7 +507,7 @@ func (s *Server) handleFrontend(w http.ResponseWriter, r *http.Request) {
 	}
 	data, err := fs.ReadFile(s.frontend, rel)
 	if err != nil {
-		if strings.Contains(path.Base(rel), ".") {
+		if strings.Contains(path.Base(rel), ".") && !isFrontendDocumentPath("/"+rel) {
 			http.NotFound(w, r)
 			return
 		}
