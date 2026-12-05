@@ -511,7 +511,12 @@ func (s *Server) handleFrontend(w http.ResponseWriter, r *http.Request) {
 	if rel == "index.html" {
 		view := s.resolveSEO(r)
 		sc, _ := s.siteSettings()
+		if s.isBackendHost(r, sc) {
+			view.NoIndex = true
+			w.Header().Set("X-Robots-Tag", "noindex, nofollow")
+		}
 		data = injectSEO(data, sc.Language, s.seoHead(view, sc))
+		data = injectMain(data, s.renderMain(r, view, sc))
 		if view.NotFound {
 			w.WriteHeader(http.StatusNotFound)
 		}

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"html"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -29,6 +30,9 @@ type seoView struct {
 	Base        string
 	NoIndex     bool
 	NotFound    bool
+	Section     string
+	ListName    string
+	ListSlug    string
 	Post        *store.Post
 	Page        *store.Page
 	Breadcrumbs []seoBreadcrumb
@@ -50,6 +54,29 @@ func (s *Server) seoBase(r *http.Request, sc SiteConfig) string {
 		return base
 	}
 	return strings.TrimRight(requestBaseURL(r), "/")
+}
+
+// isBackendHost reports whether the request is being served directly from the
+// configured API origin rather than through the public frontend proxy. Direct
+// API HTML must stay out of search indexes; the same page is indexed on the
+// public frontend, which carries X-Mote-Public-Frontend.
+func (s *Server) isBackendHost(r *http.Request, sc SiteConfig) bool {
+	if strings.TrimSpace(r.Header.Get("X-Mote-Public-Frontend")) == "1" {
+		return false
+	}
+	backend := strings.TrimSpace(sc.BackendURL)
+	if backend == "" {
+		return false
+	}
+	u, err := url.Parse(backend)
+	if err != nil || u.Hostname() == "" {
+		return false
+	}
+	host := r.Host
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	return strings.EqualFold(host, u.Hostname())
 }
 
 func (s *Server) seoTitle(sc SiteConfig) string {
@@ -137,6 +164,7 @@ func (s *Server) resolveSEO(r *http.Request) seoView {
 		Base:        base,
 		Image:       s.seoImage(base, sc, ""),
 		NoIndex:     sc.Private || !sc.SEO.AllowIndexing,
+		Section:     "home",
 	}
 	if view.Lang == "" {
 		view.Lang = "zh-CN"
@@ -150,6 +178,7 @@ func (s *Server) resolveSEO(r *http.Request) seoView {
 		view.Canonical = base + canonicalPath(r.URL.Path)
 		view.NotFound = true
 		view.NoIndex = true
+		view.Section = "notfound"
 		return view
 	}
 	pageNumber := func() int {
@@ -181,27 +210,32 @@ func (s *Server) resolveSEO(r *http.Request) seoView {
 
 	switch parts[0] {
 	case "moments":
+		view.Section = "moments"
 		view.Title = "瞬间 · " + sc.Title
 		view.Description = "记录日常生活的短篇瞬间、图片与片段。"
 		view.Canonical = base + "/moments"
 		return view
 	case "nav":
+		view.Section = "nav"
 		view.Title = "导航 · " + sc.Title
 		view.Description = "我收藏和推荐的网站、工具与资源。"
 		view.Canonical = base + "/nav"
 		return view
 	case "archive":
+		view.Section = "archive"
 		view.Title = "归档 · " + sc.Title
 		view.Description = "按时间浏览全部文章。"
 		view.Canonical = base + "/archive"
 		return view
 	case "probe":
+		view.Section = "probe"
 		view.Title = "探针 · " + sc.Title
 		view.Description = "站点与访问环境的技术信息。"
 		view.Canonical = base + "/probe"
 		view.NoIndex = true
 		return view
 	case "search":
+		view.Section = "search"
 		view.Title = "搜索 · " + sc.Title
 		view.Description = "搜索站内文章、页面与内容。"
 		view.Canonical = base + "/search"
@@ -226,6 +260,7 @@ func (s *Server) resolveSEO(r *http.Request) seoView {
 			return notFound()
 		}
 		view.Type = "article"
+		view.Section = "post"
 		view.Title = strings.TrimSpace(post.Title) + " · " + sc.Title
 		view.Canonical = base + "/post/" + url.PathEscape(post.Slug)
 		view.Post = post
@@ -260,6 +295,7 @@ func (s *Server) resolveSEO(r *http.Request) seoView {
 		if err != nil {
 			return notFound()
 		}
+		view.Section = "page"
 		view.Title = strings.TrimSpace(page.Title) + " · " + sc.Title
 		view.Canonical = base + "/page/" + url.PathEscape(page.Slug)
 		view.Page = page
@@ -284,6 +320,9 @@ func (s *Server) resolveSEO(r *http.Request) seoView {
 		if err != nil {
 			return notFound()
 		}
+		view.Section = "category"
+		view.ListName = category.Name
+		view.ListSlug = category.Slug
 		view.Title = "分类：" + category.Name + pageSuffix() + " · " + sc.Title
 		view.Canonical = withPage(base + "/category/" + url.PathEscape(category.Slug))
 		view.Description = seoTruncate(strings.TrimSpace(category.Description), 200)
@@ -313,6 +352,9 @@ func (s *Server) resolveSEO(r *http.Request) seoView {
 		if slug == "" {
 			return notFound()
 		}
+		view.Section = "tag"
+		view.ListName = name
+		view.ListSlug = slug
 		view.Title = "标签：" + name + pageSuffix() + " · " + sc.Title
 		view.Canonical = withPage(base + "/tag/" + url.PathEscape(slug))
 		view.Description = fmt.Sprintf("带有“%s”标签的全部文章。", name)
@@ -368,6 +410,7 @@ func (s *Server) seoHead(view seoView, sc SiteConfig) string {
 	if view.Canonical != "" && !view.NotFound {
 		b.WriteString(`<link rel="canonical" href="` + esc(view.Canonical) + `">` + "\n")
 	}
+	b.WriteString(`<link rel="alternate" type="application/rss+xml" title="` + esc(sc.Title) + `" href="` + esc(view.Base+"/feed.xml") + `">` + "\n")
 	robots := "index,follow,max-image-preview:large,max-snippet:-1,max-video-preview:-1"
 	if view.NoIndex {
 		robots = "noindex,nofollow"
@@ -457,6 +500,38 @@ func (s *Server) seoHead(view seoView, sc SiteConfig) string {
 		}
 		b.WriteString(`<script type="application/ld+json">` + jsonLD(postLD) + "</script>\n")
 	}
+	if view.Page != nil && !view.NotFound {
+		pageLD := map[string]any{
+			"@context":    "https://schema.org",
+			"@type":       "WebPage",
+			"name":        view.Page.Title,
+			"description": view.Description,
+			"url":         view.Canonical,
+			"inLanguage":  view.Lang,
+			"isPartOf": map[string]any{
+				"@type": "WebSite",
+				"name":  sc.Title,
+				"url":   view.Base + "/",
+			},
+		}
+		b.WriteString(`<script type="application/ld+json">` + jsonLD(pageLD) + "</script>\n")
+	}
+	switch view.Section {
+	case "moments", "nav", "archive", "category", "tag":
+		if !view.NotFound && view.Canonical != "" {
+			collection := map[string]any{
+				"@context":   "https://schema.org",
+				"@type":      "CollectionPage",
+				"name":       strings.TrimSuffix(view.Title, " · "+sc.Title),
+				"url":        view.Canonical,
+				"inLanguage": view.Lang,
+			}
+			if view.Description != "" {
+				collection["description"] = view.Description
+			}
+			b.WriteString(`<script type="application/ld+json">` + jsonLD(collection) + "</script>\n")
+		}
+	}
 	if view.Post == nil && view.Page == nil && !view.NotFound && view.Canonical != "" && !strings.HasSuffix(view.Canonical, "/search") {
 		// Homepage identity plus a search action. Sub-pages already carry their
 		// own breadcrumb and should not claim the site entity again.
@@ -542,6 +617,13 @@ func injectStaticSEO(data []byte, sc SiteConfig) []byte {
 		b.WriteString(`<meta name="description" content="` + description + `">` + "\n")
 	}
 	b.WriteString(`<meta name="robots" content="` + robots + `">` + "\n")
+	feedBase := strings.TrimRight(strings.TrimSpace(sc.FrontendURL), "/")
+	if feedBase == "" {
+		feedBase = strings.TrimRight(strings.TrimSpace(sc.SEO.CanonicalURL), "/")
+	}
+	if feedBase != "" {
+		b.WriteString(`<link rel="alternate" type="application/rss+xml" title="` + html.EscapeString(sc.Title) + `" href="` + html.EscapeString(feedBase+"/feed.xml") + `">` + "\n")
+	}
 	b.WriteString(`<meta property="og:type" content="website">` + "\n")
 	b.WriteString(`<meta property="og:site_name" content="` + html.EscapeString(sc.Title) + `">` + "\n")
 	b.WriteString(`<meta property="og:title" content="` + title + `">` + "\n")
@@ -822,7 +904,7 @@ func (s *Server) handleRobots(w http.ResponseWriter, r *http.Request) {
 	base := s.seoBase(r, sc)
 	var b strings.Builder
 	b.WriteString("User-agent: *\n")
-	if sc.Private || !sc.SEO.AllowIndexing {
+	if s.isBackendHost(r, sc) || sc.Private || !sc.SEO.AllowIndexing {
 		b.WriteString("Disallow: /\n")
 	} else {
 		b.WriteString("Allow: /\n")

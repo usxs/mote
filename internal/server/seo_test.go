@@ -3,6 +3,7 @@ package server_test
 import (
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -177,5 +178,110 @@ func TestSEOIndexingCanBeDisabled(t *testing.T) {
 	code, _, body = c.call(http.MethodGet, "/robots.txt", "", nil)
 	if code != 200 || !strings.Contains(string(body), "Disallow: /") || strings.Contains(string(body), "Sitemap:") {
 		t.Errorf("robots when indexing disabled = %d\n%s", code, body)
+	}
+}
+
+func TestServerRenderedContentIsCrawlable(t *testing.T) {
+	srv, c := configuredInstance(t)
+
+	code, _, body := c.call(http.MethodGet, "/", "", nil)
+	if code != 200 {
+		t.Fatalf("home status = %d", code)
+	}
+	html := string(body)
+	for _, want := range []string{
+		`<h1 class="page-title">Mote Test</h1>`,
+		`href="/post/hello-mote"`,
+		`<link rel="alternate" type="application/rss+xml"`,
+		`href="https://mote.example.com/feed.xml"`,
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("home HTML missing %q\n%s", want, html)
+		}
+	}
+
+	code, _, body = c.call(http.MethodGet, "/post/hello-mote", "", nil)
+	if code != 200 {
+		t.Fatalf("post status = %d", code)
+	}
+	html = string(body)
+	for _, want := range []string{
+		`<h1 class="article-title">Hello Mote</h1>`,
+		`Body text for the description.`,
+		`<div class="prose rich-content">`,
+		`aria-label="面包屑"`,
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("post HTML missing %q\n%s", want, html)
+		}
+	}
+
+	code, _, body = c.call(http.MethodGet, "/missing-page", "", nil)
+	if code != 404 {
+		t.Fatalf("missing status = %d, want 404", code)
+	}
+	if !strings.Contains(string(body), "你访问的页面不存在") {
+		t.Error("missing page should include the server-rendered 404 state")
+	}
+
+	// The public frontend proxy opts out of the API-host noindex rule.
+	req := httptest.NewRequest(http.MethodGet, "http://api.mote.example.com/post/hello-mote", nil)
+	req.Host = "api.mote.example.com"
+	req.Header.Set("X-Mote-Public-Frontend", "1")
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if rec.Code != 200 {
+		t.Fatalf("proxied api status = %d", rec.Code)
+	}
+	if got := rec.Header().Get("X-Robots-Tag"); got != "" {
+		t.Errorf("proxied api X-Robots-Tag = %q, want empty", got)
+	}
+	if strings.Contains(rec.Body.String(), `content="noindex,nofollow"`) {
+		t.Error("proxied api page should stay indexable")
+	}
+}
+
+func TestBackendHostIsNoIndex(t *testing.T) {
+	srv, _ := configuredInstance(t)
+
+	req := httptest.NewRequest(http.MethodGet, "http://api.mote.example.com/", nil)
+	req.Host = "api.mote.example.com"
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if rec.Code != 200 {
+		t.Fatalf("api home status = %d", rec.Code)
+	}
+	if got := rec.Header().Get("X-Robots-Tag"); got != "noindex, nofollow" {
+		t.Errorf("api X-Robots-Tag = %q", got)
+	}
+	if !strings.Contains(rec.Body.String(), `content="noindex,nofollow"`) {
+		t.Error("api home should carry a noindex meta tag")
+	}
+
+	req = httptest.NewRequest(http.MethodGet, "http://api.mote.example.com/robots.txt", nil)
+	req.Host = "api.mote.example.com"
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if rec.Code != 200 {
+		t.Fatalf("api robots status = %d", rec.Code)
+	}
+	robots := rec.Body.String()
+	if !strings.Contains(robots, "Disallow: /") {
+		t.Errorf("api robots should disallow crawling\n%s", robots)
+	}
+	if strings.Contains(robots, "Sitemap:") {
+		t.Errorf("api robots should not advertise a sitemap\n%s", robots)
+	}
+
+	req = httptest.NewRequest(http.MethodGet, "http://api.mote.example.com/robots.txt", nil)
+	req.Host = "api.mote.example.com"
+	req.Header.Set("X-Mote-Public-Frontend", "1")
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if rec.Code != 200 {
+		t.Fatalf("proxied robots status = %d", rec.Code)
+	}
+	if !strings.Contains(rec.Body.String(), "Allow: /") {
+		t.Errorf("proxied robots should allow crawling\n%s", rec.Body.String())
 	}
 }
