@@ -4,10 +4,10 @@ import {
   api, state, h, svgIcon, button, linkButton, field, setFieldError, checkboxField,
   toast, confirmDialog, formModal, openModal, emptyState, errorState,
   loadingState, pagination, formatDateTime, formatDate, formatNumber,
-  formatBytes, formatRelative, statusBadge, statusLabel, copyText, isHttpUrl,
+  formatBytes, formatRelative, statusBadge, statusLabel, copyText, isHttpUrl, isHttpOrigin,
   safeHref, setButtonBusy, flashButtonSuccess, textInput, truncate,
   passkeySupported, passkeyErrorMessage, createPasskey, credentialToJSON, labelTable,
-} from './core.js?v=0.4.5';
+} from './core.js?v=0.4.6';
 
 /* ------------------------------------------------------------------ */
 /* Shared bits                                                         */
@@ -647,8 +647,15 @@ export async function settingsPage({ ctx }) {
   });
   const frontendInput = textInput(site.frontend_url || '', { placeholder: 'https://blog.example.com' });
   const frontendField = field('前端域名', frontendInput, { hint: '用于生成分享链接、RSS 和 CORS 判断。' });
-  const backendInput = textInput(site.backend_url || '', { placeholder: 'https://api.example.com' });
-  const backendField = field('后端域名', backendInput, { hint: 'API 与媒体文件的访问地址。' });
+  const backendInput = textInput(site.backend_url || '', {
+    type: 'url',
+    placeholder: 'https://api.example.com',
+    spellcheck: 'false',
+    autocomplete: 'url',
+  });
+  const backendField = field('后端域名', backendInput, {
+    hint: '仅填写协议、域名与端口，不要包含路径；留空时使用当前访问地址。',
+  });
   const footerInput = textInput(site.footer || '', { maxlength: '200' });
   const copyrightInput = textInput(site.copyright || '', { maxlength: '200', placeholder: '© 2026 StarSpace' });
   const icpInput = textInput(site.icp || '', { maxlength: '80' });
@@ -857,15 +864,20 @@ export async function settingsPage({ ctx }) {
       }
       setFieldError(inputWrap, '');
     }
-    for (const [inputWrap, input] of [[frontendField, frontendInput], [backendField, backendInput]]) {
-      const value = input.value.trim();
-      if (value && !isHttpUrl(value)) {
-        setFieldError(inputWrap, '请输入完整的 http(s) 地址。');
-        input.focus();
-        return '域名地址格式不正确。';
-      }
-      setFieldError(inputWrap, '');
+    const frontendValue = frontendInput.value.trim();
+    if (frontendValue && !isHttpUrl(frontendValue)) {
+      setFieldError(frontendField, '请输入完整的 http(s) 地址。');
+      frontendInput.focus();
+      return '前端域名格式不正确。';
     }
+    setFieldError(frontendField, '');
+    const backendValue = backendInput.value.trim();
+    if (backendValue && !isHttpOrigin(backendValue)) {
+      setFieldError(backendField, '必须是不含路径、查询参数或账号信息的 http(s) 地址。');
+      backendInput.focus();
+      return '后端域名格式不正确。';
+    }
+    setFieldError(backendField, '');
     const limits = [
       [postsPerPage, 1, 50, '首页每页文章数'],
       [archivePerPage, 1, 100, '归档每页条数'],
@@ -912,7 +924,7 @@ export async function settingsPage({ ctx }) {
     return input.closest('.field') || input.parentElement;
   }
 
-  function wireSiteForm(form, errorEl, saveBtn, successMessage) {
+  function wireSiteForm(form, errorEl, saveBtn, successMessage, { beforeSave = null } = {}) {
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
       const error = validateSite();
@@ -921,6 +933,10 @@ export async function settingsPage({ ctx }) {
         return;
       }
       setFormError(errorEl, '');
+      if (beforeSave) {
+        const proceed = await beforeSave();
+        if (!proceed) return;
+      }
       setButtonBusy(saveBtn, true, '保存中…');
       try {
         await api('/api/admin/settings', { method: 'PUT', body: { site: sitePayload() } });
@@ -937,7 +953,7 @@ export async function settingsPage({ ctx }) {
     });
   }
 
-  function siteFormCard(title, description, children, successMessage) {
+  function siteFormCard(title, description, children, successMessage, { className = '', beforeSave = null } = {}) {
     const error = h('div', { class: 'form-error', role: 'alert', hidden: true });
     const save = button('保存设置', { variant: 'primary', icon: 'check', type: 'submit' });
     const reset = button('重新加载', { icon: 'refresh', type: 'button', onClick: () => ctx.reload() });
@@ -945,8 +961,8 @@ export async function settingsPage({ ctx }) {
       error,
       ...children,
       h('div', { class: 'form-actions' }, reset, save));
-    wireSiteForm(form, error, save, successMessage);
-    return sectionCard(title, { description, body: form });
+    wireSiteForm(form, error, save, successMessage, { beforeSave });
+    return sectionCard(title, { description, body: form, className });
   }
 
   const basicForm = siteFormCard('基本设置', '站点标题、图标、语言和访问方式。', [
@@ -956,7 +972,7 @@ export async function settingsPage({ ctx }) {
     h('div', { class: 'form-grid' },
       field('首选语言', languageSelect, { hint: '用于公开界面的默认语言。' }),
       privateField),
-    h('div', { class: 'form-grid' }, frontendField, backendField),
+    frontendField,
     timezone.wrap,
     field('CORS 允许来源', corsInput, { hint: '多个来源用逗号分隔；前后端分离部署时使用。' }),
     field('统计代码', analyticsInput, { hint: '原样注入到公开页面，请只粘贴可信代码。' }),
@@ -1159,8 +1175,36 @@ export async function settingsPage({ ctx }) {
       h('div', { class: 'info-item' }, h('dt', {}, '用户名'), h('dd', { class: 'mono' }, (state.me && state.me.username) || '管理员')),
       h('div', { class: 'info-item' }, h('dt', {}, '权限'), h('dd', {}, '超级管理员')),
       h('div', { class: 'info-item' }, h('dt', {}, '安全建议'), h('dd', {}, '开启两步验证并至少添加一枚通行密钥；定期检查登录设备与 IP 黑名单。'))),
+    className: 'card-span-2',
   });
-  const securityPanel = h('div', { class: 'settings-tab-panel', hidden: true }, accountCard, accountGrid);
+  const securityPanel = h('div', { class: 'settings-tab-panel', hidden: true }, accountGrid);
+  accountGrid.append(accountCard);
+
+  const currentBackend = String(site.backend_url || '').trim().replace(/\/+$/, '');
+  const effectiveBackend = currentBackend || window.location.origin;
+  const backendCard = siteFormCard('后端域名', '公开 API、媒体文件与前端运行时配置使用的后端地址。', [
+    h('div', { class: 'settings-current' },
+      h('span', { class: 'settings-current-label' }, '当前生效'),
+      h('code', {}, effectiveBackend)),
+    h('div', { class: 'notice notice-warning settings-backend-warning' }, svgIcon('alert-circle'),
+      h('div', {},
+        h('strong', {}, '修改前请确认'),
+        h('p', {}, '新域名需已解析到本服务、HTTPS 证书有效，反向代理已转发 /api 与 /media，且 CORS 允许前端域名；否则当前会话、后台请求和公开站点可能立即中断。保存后请重新导出并部署前端包，使 config.js 写入新地址。'))),
+    backendField,
+  ], '后端域名已保存', {
+    className: 'card-span-2',
+    beforeSave: async () => {
+      const next = backendInput.value.trim().replace(/\/+$/, '');
+      if (next === currentBackend) return true;
+      return confirmDialog({
+        title: '确认修改后端域名？',
+        message: `API 与媒体地址将切换为 ${next || window.location.origin}。请先确认 DNS、HTTPS 证书、反向代理、CORS 和前端包均已同步更新；否则当前会话与接口请求可能中断。`,
+        confirmText: '确认保存',
+        danger: true,
+      });
+    },
+  });
+  accountGrid.append(backendCard);
 
   /* Password */
   const currentPassword = h('input', { class: 'input', type: 'password', autocomplete: 'current-password' });
@@ -1526,7 +1570,8 @@ export async function settingsPage({ ctx }) {
       passkeyBody.replaceChildren(...items.map((passkey) => h('div', { class: 'session-row' },
         h('span', { class: 'session-icon' }, svgIcon('key')),
         h('div', { class: 'session-info' },
-          h('div', { class: 'session-name' }, passkey.name || '未命名通行密钥'),
+          h('div', { class: 'session-name' },
+            h('span', { class: 'row-title', title: passkey.name || '未命名通行密钥' }, passkey.name || '未命名通行密钥')),
           h('div', { class: 'row-sub' },
             `添加于 ${formatDate(passkey.created_at)} · ${passkey.last_used_at ? `最近使用 ${formatRelative(passkey.last_used_at)}` : '尚未使用'}`)),
         h('div', { class: 'row-actions' },
@@ -1605,7 +1650,7 @@ export async function settingsPage({ ctx }) {
           h('span', { class: 'session-icon' }, svgIcon('monitor')),
           h('div', { class: 'session-info' },
             h('div', { class: 'session-name' },
-              session.name || '未知设备',
+              h('span', { class: 'row-title', title: session.name || '未知设备' }, session.name || '未知设备'),
               session.current ? h('span', { class: 'badge badge-approved' }, '当前设备') : null),
             h('div', { class: 'row-sub' },
               `${session.ip || '未知 IP'} · ${truncate(session.user_agent || '未知浏览器', 90)}`),
@@ -1654,7 +1699,7 @@ export async function settingsPage({ ctx }) {
       keysBody.replaceChildren(...keys.map((key) => h('div', { class: 'key-row' },
         h('div', { class: 'key-info' },
           h('div', { class: 'key-name' },
-            key.name,
+            h('span', { class: 'row-title', title: key.name }, key.name),
             h('span', { class: `badge badge-${key.scope === 'write' ? 'published' : 'muted'}` },
               key.scope === 'write' ? '读写' : '只读')),
           h('div', { class: 'row-sub' }, h('code', { class: 'mono' }, `${key.prefix}…`)),
@@ -1775,11 +1820,12 @@ export async function settingsPage({ ctx }) {
       size: 'sm',
       target: '_blank',
     }) : null);
-  const systemPanel = h('div', { class: 'settings-tab-panel', hidden: true },
-    sectionCard('系统信息', {
-      description: '当前构建和运行环境。',
-      body: h('div', { class: 'system-info' }, info, links),
-    }));
+  const systemGrid = h('div', { class: 'settings-grid' });
+  systemGrid.append(sectionCard('系统信息', {
+    description: '当前构建和运行环境。',
+    className: 'card-span-2',
+    body: h('div', { class: 'system-info' }, info, links),
+  }));
 
   const deployCard = sectionCard('前端部署包', {
     description: '下载包含当前站点配置的前端静态文件，解压后上传到 Cloudflare Pages 或任意静态托管。修改站点信息后请重新下载。',
@@ -1793,18 +1839,20 @@ export async function settingsPage({ ctx }) {
         download: 'mote-frontend.zip',
       })),
   });
-  systemPanel.append(deployCard);
+  systemGrid.append(deployCard);
 
   if (system.update_enabled === false) {
-    systemPanel.append(sectionCard('版本与更新', {
+    systemGrid.append(sectionCard('版本与更新', {
       description: '当前构建未启用更新检查。',
       body: h('p', { class: 'muted' }, '如需检查 GitHub Releases，请在服务端开启更新检查。'),
     }));
   } else {
-    systemPanel.append(updatePanel(undefined));
+    systemGrid.append(updatePanel(undefined));
   }
 
-  securityPanel.append(siteFormCard('IP 黑名单', '被列入的访客无法访问公开站点和 API。每行一个 IP 或 CIDR。', [
+  const systemPanel = h('div', { class: 'settings-tab-panel', hidden: true }, systemGrid);
+
+  accountGrid.append(siteFormCard('IP 黑名单', '被列入的访客无法访问公开站点和 API。每行一个 IP 或 CIDR。', [
     field('黑名单', blockedIPsInput, { hint: '支持 IPv4、IPv6 和 CIDR；修改后立即生效。' }),
   ], '黑名单已保存'));
 

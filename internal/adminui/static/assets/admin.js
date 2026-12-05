@@ -3,13 +3,13 @@
 import {
   api, state, setSetupToken, h, svgIcon, button, linkButton, field,
   setFieldError, toast, confirmDialog, emptyState, errorState, loadingState,
-  formatNumber, formatDateTime, formatRelative, safeHref, isHttpUrl,
+  formatNumber, formatDateTime, formatRelative, safeHref, isHttpUrl, isHttpOrigin,
   setButtonBusy, statusBadge, initialOf, passkeySupported, passkeyErrorMessage,
   getPasskeyAssertion, credentialToJSON, setupFloatingLabels,
-} from './js/core.js?v=0.4.5';
-import { contentRoutes } from './js/content.js?v=0.4.5';
-import { navRoutes } from './js/nav.js?v=0.4.5';
-import { systemRoutes } from './js/system.js?v=0.4.5';
+} from './js/core.js?v=0.4.6';
+import { contentRoutes } from './js/content.js?v=0.4.6';
+import { navRoutes } from './js/nav.js?v=0.4.6';
+import { systemRoutes } from './js/system.js?v=0.4.6';
 
 /* ------------------------------------------------------------------ */
 /* Helpers                                                             */
@@ -674,9 +674,13 @@ function renderSetupWizard(status, active) {
       type: 'url',
       value: site.backend_url || status.suggested_backend || '',
       placeholder: 'https://api.example.com',
+      spellcheck: 'false',
+      autocomplete: 'url',
     });
     const backendField = field('后端域名', backendInput, {
-      hint: status.suggested_backend ? `当前访问地址：${status.suggested_backend}` : 'Mote 服务的公开访问地址。',
+      hint: status.suggested_backend
+        ? `当前访问地址：${status.suggested_backend}。仅填写协议、域名与端口；修改后需同步 DNS、HTTPS、反向代理与 CORS，并重新部署前端包。`
+        : 'Mote 服务的公开访问地址，仅填写协议、域名与端口，不要包含路径。',
     });
 
     const form = h('form', { class: 'form-stack', novalidate: true },
@@ -701,15 +705,20 @@ function renderSetupWizard(status, active) {
         return;
       }
       setFieldError(nameField, '');
-      for (const [wrap, input] of [[frontendField, frontendInput], [backendField, backendInput]]) {
-        const value = input.value.trim();
-        if (value && !isHttpUrl(value)) {
-          setFieldError(wrap, '请输入完整的 http(s) 地址。');
-          input.focus();
-          return;
-        }
-        setFieldError(wrap, '');
+      const frontendValue = frontendInput.value.trim();
+      if (frontendValue && !isHttpUrl(frontendValue)) {
+        setFieldError(frontendField, '请输入完整的 http(s) 地址。');
+        frontendInput.focus();
+        return;
       }
+      setFieldError(frontendField, '');
+      const backendValue = backendInput.value.trim();
+      if (backendValue && !isHttpOrigin(backendValue)) {
+        setFieldError(backendField, '必须是不含路径、查询参数或账号信息的 http(s) 地址。');
+        backendInput.focus();
+        return;
+      }
+      setFieldError(backendField, '');
       const logo = logoInput.value.trim();
       if (logo && !isHttpUrl(logo) && !(logo.startsWith('/') && !logo.startsWith('//'))) {
         setFieldError(logoField, 'Logo 必须是 http(s) 地址或站内 / 路径。');

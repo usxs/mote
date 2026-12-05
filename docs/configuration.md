@@ -83,7 +83,7 @@ user:password@tcp(127.0.0.1:3306)/mote?charset=utf8mb4&parseTime=false&loc=Local
 | `site.description` | 描述/副标题 |
 | `site.logo` | Logo URL（可为 `/media/...`） |
 | `site.frontend_url` | 前端域名，用于 CORS、RSS、sitemap 的绝对链接 |
-| `site.backend_url` | 后端域名，用于生成的 `config.js` |
+| `site.backend_url` | 后端域名，用于生成的 `config.js`；只能是 `http(s)://域名[:端口]`，不能包含路径、查询参数、锚点或账号信息。修改后需同步 DNS/HTTPS/反向代理/CORS，并重新导出前端包 |
 | `site.footer` / `site.icp` | 页脚文案与备案号 |
 | `site.analytics` | 统计代码（原样插入页脚，仅管理员可写） |
 | `site.cors_origins` | 额外允许的来源，逗号分隔 |

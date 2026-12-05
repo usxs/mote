@@ -213,7 +213,6 @@ func (sc SiteConfig) Validate() error {
 	}
 	for name, raw := range map[string]string{
 		"前端域名": sc.FrontendURL,
-		"后端域名": sc.BackendURL,
 		"Logo": sc.Logo,
 	} {
 		raw = strings.TrimSpace(raw)
@@ -230,6 +229,9 @@ func (sc SiteConfig) Validate() error {
 		if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
 			return fmt.Errorf("%s 必须是完整的 http(s) 地址", name)
 		}
+	}
+	if err := validateBackendOrigin(sc.BackendURL); err != nil {
+		return err
 	}
 	if sc.Timezone != "" {
 		if _, err := time.LoadLocation(sc.Timezone); err != nil {
@@ -280,6 +282,30 @@ func (sc SiteConfig) Validate() error {
 		if normalizeOrigin(raw) == "" {
 			return fmt.Errorf("跨域来源无效: %s", raw)
 		}
+	}
+	return nil
+}
+
+// validateBackendOrigin keeps site.backend_url a bare origin. The value is
+// embedded in generated frontend runtime config and used for API/media
+// requests, so paths, credentials, queries and fragments must be rejected.
+func validateBackendOrigin(raw string) error {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
+		return fmt.Errorf("后端域名必须是完整的 http(s) 地址")
+	}
+	if u.User != nil {
+		return fmt.Errorf("后端域名不能包含账号信息")
+	}
+	if u.Path != "" && u.Path != "/" {
+		return fmt.Errorf("后端域名不能包含路径，请只填写协议、域名和端口")
+	}
+	if u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+		return fmt.Errorf("后端域名不能包含查询参数或锚点")
 	}
 	return nil
 }

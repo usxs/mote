@@ -410,6 +410,17 @@ func TestFullSetupAndContentFlow(t *testing.T) {
 		t.Fatal("Pages sitemap middleware missing from bundle")
 	}
 
+	// Backend URLs must stay a bare origin; a rejected write must not persist.
+	settings.Site["backend_url"] = "https://new-api.example.com/v1"
+	code, resp, _ = c.call(http.MethodPut, "/api/admin/settings", "http://blog.example.com", map[string]any{"site": settings.Site})
+	if code != http.StatusBadRequest || resp.Error == nil || !strings.Contains(resp.Error.Message, "路径") {
+		t.Fatalf("invalid backend URL accepted: %d %+v", code, resp.Error)
+	}
+	code, resp, _ = c.call(http.MethodGet, "/api/admin/settings", "", nil)
+	if code != 200 || !strings.Contains(string(resp.Data), `"backend_url":"https://new-api.example.com"`) {
+		t.Fatalf("backend URL changed after rejected write: %d %s", code, resp.Data)
+	}
+
 	// Navigation exposes the icon fallback chain.
 	code, resp, _ = c.call(http.MethodGet, "/api/v1/nav", "", nil)
 	if code != 200 || !strings.Contains(string(resp.Data), `"icon_kind":"favicon"`) {

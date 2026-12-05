@@ -1088,6 +1088,23 @@ export function isHttpUrl(url) {
   return /^https?:\/\/[^\s]+$/i.test(String(url || '').trim());
 }
 
+// Backend origins are advertised to browsers and generated frontend bundles,
+// so they must be a bare http(s) origin: no credentials, path, query or hash.
+export function isHttpOrigin(url) {
+  const raw = String(url || '').trim();
+  if (!raw || !/^https?:\/\//i.test(raw)) return false;
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
+    if (parsed.username || parsed.password) return false;
+    if (parsed.pathname && parsed.pathname !== '/') return false;
+    if (parsed.search || parsed.hash) return false;
+    return Boolean(parsed.hostname);
+  } catch {
+    return false;
+  }
+}
+
 export function safeHref(url) {
   const raw = String(url || '').trim();
   if (/^https?:\/\//i.test(raw)) return raw;
