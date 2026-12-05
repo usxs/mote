@@ -59,7 +59,7 @@
   --sidebar-active: rgba(45, 212, 191, 0.13);
   --sidebar-active-text: #7ce8d9;
   --sidebar-width: 254px;
-  --topbar-h: 68px;
+  --topbar-h: 72px;
   --font: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB",
     "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC", sans-serif;
   --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono",
@@ -790,7 +790,11 @@ select.input {
 }
 
 .sidebar-head {
-  padding: 20px 18px 16px;
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: var(--topbar-h);
+  padding: 0 18px;
   border-bottom: 1px solid var(--sidebar-border);
 }
 
@@ -1010,8 +1014,9 @@ select.input {
   align-items: center;
   justify-content: space-between;
   gap: 18px;
+  height: var(--topbar-h);
   min-height: var(--topbar-h);
-  padding: 12px 30px;
+  padding: 0 30px;
   background: color-mix(in srgb, var(--surface) 88%, transparent);
   border-bottom: 1px solid var(--border);
   backdrop-filter: blur(12px);
@@ -1172,6 +1177,19 @@ select.input {
   width: 100%;
   overflow-x: auto;
   border-radius: 0 0 var(--radius) var(--radius);
+}
+
+/* 卡片内的表格：用卡片内圈半径裁掉表头背景的方角，避免顶部“耳朵”。
+   上下都用 calc 内缩 1px，与卡片 1px 边框的圆弧保持同心。 */
+.card > .table-wrap {
+  overflow-x: auto;
+  overflow-y: hidden;
+  border-radius: calc(var(--radius) - 1px);
+}
+
+/* 卡片边框已经画了顶线，表头再画一条会让顶部出现双线。 */
+.card > .table-wrap > .data-table th {
+  border-top: 0;
 }
 
 .data-table {
@@ -3757,7 +3775,7 @@ select.input {
   }
 
   .topbar {
-    padding: 12px 20px;
+    padding: 0 20px;
   }
 
   .content {
@@ -3854,7 +3872,7 @@ select.input {
   }
 
   .topbar {
-    padding: 10px 14px;
+    padding: 0 14px;
     gap: 10px;
   }
 
@@ -6209,6 +6227,11 @@ body {
 
   /* Data tables become stacked, labelled rows instead of a clipped desktop grid. */
   .table-wrap {
+    overflow: visible;
+  }
+
+  /* Keep the stacked layout unclipped, matching the existing mobile behavior. */
+  .card > .table-wrap {
     overflow: visible;
   }
 
