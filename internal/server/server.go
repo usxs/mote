@@ -3,9 +3,11 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"html"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -36,15 +38,16 @@ type Options struct {
 
 // Server is the HTTP application.
 type Server struct {
-	mu       sync.RWMutex
-	cfg      *config.Config
-	st       *store.Store
-	uploads  string
-	adminFS  fs.FS
-	frontend fs.FS
-	openapi  []byte
-	updater  *update.Checker
-	setupTok string
+	mu        sync.RWMutex
+	cfg       *config.Config
+	st        *store.Store
+	uploads   string
+	adminFS   fs.FS
+	adminPath string
+	frontend  fs.FS
+	openapi   []byte
+	updater   *update.Checker
+	setupTok  string
 
 	challenges     *challengeStore
 	captchas       map[string]captchaEntry
@@ -68,11 +71,16 @@ func New(opt Options) (*Server, error) {
 	if opt.Config == nil {
 		return nil, errors.New("server: config is required")
 	}
+	adminPath, err := config.NormalizeAdminPath(opt.Config.AdminPath)
+	if err != nil {
+		return nil, fmt.Errorf("server: invalid admin path: %w", err)
+	}
 	s := &Server{
 		cfg:            opt.Config,
 		st:             opt.Store,
 		uploads:        opt.Config.UploadsDir(),
 		adminFS:        opt.AdminFS,
+		adminPath:      adminPath,
 		frontend:       opt.FrontendFS,
 		openapi:        opt.OpenAPI,
 		updater:        opt.Updater,
@@ -225,15 +233,31 @@ func (s *Server) buildHandler() http.Handler {
 	mux.HandleFunc("GET /api/admin/update", s.requireAuth(s.handleAdminUpdateState, false))
 	mux.HandleFunc("POST /api/admin/update/check", s.requireAuth(s.handleAdminUpdateCheck, true))
 
-	// Embedded admin console, uploaded media and public frontend.
-	mux.HandleFunc("/admin/", s.handleAdminStatic)
-	mux.HandleFunc("/admin", s.redirectTo("/admin/"))
-	mux.HandleFunc("/setup", s.redirectTo("/admin/setup"))
-	mux.HandleFunc("/setup/", s.redirectTo("/admin/setup"))
+	// Embedded admin console, uploaded media and public frontend. Both forms of
+	// the mount path serve the console directly; no redirect is involved.
+	mux.HandleFunc(s.adminPath, s.handleAdminStatic)
+	mux.HandleFunc(s.adminPath+"/", s.handleAdminStatic)
+	if s.adminPath != config.DefaultAdminPath {
+		// The old route is deliberately not redirected to the new location:
+		// it must not advertise where the console moved.
+		mux.HandleFunc("/admin", http.NotFound)
+		mux.HandleFunc("/admin/", http.NotFound)
+	}
+	mux.HandleFunc("/setup", s.handleSetupShortcut)
+	mux.HandleFunc("/setup/", s.handleSetupShortcut)
 	mux.HandleFunc("/media/", s.handleMedia)
 	mux.HandleFunc("/", s.handleFrontend)
 
 	return s.middleware(mux)
+}
+
+// hasRoutePrefix reports whether path is prefix itself or lives below it.
+func hasRoutePrefix(path, prefix string) bool {
+	return path == prefix || strings.HasPrefix(path, prefix+"/")
+}
+
+func (s *Server) isAdminPath(path string) bool {
+	return hasRoutePrefix(path, s.adminPath)
 }
 
 // ---------------- Middleware ----------------
@@ -244,7 +268,7 @@ func (s *Server) middleware(next http.Handler) http.Handler {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "strict-origin-when-cross-origin")
 		w.Header().Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
-		if strings.HasPrefix(r.URL.Path, "/admin") || strings.HasPrefix(r.URL.Path, "/setup") {
+		if s.isAdminPath(r.URL.Path) || hasRoutePrefix(r.URL.Path, "/setup") {
 			w.Header().Set("X-Frame-Options", "DENY")
 		} else {
 			w.Header().Set("X-Frame-Options", "SAMEORIGIN")
@@ -252,7 +276,7 @@ func (s *Server) middleware(next http.Handler) http.Handler {
 		if s.applyCORS(w, r) {
 			return
 		}
-		if !strings.HasPrefix(r.URL.Path, "/admin") && s.blockedIP(r) {
+		if !s.isAdminPath(r.URL.Path) && s.blockedIP(r) {
 			writeFail(w, http.StatusForbidden, "ip_blocked", "该访问地址已被站点管理员阻止")
 			return
 		}
@@ -260,7 +284,7 @@ func (s *Server) middleware(next http.Handler) http.Handler {
 			writeFail(w, http.StatusUnauthorized, "private_site", "站点当前为私有模式")
 			return
 		}
-		if strings.HasPrefix(r.URL.Path, "/api/") || strings.HasPrefix(r.URL.Path, "/admin") {
+		if strings.HasPrefix(r.URL.Path, "/api/") || s.isAdminPath(r.URL.Path) || hasRoutePrefix(r.URL.Path, "/setup") {
 			w.Header().Set("Cache-Control", "no-store")
 		}
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
@@ -352,10 +376,12 @@ func (s *Server) updateConfig(mutate func(*config.Config)) error {
 
 // ---------------- Static serving ----------------
 
-func (s *Server) redirectTo(target string) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, target, http.StatusFound)
+func (s *Server) handleSetupShortcut(w http.ResponseWriter, r *http.Request) {
+	if s.configSnapshot().Initialized {
+		http.NotFound(w, r)
+		return
 	}
+	http.Redirect(w, r, s.adminPath+"/setup", http.StatusFound)
 }
 
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
@@ -387,7 +413,8 @@ func (s *Server) handleAdminStatic(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	rel := strings.TrimPrefix(r.URL.Path, "/admin/")
+	rel := strings.TrimPrefix(r.URL.Path, s.adminPath)
+	rel = strings.TrimPrefix(rel, "/")
 	rel = path.Clean("/" + rel)
 	rel = strings.TrimPrefix(rel, "/")
 	if rel == "" {
@@ -415,6 +442,7 @@ func (s *Server) handleAdminStatic(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Security-Policy",
 		"default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; font-src 'self' data:; frame-ancestors 'none'")
 	if rel == "index.html" {
+		data = renderAdminIndex(data, s.adminPath)
 		w.Header().Set("Cache-Control", "no-store")
 	} else {
 		// Revalidate console assets on every load so a new binary never pairs
@@ -424,18 +452,24 @@ func (s *Server) handleAdminStatic(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(data)
 }
 
+// renderAdminIndex substitutes the console mount path into its asset and
+// metadata references so the same embedded files work under any prefix.
+func renderAdminIndex(data []byte, adminPath string) []byte {
+	return bytes.ReplaceAll(data, []byte("__MOTE_ADMIN_PATH__"), []byte(html.EscapeString(adminPath)))
+}
+
 func (s *Server) handleFrontend(w http.ResponseWriter, r *http.Request) {
 	cfg := s.configSnapshot()
 	if !cfg.Initialized {
-		http.Redirect(w, r, "/admin/setup", http.StatusFound)
+		http.Redirect(w, r, s.adminPath+"/setup", http.StatusFound)
 		return
 	}
 	if s.frontend == nil {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_, _ = w.Write([]byte(`<!doctype html><meta charset="utf-8"><title>Mote</title>
+		_, _ = fmt.Fprintf(w, `<!doctype html><meta charset="utf-8"><title>Mote</title>
 <body style="font-family:system-ui;max-width:640px;margin:80px auto;padding:0 20px">
 <h1>Mote 已初始化</h1><p>未内置前端模板。请将前端部署到 Cloudflare Pages，或重新构建包含 frontend 目录的二进制。</p>
-<p><a href="/admin/">进入管理后台</a></p>`))
+<p><a href="%s/">进入管理后台</a></p>`, html.EscapeString(s.adminPath))
 		return
 	}
 	rel := path.Clean("/" + r.URL.Path)

@@ -19,9 +19,24 @@ function appRoot() {
   return document.getElementById('app');
 }
 
+function adminBasePath() {
+  const meta = document.querySelector('meta[name="mote-admin-path"]');
+  const configured = meta ? String(meta.getAttribute('content') || '').trim() : '';
+  if (configured.startsWith('/')) {
+    return configured.replace(/\/+$/, '') || '/admin';
+  }
+  const path = location.pathname.replace(/\/+$/, '');
+  return path.replace(/\/setup$/, '') || '/admin';
+}
+
+const ADMIN_PATH = adminBasePath();
+
+function adminPath(suffix = '/') {
+  return `${ADMIN_PATH}${suffix.startsWith('/') ? suffix : `/${suffix}`}`;
+}
+
 function isSetupPath() {
-  const path = location.pathname.replace(/\/+$/, '') || '/';
-  return path === '/admin/setup';
+  return (location.pathname.replace(/\/+$/, '') || '/') === adminPath('/setup');
 }
 
 function currentHashPath() {
@@ -182,7 +197,7 @@ function describeSummary(value) {
 }
 
 function loginPath() {
-  return '/admin/';
+  return adminPath('/');
 }
 
 /* ------------------------------------------------------------------ */
@@ -301,7 +316,7 @@ function renderLogin({ message = '', error = '' } = {}) {
       passwordInput.focus();
       passwordInput.select();
       if (err.code === 'setup_required') {
-        formError.append(h('br'), h('a', { href: '/admin/setup' }, '前往初始化向导 →'));
+        formError.append(h('br'), h('a', { href: adminPath('/setup') }, '前往初始化向导 →'));
       }
       setButtonBusy(submitBtn, false);
     }
@@ -351,7 +366,7 @@ function renderLogin({ message = '', error = '' } = {}) {
         passkeyWrap,
         h('div', { class: 'auth-foot' },
           h('span', { class: 'muted small' }, '还没有初始化站点？'),
-          h('a', { href: '/admin/setup' }, '运行初始化向导')))));
+          h('a', { href: adminPath('/setup') }, '运行初始化向导')))));
 
   appRoot().replaceChildren(view);
   window.setTimeout(() => usernameInput.focus(), 30);
@@ -529,7 +544,7 @@ function renderSetupError(err, retry) {
   const body = h('div', { class: 'setup-card card' },
     errorState(err, retry),
     h('div', { class: 'setup-foot' },
-      h('a', { href: '/admin/' }, '返回管理后台')));
+      h('a', { href: loginPath() }, '返回管理后台')));
   appRoot().replaceChildren(setupPageShell(body));
 }
 
@@ -624,7 +639,7 @@ function renderSetupWizard(status, active) {
   function handleError(err) {
     setError(setupErrorText(err));
     if (err && err.code === 'already_initialized') {
-      window.setTimeout(() => { location.href = '/admin/'; }, 800);
+      window.setTimeout(() => { location.href = loginPath(); }, 800);
     }
   }
 
@@ -971,11 +986,11 @@ function renderSetupWizard(status, active) {
       try {
         const res = await api('/api/setup/finish', { method: 'POST' });
         toast('初始化完成，欢迎使用 Mote！', 'success');
-        const redirect = (res.data && res.data.redirect) || '/admin/';
+        const redirect = (res.data && res.data.redirect) || loginPath();
         window.setTimeout(() => { location.href = redirect; }, 450);
       } catch (err) {
         if (err.code === 'already_initialized') {
-          location.href = '/admin/';
+          location.href = loginPath();
           return;
         }
         handleError(err);
@@ -1036,7 +1051,7 @@ function renderSetupComplete(status) {
       h('div', { class: 'info-item' }, h('dt', {}, '版本'), h('dd', { class: 'mono' }, status.version || '—')),
       h('div', { class: 'info-item' }, h('dt', {}, '站点'), h('dd', {}, (status.site && status.site.name) || 'Mote'))),
     h('div', { class: 'setup-actions setup-complete-actions' },
-      h('a', { class: 'btn btn-primary btn-lg', href: '/admin/' }, '进入管理后台')));
+      h('a', { class: 'btn btn-primary btn-lg', href: loginPath() }, '进入管理后台')));
   appRoot().replaceChildren(setupPageShell(card));
 }
 

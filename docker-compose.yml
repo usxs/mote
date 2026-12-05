@@ -12,6 +12,8 @@ services:
     environment:
       MOTE_LISTEN: ":8787"
       MOTE_DATA_DIR: /data
+      # Optional custom admin console path (default /admin):
+      # MOTE_ADMIN_PATH: "/ops-console"
       # Protects the first-run wizard until you finish setup:
       # MOTE_SETUP_TOKEN: "change-me"
       # Optional GitHub token, only used for release checks (avoids rate limits):

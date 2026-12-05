@@ -516,7 +516,7 @@ func (s *Server) blockedIP(r *http.Request) bool {
 // site is in private mode. The site metadata endpoint stays available so the
 // frontend can render a branded private notice.
 func (s *Server) privateBlocks(path string) bool {
-	if strings.HasPrefix(path, "/admin") || strings.HasPrefix(path, "/api/auth") || strings.HasPrefix(path, "/api/setup") {
+	if s.isAdminPath(path) || strings.HasPrefix(path, "/api/auth") || strings.HasPrefix(path, "/api/setup") {
 		return false
 	}
 	sc, err := s.siteSettings()

@@ -4,6 +4,17 @@ All notable changes to Mote are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project aims
 to use [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- The admin console mount path is configurable with `admin_path` in
+  `config.json` or `MOTE_ADMIN_PATH` (default `/admin`). The console and its
+  assets are served directly from the configured prefix without redirects; the
+  legacy `/admin` route is handled as an ordinary unmatched path (usually
+  404, or 401 under the private-site guard) instead of advertising the new
+  location. Admin APIs remain at `/api/admin/*`.
+
 ## [0.4.9] - 2026-12-05
 
 ### Fixed

@@ -78,7 +78,7 @@ func run() error {
 		}
 		defer st.Close()
 	} else {
-		slog.Info("instance is not initialised yet; the setup wizard will start", "url", "http://"+displayHost(cfg.Listen)+"/admin/setup")
+		slog.Info("instance is not initialised yet; the setup wizard will start", "url", "http://"+displayHost(cfg.Listen)+cfg.AdminPath+"/setup")
 	}
 
 	adminFS, err := fs.Sub(adminui.FS, "static")
@@ -123,7 +123,7 @@ func run() error {
 	go func() {
 		slog.Info("mote is running", "listen", cfg.Listen, "version", version.Version, "data", cfg.DataDir)
 		if !cfg.Initialized {
-			slog.Info("open the setup wizard", "url", "http://"+displayHost(cfg.Listen)+"/admin/setup")
+			slog.Info("open the setup wizard", "url", "http://"+displayHost(cfg.Listen)+cfg.AdminPath+"/setup")
 		}
 		errCh <- httpServer.ListenAndServe()
 	}()

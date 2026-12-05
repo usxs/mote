@@ -106,7 +106,7 @@ A classic **Nginx reverse proxy + Cloudflare** setup is supported too. See [depl
 | 3. Admin | Admin account and password (bcrypt) |
 | 4. Frontend | Download the Cloudflare Pages bundle, or keep the built-in frontend |
 
-When finished, `/admin/` is your console. The wizard locks itself after initialization; set `MOTE_SETUP_TOKEN` if you want an extra secret while setting up a public host.
+When finished, `/admin/` is your console by default. Set `MOTE_ADMIN_PATH` (or `admin_path` in `data/config.json`) to mount it under a custom prefix such as `/ops-console`; the console is served directly there and the old `/admin` route is not redirected to the new location. The wizard locks itself after initialization; set `MOTE_SETUP_TOKEN` if you want an extra secret while setting up a public host.
 
 ## Data and backups
 

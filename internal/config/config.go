@@ -22,6 +22,78 @@ const (
 	StageDone     = "done"
 )
 
+// DefaultAdminPath is the default mount point of the admin console.
+const DefaultAdminPath = "/admin"
+
+// reservedAdminPaths are route prefixes owned by the server. The console must
+// not shadow them.
+var reservedAdminPaths = []string{
+	"/api",
+	"/media",
+	"/setup",
+	"/assets",
+	"/search",
+	"/healthz",
+	"/feed.xml",
+	"/rss.xml",
+	"/sitemap",
+	"/sitemap.xml",
+	"/robots.txt",
+	"/snapshot.json",
+}
+
+// NormalizeAdminPath validates and canonicalizes an admin console mount path.
+// It adds a leading slash, removes trailing slashes, rejects root and path
+// traversal, and refuses to shadow core server routes.
+func NormalizeAdminPath(raw string) (string, error) {
+	value := strings.TrimSpace(raw)
+	if value == "" {
+		return DefaultAdminPath, nil
+	}
+	if !strings.HasPrefix(value, "/") {
+		value = "/" + value
+	}
+	value = strings.TrimRight(value, "/")
+	if value == "" {
+		return "", errors.New("admin path must not be the root path")
+	}
+	if strings.Contains(value, "//") {
+		return "", fmt.Errorf("admin path %q must not contain //", value)
+	}
+	if strings.Contains(value, "..") {
+		return "", fmt.Errorf("admin path %q must not contain ..", value)
+	}
+	if strings.ContainsAny(value, "?#\\") {
+		return "", fmt.Errorf("admin path %q contains an invalid character", value)
+	}
+	for _, r := range value {
+		if r < 0x20 || r == 0x7f {
+			return "", fmt.Errorf("admin path %q contains a control character", value)
+		}
+		if r > 0x7f {
+			return "", fmt.Errorf("admin path %q contains a non-ASCII character", value)
+		}
+	}
+	for _, segment := range strings.Split(strings.TrimPrefix(value, "/"), "/") {
+		if segment == "" || segment == "." || segment == ".." {
+			return "", fmt.Errorf("admin path %q has an invalid segment", value)
+		}
+		for _, r := range segment {
+			if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') ||
+				(r >= '0' && r <= '9') || r == '.' || r == '_' || r == '-' || r == '~' {
+				continue
+			}
+			return "", fmt.Errorf("admin path %q contains invalid character %q", value, r)
+		}
+	}
+	for _, reserved := range reservedAdminPaths {
+		if value == reserved || strings.HasPrefix(value, reserved+"/") || strings.HasPrefix(reserved, value+"/") {
+			return "", fmt.Errorf("admin path %q conflicts with reserved route %q", value, reserved)
+		}
+	}
+	return value, nil
+}
+
 // Database describes the persistence backend. DSN is empty for the default
 // SQLite database (DataDir/mote.db).
 type Database struct {
@@ -41,6 +113,7 @@ type SiteSetup struct {
 // Config is stored as JSON in DataDir/config.json.
 type Config struct {
 	Listen      string     `json:"listen"`
+	AdminPath   string     `json:"admin_path"`
 	DataDir     string     `json:"data_dir"`
 	Database    Database   `json:"database"`
 	Initialized bool       `json:"initialized"`
@@ -53,7 +126,8 @@ type Config struct {
 }
 
 // Load reads config.json, creating an in-memory default on first run.
-// MOTE_DATA_DIR, MOTE_LISTEN, MOTE_DB_DRIVER and MOTE_DB_DSN take precedence.
+// MOTE_DATA_DIR, MOTE_LISTEN, MOTE_ADMIN_PATH, MOTE_DB_DRIVER and MOTE_DB_DSN
+// take precedence.
 func Load() (*Config, error) {
 	dataDir := strings.TrimSpace(os.Getenv("MOTE_DATA_DIR"))
 	if dataDir == "" {
@@ -69,6 +143,7 @@ func Load() (*Config, error) {
 
 	cfg := &Config{
 		Listen:     ":8787",
+		AdminPath:  DefaultAdminPath,
 		DataDir:    abs,
 		Database:   Database{Driver: "sqlite"},
 		SetupStage: StageSite,
@@ -104,6 +179,11 @@ func Load() (*Config, error) {
 	if cfg.Listen == "" {
 		cfg.Listen = ":8787"
 	}
+	adminPath, err := NormalizeAdminPath(cfg.AdminPath)
+	if err != nil {
+		return nil, fmt.Errorf("invalid admin_path in %s: %w", cfg.path, err)
+	}
+	cfg.AdminPath = adminPath
 	if cfg.Database.Driver == "" {
 		cfg.Database.Driver = "sqlite"
 	}
@@ -120,6 +200,13 @@ func Load() (*Config, error) {
 
 	if v := strings.TrimSpace(os.Getenv("MOTE_LISTEN")); v != "" {
 		cfg.Listen = v
+	}
+	if v := strings.TrimSpace(os.Getenv("MOTE_ADMIN_PATH")); v != "" {
+		adminPath, err := NormalizeAdminPath(v)
+		if err != nil {
+			return nil, fmt.Errorf("MOTE_ADMIN_PATH: %w", err)
+		}
+		cfg.AdminPath = adminPath
 	}
 	if v := strings.TrimSpace(os.Getenv("MOTE_DB_DRIVER")); v != "" {
 		v = strings.ToLower(v)

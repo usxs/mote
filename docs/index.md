@@ -8,7 +8,7 @@ Mote 是一个用 Go 写的自托管内容系统：博客、瞬间、页面和�
 docker run -d --name mote -p 8787:8787 -v mote-data:/data ghcr.io/usxs/mote:latest
 ```
 
-打开 <http://localhost:8787/>，按向导填写站点、数据库、管理员，最后下载前端部署包。完成后再打开 `/admin/` 就是管理后台。
+打开 <http://localhost:8787/>，按向导填写站点、数据库、管理员，最后下载前端部署包。完成后打开 `/admin/`（默认）就是管理后台；设置 `MOTE_ADMIN_PATH` 可使用自定义入口。
 
 ## 这个项目适合谁
 

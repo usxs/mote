@@ -72,7 +72,7 @@ Pages 项目 → Custom domains → 添加 `blog.example.com`。Cloudflare 自�
 
 ### 6. 更新内容
 
-后台 `/admin/` 始终由后端域名提供；前端只负责展示。前后端分离时请访问 `https://api.example.com/admin/`，不要使用 Pages 域名下的 `/admin/`（那会落到公开前端的 SPA 回退）。发布文章后前端刷新即可，无需重新部署 Pages（除非改了站点域名或前端模板）。
+后台始终由后端域名提供，默认路径 `/admin/`；设置 `MOTE_ADMIN_PATH` 后请使用自定义前缀，旧 `/admin` 不会跳转。前端只负责展示。前后端分离时请访问后端域名下的后台入口（如 `https://api.example.com/admin/`），不要使用 Pages 域名下的同名路径（那会落到公开前端的 SPA 回退）。发布文章后前端刷新即可，无需重新部署 Pages（除非改了站点域名或前端模板）。
 
 ### 7. SEO、Sitemap 与 Robots
 

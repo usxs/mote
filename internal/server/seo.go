@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/usxs/mote/internal/config"
 	"github.com/usxs/mote/internal/store"
 	"github.com/usxs/mote/internal/textutil"
 )
@@ -825,7 +826,11 @@ func (s *Server) handleRobots(w http.ResponseWriter, r *http.Request) {
 		b.WriteString("Disallow: /\n")
 	} else {
 		b.WriteString("Allow: /\n")
-		b.WriteString("Disallow: /admin/\n")
+		if s.adminPath == config.DefaultAdminPath {
+			b.WriteString("Disallow: /admin/\n")
+		}
+		// Custom console paths are intentionally not listed here: robots.txt is
+		// public, and the console HTML already carries a noindex directive.
 		b.WriteString("Disallow: /api/\n")
 		b.WriteString("Disallow: /search\n")
 		b.WriteString("\nSitemap: " + base + "/sitemap.xml\n")

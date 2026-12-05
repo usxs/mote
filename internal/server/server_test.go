@@ -33,14 +33,25 @@ type client struct {
 
 func newTestServer(t *testing.T) *server.Server {
 	t.Helper()
+	return newTestServerAt(t, "")
+}
+
+func newTestServerAt(t *testing.T, adminPath string) *server.Server {
+	t.Helper()
 	t.Setenv("MOTE_DATA_DIR", t.TempDir())
 	t.Setenv("MOTE_LISTEN", "127.0.0.1:0")
+	t.Setenv("MOTE_ADMIN_PATH", adminPath)
 	cfg, err := config.Load()
 	if err != nil {
 		t.Fatalf("config: %v", err)
 	}
 	adminFS := fstest.MapFS{
-		"index.html": &fstest.MapFile{Data: []byte("<html>admin</html>"), Mode: 0o444},
+		"index.html": &fstest.MapFile{Data: []byte(`<!doctype html><html><head>
+<meta name="mote-admin-path" content="__MOTE_ADMIN_PATH__">
+<link rel="stylesheet" href="__MOTE_ADMIN_PATH__/assets/admin.css">
+</head><body>admin</body></html>`), Mode: 0o444},
+		"assets/admin.css": &fstest.MapFile{Data: []byte("body{}"), Mode: 0o444},
+		"assets/admin.js":  &fstest.MapFile{Data: []byte("console.log('admin')"), Mode: 0o444},
 	}
 	frontFS := fstest.MapFS{
 		"index.html": &fstest.MapFile{Data: []byte(`<!doctype html>
@@ -419,6 +430,112 @@ func TestAdminRequiresAuth(t *testing.T) {
 	srv.ServeHTTP(rec, req)
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("stats unauth = %d", rec.Code)
+	}
+}
+
+func getPath(t *testing.T, srv *server.Server, path string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodGet, path, nil)
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	return rec
+}
+
+func TestAdminConsoleDefaultPath(t *testing.T) {
+	srv := newTestServer(t)
+	for _, path := range []string{
+		"/admin", "/admin/", "/admin/setup", "/admin/assets/admin.css", "/admin/assets/admin.js",
+	} {
+		rec := getPath(t, srv, path)
+		if rec.Code != http.StatusOK {
+			t.Errorf("%s = %d, want 200", path, rec.Code)
+		}
+		if loc := rec.Header().Get("Location"); loc != "" {
+			t.Errorf("%s redirected to %q", path, loc)
+		}
+	}
+	body := getPath(t, srv, "/admin").Body.String()
+	for _, want := range []string{
+		`name="mote-admin-path" content="/admin"`,
+		`href="/admin/assets/admin.css"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("admin index missing %q\n%s", want, body)
+		}
+	}
+	if strings.Contains(body, "__MOTE_ADMIN_PATH__") {
+		t.Error("admin index still contains the path placeholder")
+	}
+}
+
+func TestAdminConsoleCustomPath(t *testing.T) {
+	srv := newTestServerAt(t, "my-secret-panel/")
+	for _, path := range []string{
+		"/my-secret-panel", "/my-secret-panel/", "/my-secret-panel/setup",
+		"/my-secret-panel/assets/admin.css", "/my-secret-panel/assets/admin.js",
+	} {
+		rec := getPath(t, srv, path)
+		if rec.Code != http.StatusOK {
+			t.Errorf("%s = %d, want 200", path, rec.Code)
+		}
+		if loc := rec.Header().Get("Location"); loc != "" {
+			t.Errorf("%s redirected to %q", path, loc)
+		}
+	}
+
+	body := getPath(t, srv, "/my-secret-panel").Body.String()
+	for _, want := range []string{
+		`name="mote-admin-path" content="/my-secret-panel"`,
+		`href="/my-secret-panel/assets/admin.css"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("custom admin index missing %q\n%s", want, body)
+		}
+	}
+
+	// The old mount point must not advertise the new one.
+	for _, path := range []string{
+		"/admin", "/admin/", "/admin/setup", "/admin/assets/admin.js",
+	} {
+		rec := getPath(t, srv, path)
+		if rec.Code != http.StatusNotFound {
+			t.Errorf("%s = %d, want 404", path, rec.Code)
+		}
+		if loc := rec.Header().Get("Location"); loc != "" {
+			t.Errorf("%s redirected to %q", path, loc)
+		}
+	}
+
+	// The setup shortcut still works before initialization, but points at the
+	// configured console prefix.
+	rec := getPath(t, srv, "/setup")
+	if rec.Code != http.StatusFound || rec.Header().Get("Location") != "/my-secret-panel/setup" {
+		t.Fatalf("/setup = %d location=%q", rec.Code, rec.Header().Get("Location"))
+	}
+
+	// Moving the console page does not weaken the admin API guard.
+	rec = getPath(t, srv, "/api/admin/stats")
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("stats unauth = %d", rec.Code)
+	}
+
+	// Do not advertise a custom console prefix in the public robots.txt.
+	robots := getPath(t, srv, "/robots.txt")
+	if robots.Code != http.StatusOK {
+		t.Fatalf("robots = %d", robots.Code)
+	}
+	if strings.Contains(robots.Body.String(), "my-secret-panel") {
+		t.Fatalf("robots.txt leaks the custom admin path:\n%s", robots.Body.String())
+	}
+	if !strings.Contains(robots.Body.String(), "Disallow: /api/") {
+		t.Fatalf("robots.txt missing API rule:\n%s", robots.Body.String())
+	}
+}
+
+func TestServerRejectsInvalidAdminPath(t *testing.T) {
+	cfg := &config.Config{DataDir: t.TempDir(), AdminPath: "/api"}
+	if _, err := server.New(server.Options{Config: cfg}); err == nil {
+		t.Fatal("expected invalid admin path error")
 	}
 }
 

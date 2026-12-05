@@ -17,7 +17,7 @@ docker compose up -d
 docker compose logs -f
 ```
 
-首次启动日志会提示监听地址。打开 `http://<主机>:8787/`，会自动跳转到 `/admin/setup`。
+首次启动日志会提示监听地址。打开 `http://<主机>:8787/`，会自动跳转到后台初始化向导（默认 `/admin/setup`，可由 `MOTE_ADMIN_PATH` 修改前缀）。
 
 ## 方式二：下载二进制
 
@@ -62,7 +62,7 @@ MOTE_DATA_DIR=./data ./mote
 完成后：
 
 - 公开站点：`/`
-- 管理后台：`/admin/`（前后端分离部署时使用后端域名，如 `https://api.example.com/admin/`）
+- 管理后台：默认 `/admin/`（可用 `MOTE_ADMIN_PATH` 修改；前后端分离部署时使用后端域名，如 `https://api.example.com/admin/`）
 - 健康检查：`/healthz`
 - 接口版本：`/api/v1/version`
 

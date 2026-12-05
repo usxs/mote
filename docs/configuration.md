@@ -16,6 +16,7 @@ Mote 的配置分两层：**启动参数/环境变量**决定进程怎么跑，*
 | --- | --- |
 | `MOTE_DATA_DIR` | 数据目录；存放 `config.json`、SQLite、`uploads/` |
 | `MOTE_LISTEN` | 监听地址，如 `127.0.0.1:8787` |
+| `MOTE_ADMIN_PATH` | 管理后台挂载路径，默认 `/admin`；见下文「后台入口」 |
 | `MOTE_DB_DRIVER` | `sqlite` 或 `mysql`，覆盖 `config.json` 中的数据库类型 |
 | `MOTE_DB_DSN` | 覆盖数据库连接串。SQLite 为文件路径；MySQL 为 Go DSN |
 | `MOTE_SETUP_TOKEN` | 非空时，初始化向导要求 `X-Setup-Token`（或 `?token=`） |
@@ -23,6 +24,19 @@ Mote 的配置分两层：**启动参数/环境变量**决定进程怎么跑，*
 | `MOTE_DEBUG` | 非空时日志级别为 debug |
 
 优先级：命令行参数 > 环境变量 > `config.json` > 默认值。
+
+## 后台入口
+
+管理后台整体挂载在 `admin_path`（`MOTE_ADMIN_PATH` 可覆盖）上，默认 `/admin`。例如设为 `/ops-console` 后，`/ops-console`、`/ops-console/`、`/ops-console/setup` 与 `/ops-console/assets/*` 都由后台直接提供，不经过 301/302 跳转。
+
+路径会在启动时规范化：
+
+- 自动补全前导 `/`，去掉末尾 `/`；`my-console/` 会变成 `/my-console`。
+- `/`、`..`、`?`、`#`、`//`、反斜杠、空白、非 ASCII 字符均不允许。
+- 不能与核心路由冲突：`/api`、`/media`、`/setup`、`/assets`、`/search`、`/healthz`、`/feed.xml`、`/rss.xml`、`/sitemap`、`/sitemap.xml`、`/robots.txt`、`/snapshot.json`。
+- 配置为自定义路径后，旧 `/admin`、`/admin/*` 不再放行，也不会跳转到新地址（按普通未匹配路径处理，通常返回 404；私密站由 401 守卫拦截）；`/setup` 只在初始化前跳转到新前缀下的初始化向导，初始化完成后返回 404。
+
+无论后台页面路径如何变化，管理 API 仍固定为 `/api/admin/*`，鉴权规则不变。
 
 ## 目录结构
 
@@ -38,6 +52,7 @@ data/
 ```json
 {
   "listen": ":8787",
+  "admin_path": "/admin",
   "data_dir": "/data",
   "database": { "driver": "sqlite", "dsn": "" },
   "initialized": true,
@@ -99,7 +114,7 @@ Canonical 域名建议写成完整 origin（如 `https://blog.example.com`，不
 sitemap 和 robots.txt 由后端动态生成：
 
 - `GET /sitemap.xml`：公开文章、页面、瞬间列表、导航、归档、分类、标签和首页；草稿、私密、加密文章不会进入。条目超过 2000 个时自动输出 sitemap index，子地图为 `/sitemap/{n}.xml`。
-- `GET /robots.txt`：允许公开页面，禁止 `/admin/`、`/api/`、`/search`，并声明 sitemap；私密站或关闭索引时输出 `Disallow: /`。
+- `GET /robots.txt`：允许公开页面，禁止 `/api/`、`/search`，并在使用默认后台路径时禁止 `/admin/`；自定义后台前缀不会写入 `robots.txt`，避免泄露入口（后台页面自身带 `noindex`）。私密站或关闭索引时输出 `Disallow: /`，并声明 sitemap。
 - 文章/页面/列表页由后端直接托管时，HTML 会注入对应 title、description、canonical、Open Graph、Twitter Card 和 JSON-LD；Cloudflare Pages 的静态包只能输出通用 meta，sitemap/robots 由包内的 `functions/_middleware.js` 转发到后端。
 
 ## 数据库选择
@@ -132,6 +147,6 @@ sitemap 和 robots.txt 由后端动态生成：
 
 1. 停服。
 2. 备份后删除 `data/config.json`（SQLite 还要删 `mote.db*`，上传可保留）。
-3. 启动，访问 `/admin/setup`。
+3. 启动，访问后台初始化向导（默认 `/admin/setup`；设置过 `MOTE_ADMIN_PATH` 时使用 `<自定义前缀>/setup`）。
 
 只想改管理员密码：后台「设置 → 修改密码」，或用 API `POST /api/auth/password`。

@@ -557,6 +557,6 @@ func (s *Server) handleSetupFinish(w http.ResponseWriter, r *http.Request) {
 		"initialized": true,
 		"stage":       config.StageDone,
 		"status":      status,
-		"redirect":    "/admin/",
+		"redirect":    s.adminPath + "/",
 	}, nil)
 }
