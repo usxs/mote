@@ -19,22 +19,28 @@ fi
 MOTE_PAGES_PROJECT="${MOTE_PAGES_PROJECT:-starspace}"
 MOTE_PAGES_BRANCH="${MOTE_PAGES_BRANCH:-main}"
 
-if [ -z "${CLOUDFLARE_API_TOKEN:-}" ]; then
-  echo "缺少 CLOUDFLARE_API_TOKEN。请创建 Account -> Cloudflare Pages -> Edit 的 API Token，并写入 .env.deploy。" >&2
-  exit 1
-fi
-if [ -z "${CLOUDFLARE_ACCOUNT_ID:-}" ]; then
-  echo "缺少 CLOUDFLARE_ACCOUNT_ID。" >&2
-  exit 1
-fi
-
-bash ./scripts/pages-build.sh "$ROOT/dist/pages"
-
 if command -v wrangler >/dev/null 2>&1; then
   WRANGLER=(wrangler)
 else
   WRANGLER=(npx --yes wrangler@4)
 fi
+
+if [ -z "${CLOUDFLARE_API_TOKEN:-}" ]; then
+  WHOAMI="$("${WRANGLER[@]}" whoami 2>&1 || true)"
+  case "$WHOAMI" in
+    *"not authenticated"*)
+      echo "缺少 CLOUDFLARE_API_TOKEN，且 Wrangler 尚未登录。" >&2
+      echo "任选其一：创建 Account -> Cloudflare Pages -> Edit 的 API Token 写入 .env.deploy；或运行 npx wrangler login。" >&2
+      exit 1
+      ;;
+  esac
+  echo "使用 Wrangler OAuth 登录状态部署。"
+elif [ -z "${CLOUDFLARE_ACCOUNT_ID:-}" ] || [ "${CLOUDFLARE_ACCOUNT_ID}" = "your-cloudflare-account-id" ]; then
+  echo "缺少 CLOUDFLARE_ACCOUNT_ID。" >&2
+  exit 1
+fi
+
+bash ./scripts/pages-build.sh "$ROOT/dist/pages"
 
 echo "部署 $ROOT/dist/pages -> Pages 项目 $MOTE_PAGES_PROJECT ($MOTE_PAGES_BRANCH)"
 "${WRANGLER[@]}" pages deploy "$ROOT/dist/pages" \

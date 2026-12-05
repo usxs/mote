@@ -74,6 +74,15 @@ Cloudflare Dashboard → My Profile → API Tokens → Create Token，权限至�
 把 token 写入 `.env.deploy` 的 `CLOUDFLARE_API_TOKEN`。不要把 token 写进
 仓库、README 或 GitHub Actions 的明文配置。
 
+也可以跳过 token，改用本机 Wrangler 登录：
+
+```bash
+npx wrangler login
+make deploy-pages
+```
+
+`deploy-pages.sh` 会检测登录状态；CI 或无人值守环境仍建议使用 API Token。
+
 ### 4. GitHub 镜像构建
 
 `.github/workflows/image.yml` 在每次推送 `main` 时构建：
