@@ -746,15 +746,6 @@
     }
   }
 
-  function setupHeaderScroll() {
-    if (!headerEl) return;
-    var update = function () {
-      headerEl.classList.toggle('is-scrolled', window.scrollY > 4);
-    };
-    update();
-    window.addEventListener('scroll', update, { passive: true });
-  }
-
   function setActiveNav(name) {
     if (!primaryNav) return;
     var links = primaryNav.querySelectorAll('a[data-nav]');
@@ -1828,6 +1819,14 @@
       && (ctx.firstRender || !homeList);
     document.body.classList.remove('hero-pending');
     document.body.classList.toggle('has-hero', showHero);
+    // Set the motion state together with has-hero so the menu never paints
+    // in its visible default before the first hero morph mount.
+    var heroMotion = showHero && !prefersReducedMotion();
+    document.body.classList.toggle('hero-motion', heroMotion);
+    if (!heroMotion) {
+      document.body.classList.remove('hero-nav');
+      if (menuToggle) menuToggle.tabIndex = 0;
+    }
     if (showHero) {
       var hero = buildHomeHero();
       container.id = 'home-posts';
@@ -1875,9 +1874,15 @@
       if (description) inner.append(el('p', 'home-hero-tagline visually-hidden', description));
     }
 
+    // A real element (instead of ::before) lets the scroll frame drive the
+    // ring with transform/opacity only, without invalidating style on the
+    // whole hero section.
+    var ring = el('div', 'home-hero-ring');
+    ring.setAttribute('aria-hidden', 'true');
+
     var scroll = el('a', 'home-hero-scroll', '向下滚动阅读');
     scroll.href = '#home-posts';
-    section.append(inner, scroll);
+    section.append(ring, inner, scroll);
     return section;
   }
 
@@ -1895,12 +1900,68 @@
 
   var heroMorph = null;
   var heroFrame = null;
+  var heroResizeTimer = null;
 
-  function clearHeroMorph() {
+  function heroViewportSize() {
+    // Prefer the visual viewport height so the initial composition is
+    // centered in the part of the screen not covered by mobile browser
+    // chrome. Height-only changes are deliberately ignored below, so the
+    // morph never rebuilds when the address bar expands or collapses.
+    var visual = window.visualViewport;
+    return {
+      width: window.innerWidth || document.documentElement.clientWidth || 0,
+      height: (visual && visual.height) || window.innerHeight || document.documentElement.clientHeight || 0,
+      dpr: window.devicePixelRatio || 1,
+    };
+  }
+
+  function heroIsCoarsePointer() {
+    try {
+      return window.matchMedia('(pointer: coarse)').matches;
+    } catch (err) {
+      return false;
+    }
+  }
+
+  function heroScrollTop() {
+    return window.scrollY || window.pageYOffset || 0;
+  }
+
+  function setHeroBrandInteractive(interactive) {
+    var brand = headerEl ? headerEl.querySelector('.brand') : null;
+    if (!brand) return;
+    brand.tabIndex = interactive ? 0 : -1;
+    if (interactive) {
+      brand.removeAttribute('inert');
+      brand.removeAttribute('aria-hidden');
+    } else {
+      // opacity: 0 alone leaves the link in the tab order, which can focus an
+      // invisible control (and make Chrome scroll the sticky header into view).
+      brand.setAttribute('inert', '');
+      brand.setAttribute('aria-hidden', 'true');
+    }
+  }
+
+  function resetHeroNavState() {
+    document.body.classList.remove('hero-nav', 'hero-motion');
+    if (menuToggle) menuToggle.tabIndex = 0;
+    setHeroBrandInteractive(true);
+  }
+
+  function clearHeroMorph(preserveNavState) {
+    if (heroResizeTimer !== null) {
+      window.clearTimeout(heroResizeTimer);
+      heroResizeTimer = null;
+    }
+    if (heroFrame !== null) {
+      window.cancelAnimationFrame(heroFrame);
+      heroFrame = null;
+    }
     if (heroMorph && heroMorph.root && heroMorph.root.parentNode) {
       heroMorph.root.parentNode.removeChild(heroMorph.root);
     }
     heroMorph = null;
+    if (!preserveNavState) resetHeroNavState();
   }
 
   function heroTargetRect(node) {
@@ -1929,82 +1990,79 @@
     return { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
   }
 
-  function scaledCssLength(value, scale) {
-    var number = parseFloat(value);
-    if (!isFinite(number)) return value;
-    if (/px$/i.test(value)) return (number * scale) + 'px';
-    return value;
-  }
-
-  function heroMorphItem(source, kind, rect, scale, startX, startY, lineHeight, scaleSpan) {
-    var node;
-    var sourceStyle = window.getComputedStyle(source);
-    var sourceFont = parseFloat(sourceStyle.fontSize);
-    var sourceRadius = parseFloat(sourceStyle.borderRadius);
-    var hasImage = false;
-    if (kind === 'logo') {
-      node = el('div', 'brand-logo hero-morph-item');
-      var image = source.querySelector('img');
-      if (image) {
-        hasImage = true;
-        var img = document.createElement('img');
-        img.src = image.src;
-        img.alt = '';
-        img.decoding = 'async';
-        node.append(img);
-      }
-    } else if (kind === 'mark') {
-      node = el('div', 'brand-mark hero-morph-item', source.textContent || '·');
-    } else if (kind === 'name') {
-      node = el('span', 'brand-name hero-morph-item', source.textContent || '');
-    } else {
-      node = el('span', 'brand-tagline hero-morph-item', source.textContent || '');
-    }
-    // Lay the clone out at its final (scaled) size, then animate scale from
-    // 1 down to 1/scale. Scaling a small header font up to hero size makes
-    // text permanently soft on high-DPI screens; this keeps the resting
-    // hero at a native 1:1 raster.
-    node.style.width = (rect.width * scale) + 'px';
-    node.style.height = (rect.height * scale) + 'px';
-    node.style.lineHeight = scaledCssLength(lineHeight, scale);
-    if (sourceFont && (kind === 'mark' || kind === 'name' || kind === 'tagline' || (kind === 'logo' && !hasImage))) {
-      node.style.fontSize = (sourceFont * scale) + 'px';
-    }
-    if (sourceRadius && (kind === 'mark' || kind === 'logo')) {
-      node.style.borderRadius = (sourceRadius * scale) + 'px';
-    }
+  // The glyphs inside a text box are rarely flush with its layout box: serif
+  // faces can have significant left/right side bearing. Cache the ink box so
+  // the morph centers what is actually painted instead of the CSS box.
+  function heroInkBox(node) {
+    var box = heroTargetRect(node);
+    if (!box) return null;
+    var ink = heroTextRect(node);
+    if (!ink) return { w: box.width, h: box.height, ox: 0, oy: 0 };
     return {
-      el: node,
-      tx: rect.left,
-      ty: rect.top,
-      sx: startX,
-      sy: startY,
-      ss: scale,
-      scaleSpan: scaleSpan,
-      width: rect.width * scale,
+      w: ink.width,
+      h: ink.height,
+      ox: ink.left - box.left,
+      oy: ink.top - box.top,
     };
   }
 
+  function heroMorphLogoClone(source, width, height, fontSize, radius) {
+    var node;
+    var image = source.querySelector('img');
+    if (image) {
+      node = el('div', 'brand-logo hero-morph-item');
+      var img = document.createElement('img');
+      img.src = image.src;
+      img.alt = '';
+      img.decoding = 'async';
+      img.draggable = false;
+      node.append(img);
+    } else {
+      node = el('div', 'brand-mark hero-morph-item', source.textContent || '·');
+    }
+    node.style.width = width + 'px';
+    node.style.height = height + 'px';
+    node.style.lineHeight = '1';
+    if (fontSize) node.style.fontSize = fontSize + 'px';
+    if (radius) node.style.borderRadius = radius + 'px';
+    return node;
+  }
+
+  function heroMorphTextClone(source, kind, fontSize, lineHeight) {
+    var node = el(
+      'span',
+      (kind === 'name' ? 'brand-name' : 'brand-tagline') + ' hero-morph-item',
+      source.textContent || ''
+    );
+    node.style.fontSize = fontSize + 'px';
+    node.style.lineHeight = lineHeight + 'px';
+    return node;
+  }
+
   function mountHeroMorph() {
-    clearHeroMorph();
+    // A remount (resize) must not drop hero-motion: without it the menu
+    // briefly becomes interactive while visibility waits out its hide delay.
+    clearHeroMorph(true);
     var hero = document.getElementById('home-hero');
     var brand = document.querySelector('.site-header .brand');
-    if (!hero || !brand) return;
+    if (!hero || !brand) { resetHeroNavState(); return; }
 
     var mark = brand.querySelector('.brand-mark');
     var logoWrap = brand.querySelector('.brand-logo');
     var name = brand.querySelector('.brand-name');
     var tagline = brand.querySelector('.brand-tagline');
-    if (!name) return;
+    if (!name) { resetHeroNavState(); return; }
 
     var nameRect = heroTextRect(name) || heroTargetRect(name);
-    if (!nameRect) return;
+    if (!nameRect) { resetHeroNavState(); return; }
     var logoNode = logoWrap && !logoWrap.hidden && heroTargetRect(logoWrap) ? logoWrap : mark;
     var logoRect = heroTargetRect(logoNode);
-    if (!logoRect) return;
+    if (!logoRect) { resetHeroNavState(); return; }
 
     var tagRect = heroTextRect(tagline) || heroTargetRect(tagline);
     if (!tagRect && tagline && tagline.textContent.trim()) {
+      // Mobile hides the header tagline, so synthesize its resting box from
+      // the brand name while keeping the natural text width for scaling.
       tagRect = {
         left: nameRect.left,
         top: nameRect.top + nameRect.height + 2,
@@ -2013,18 +2071,27 @@
       };
     }
 
-    var vw = window.innerWidth;
-    var vh = window.innerHeight;
+    var view = heroViewportSize();
+    var vw = view.width;
+    var vh = view.height;
+    var dpr = view.dpr;
+    var nameStyle = window.getComputedStyle(name);
+    var nameFont = parseFloat(nameStyle.fontSize) || 19;
+    var tagStyle = tagline ? window.getComputedStyle(tagline) : null;
+    var tagFont = tagStyle ? (parseFloat(tagStyle.fontSize) || 12) : 12;
+    var logoStyle = window.getComputedStyle(logoNode);
+    var logoFont = parseFloat(logoStyle.fontSize) || 22;
+    var logoRadius = parseFloat(logoStyle.borderRadius) || 12;
+
     // Match the static .home-hero-title/.home-hero-tagline scale so both
     // hero modes share one typographic size and raster footprint.
     var heroTitleSize = vw <= 720 ? clampNumber(vw * 0.11, 36, 52) : clampNumber(vw * 0.074, 42, 82);
-    var nameFont = parseFloat(window.getComputedStyle(name).fontSize) || 19;
     var nameScale = heroTitleSize / nameFont;
     var logoScale = clampNumber((vw * 0.26) / logoRect.width, 1.8, 3.6);
-    var tagFont = tagline ? (parseFloat(window.getComputedStyle(tagline).fontSize) || 12) : 12;
     var heroTagSize = clampNumber(vw * 0.017, 15, 19);
     var tagScale = tagRect ? clampNumber(heroTagSize / tagFont, 1.0, 1.9) : 1;
     if (tagRect) tagScale = Math.min(tagScale, (vw * 0.88) / tagRect.width);
+
     var logoH = logoRect.height * logoScale;
     var nameH = nameRect.height * nameScale;
     var tagH = tagRect ? tagRect.height * tagScale : 0;
@@ -2046,86 +2113,202 @@
     }
 
     var top = Math.max(90, (vh - total) / 2);
-    var logoLeft = (vw - logoRect.width * logoScale) / 2;
-    var nameLeft = (vw - nameRect.width * nameScale) / 2;
-    var tagLeft = tagRect ? (vw - tagRect.width * tagScale) / 2 : 0;
     var nameTop = top + logoH + gapLogo;
     var tagTop = nameTop + nameH + gapName;
 
     var root = el('div', 'hero-morph');
     root.setAttribute('aria-hidden', 'true');
-    var items = [];
-    items.push(heroMorphItem(logoNode, logoNode === logoWrap ? 'logo' : 'mark', logoRect, logoScale, logoLeft, top, '1', 0.62));
-    items.push(heroMorphItem(name, 'name', nameRect, nameScale, nameLeft, nameTop, window.getComputedStyle(name).lineHeight, 1));
-    if (tagRect) {
-      items.push(heroMorphItem(tagline, 'tagline', tagRect, tagScale, tagLeft, tagTop, window.getComputedStyle(tagline).lineHeight, 1));
+    root.style.visibility = 'hidden';
+
+    var nameHeroFont = nameFont * nameScale;
+    var tagHeroFont = tagFont * tagScale;
+    var logoEl = heroMorphLogoClone(
+      logoNode,
+      logoRect.width * logoScale,
+      logoRect.height * logoScale,
+      logoFont * logoScale,
+      logoRadius * logoScale
+    );
+    var nameEl = heroMorphTextClone(name, 'name', nameHeroFont, nameHeroFont * 1.08);
+    var tagEl = tagRect ? heroMorphTextClone(tagline, 'tagline', tagHeroFont, tagHeroFont * 1.7) : null;
+    root.append(logoEl, nameEl);
+    if (tagEl) root.append(tagEl);
+    document.body.append(root);
+
+    // Measure once, after the clones exist in their true hero typography.
+    // All later frames only touch transform/opacity.
+    var logoBox = heroTargetRect(logoEl);
+    var logoInk = logoBox ? { w: logoBox.width, h: logoBox.height, ox: 0, oy: 0 } : null;
+    var nameInk = heroInkBox(nameEl);
+    var tagInk = tagEl ? heroInkBox(tagEl) : null;
+    if (!logoInk || !nameInk || (tagEl && !tagInk)) {
+      root.remove();
+      resetHeroNavState();
+      return;
     }
-    items.forEach(function (item, index) {
-      if (index > 0) item.el.style.opacity = '1';
-      root.append(item.el);
-    });
-    if (items.length) {
-      items[0].el.style.pointerEvents = 'auto';
-      items[0].el.setAttribute('role', 'link');
-      items[0].el.setAttribute('aria-label', '查看全部文章');
-      items[0].el.addEventListener('click', function (event) {
-        event.stopPropagation();
-        navigateTo('/', { homeList: true });
+
+    var items = [];
+    function addItem(node, ink, heroCenterY, targetRect, endScale, scaleSpan) {
+      items.push({
+        el: node,
+        w: ink.w,
+        h: ink.h,
+        ox: ink.ox,
+        oy: ink.oy,
+        heroCenterY: heroCenterY,
+        targetCenterY: targetRect.top + targetRect.height / 2,
+        targetLeft: targetRect.left,
+        endScale: endScale,
+        scaleSpan: scaleSpan,
       });
     }
+    addItem(logoEl, logoInk, top + logoH / 2, logoRect, 1 / logoScale, 0.62);
+    addItem(nameEl, nameInk, nameTop + nameH / 2, nameRect, 1 / nameScale, 1);
+    if (tagEl && tagInk) addItem(tagEl, tagInk, tagTop + tagH / 2, tagRect, 1 / tagScale, 1);
+
+    logoEl.style.pointerEvents = 'auto';
+    logoEl.setAttribute('role', 'link');
+    logoEl.setAttribute('aria-label', '查看全部文章');
+    logoEl.addEventListener('click', function (event) {
+      event.stopPropagation();
+      navigateTo('/', { homeList: true });
+    });
     root.addEventListener('click', function () {
       window.scrollTo({ top: 0, behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
     });
-    document.body.append(root);
+    root.style.visibility = '';
+    document.body.classList.add('hero-motion');
+    setHeroBrandInteractive(false);
 
     heroMorph = {
       root: root,
       items: items,
       distance: clampNumber(vh * 0.6, 380, 620),
+      vw: vw,
+      vh: vh,
+      dpr: dpr,
+      ring: hero.querySelector('.home-hero-ring'),
+      done: null,
+      nav: null,
+      lastRaw: -1,
     };
     updateHeroMorph();
   }
 
   function updateHeroMorph() {
-    heroFrame = null;
-    if (!heroMorph) return;
-    var raw = clampNumber(window.scrollY / heroMorph.distance, 0, 1);
-    var eased = raw * raw * (3 - 2 * raw);
-    var left = 1 - eased;
-    heroMorph.items.forEach(function (item) {
-      var scaleRaw = clampNumber(raw / item.scaleSpan, 0, 1);
+    var morph = heroMorph;
+    if (!morph) return;
+    var raw = clampNumber(heroScrollTop() / morph.distance, 0, 1);
+    if (raw === morph.lastRaw) return;
+    morph.lastRaw = raw;
+
+    // Hold the stacked hero composition for the first slice of the scroll so
+    // the three clones shrink as one group before converging onto the header.
+    // Without this the logo and title pass through each other while still
+    // large, which reads as a collision on tall mobile screens.
+    var travel = clampNumber((raw - 0.15) / 0.85, 0, 1);
+    var eased = travel * travel * (3 - 2 * travel);
+    var items = morph.items;
+    for (var i = 0; i < items.length; i += 1) {
+      var item = items[i];
+      var scaleRaw = item.scaleSpan === 1 ? raw : clampNumber(raw / item.scaleSpan, 0, 1);
       var scaleEased = scaleRaw * scaleRaw * (3 - 2 * scaleRaw);
-      var endScale = 1 / item.ss;
-      var scale = 1 + (endScale - 1) * scaleEased;
+      var scale = 1 + (item.endScale - 1) * scaleEased;
       // Stay centered while the clone is still hero-sized, then glide into
-      // the header position once it has mostly shrunk.
-      var moveRaw = clampNumber((raw - 0.55) / 0.45, 0, 1);
+      // the header position once it has mostly shrunk. Finish the horizontal
+      // move before the final vertical approach so the three clones never
+      // cross through one another.
+      var moveRaw = clampNumber((raw - 0.45) / 0.25, 0, 1);
       var moveEased = moveRaw * moveRaw * (3 - 2 * moveRaw);
-      var centered = (window.innerWidth - item.width * scale) / 2;
-      var x = centered + (item.tx - centered) * moveEased;
-      var y = item.ty + (item.sy - item.ty) * left;
-      // Snap to the device pixel grid so the resting hero text is not
-      // resampled at a fractional offset (a major source of soft glyphs).
-      var dpr = window.devicePixelRatio || 1;
-      x = Math.round(x * dpr) / dpr;
-      y = Math.round(y * dpr) / dpr;
-      item.el.style.transform = 'translate3d(' + x.toFixed(3) + 'px,' + y.toFixed(3) + 'px,0) scale(' + scale.toFixed(4) + ')';
-    });
-    var hero = document.getElementById('home-hero');
-    if (hero) hero.style.setProperty('--hero-progress', raw.toFixed(3));
-    document.body.classList.toggle('hero-done', raw >= 0.999);
+      var centered = (morph.vw - item.w * scale) / 2;
+      var inkX = centered + (item.targetLeft - centered) * moveEased;
+      var inkY = item.heroCenterY + (item.targetCenterY - item.heroCenterY) * eased;
+      var tx = inkX - item.ox * scale;
+      var ty = inkY - (item.h * scale) / 2 - item.oy * scale;
+      // Snap only the vertical resting endpoints to the device pixel grid so
+      // large hero glyphs stay sharp without quantizing the animation itself.
+      // Horizontal placement stays fractional so every item shares the exact
+      // same optical center instead of rounding to different pixel columns.
+      if (raw === 0 || raw === 1) {
+        ty = Math.round(ty * morph.dpr) / morph.dpr;
+      }
+      item.el.style.transform = 'translate3d(' + tx.toFixed(3) + 'px,' + ty.toFixed(3) + 'px,0) scale(' + scale.toFixed(4) + ')';
+    }
+
+    var ring = morph.ring;
+    if (ring) {
+      ring.style.transform = 'translate3d(-50%,-50%,0) scale(' + (1 + raw * 0.22).toFixed(4) + ')';
+      ring.style.opacity = (0.7 - raw * 0.5).toFixed(3);
+    }
+
+    var done = morph.done;
+    if (raw >= 0.999) done = true;
+    else if (done && raw <= 0.985) done = false;
+    if (done === null) done = false;
+    if (done !== morph.done) {
+      morph.done = done;
+      document.body.classList.toggle('hero-done', done);
+      setHeroBrandInteractive(done);
+    }
+
+    var nav = morph.nav;
+    if (raw >= 0.972) nav = true;
+    else if (nav && raw <= 0.938) nav = false;
+    if (nav === null) nav = false;
+    if (nav !== morph.nav) {
+      morph.nav = nav;
+      document.body.classList.toggle('hero-nav', nav);
+      if (menuToggle) menuToggle.tabIndex = nav ? 0 : -1;
+      if (!nav) {
+        var active = document.activeElement;
+        closeMenu();
+        if (active && (active === menuToggle || (primaryNav && primaryNav.contains(active)))) {
+          active.blur();
+        }
+      }
+    }
   }
 
-  function requestHeroUpdate() {
+  function updateHeaderState() {
+    if (!headerEl) return;
+    var scrolled = heroScrollTop() > 4;
+    if (headerEl.classList.contains('is-scrolled') !== scrolled) {
+      headerEl.classList.toggle('is-scrolled', scrolled);
+    }
+  }
+
+  function requestScrollFrame() {
     if (heroFrame !== null) return;
-    heroFrame = window.requestAnimationFrame(updateHeroMorph);
+    heroFrame = window.requestAnimationFrame(function () {
+      heroFrame = null;
+      updateHeaderState();
+      updateHeroMorph();
+    });
   }
 
-  function setupHeroScroll() {
-    window.addEventListener('scroll', requestHeroUpdate, { passive: true });
-    window.addEventListener('resize', function () {
-      if (document.getElementById('home-hero')) mountHeroMorph();
-    });
+  function onHeroResize() {
+    if (!heroMorph) return;
+    var view = heroViewportSize();
+    var widthChanged = Math.abs(view.width - heroMorph.vw) >= 0.5;
+    var heightChanged = Math.abs(view.height - heroMorph.vh) >= 0.5;
+    if (!widthChanged && !heightChanged) return;
+    // Mobile browser chrome (address bar) changes only the visual height
+    // while scrolling. Rebuilding the morph then thrashes layout mid-gesture;
+    // the 100svh-based hero already stays put, so keep the current targets.
+    if (!widthChanged && heroIsCoarsePointer()) return;
+    var delay = widthChanged ? 80 : 160;
+    if (heroResizeTimer !== null) window.clearTimeout(heroResizeTimer);
+    heroResizeTimer = window.setTimeout(function () {
+      heroResizeTimer = null;
+      if (!heroMorph) return;
+      mountHeroMorph();
+    }, delay);
+  }
+
+  function setupScrollEffects() {
+    updateHeaderState();
+    window.addEventListener('scroll', requestScrollFrame, { passive: true });
+    window.addEventListener('resize', onHeroResize, { passive: true });
   }
 
   /* ---------- 文章页 ---------- */
@@ -3848,14 +4031,37 @@
     return Boolean(ctx) && !ctx.signal.aborted && ctx.seq === state.renderToken;
   }
 
+  // html { scroll-behavior: smooth } would turn route changes into an
+  // animated scroll and replay the hero morph. Route changes must jump.
+  function jumpToTop() {
+    var root = document.documentElement;
+    var previous = root.style.scrollBehavior;
+    root.style.scrollBehavior = 'auto';
+    try {
+      window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+    } catch (err) {
+      window.scrollTo(0, 0);
+    }
+    root.style.scrollBehavior = previous;
+    updateHeaderState();
+  }
+
   async function render() {
     if (!mainEl) return;
     clearProbeTimer();
 
     var route = parseRoute(location.pathname, location.search);
     state.route = route;
-    document.body.classList.remove('has-hero', 'hero-done', 'hero-pending');
+    document.body.classList.remove('has-hero', 'hero-done', 'hero-nav');
+    // Keep the header inert while a hero route is still loading. Without this
+    // the menu and real brand flash in the skeleton frame before the hero is
+    // mounted, then disappear again.
+    var wantsHero = route.name === 'home'
+      && !location.search
+      && !prefersReducedMotion();
+    document.body.classList.toggle('hero-pending', wantsHero);
     clearHeroMorph();
+    if (wantsHero && menuToggle) menuToggle.tabIndex = -1;
     closeMenu();
     var firstRender = state.firstRender;
     state.firstRender = false;
@@ -3872,13 +4078,14 @@
       if (!state.site) {
         try { await loadSite(); } catch (err) { /* 404 页面仍要显示 */ }
       }
+      document.body.classList.remove('hero-pending');
       renderNotFound();
-      window.scrollTo(0, 0);
+      jumpToTop();
       return;
     }
 
     showSkeleton(skeletonFor(route));
-    window.scrollTo(0, 0);
+    jumpToTop();
 
     try {
       if (!state.site) {
@@ -3886,6 +4093,7 @@
         if (!isCurrent(ctx)) return;
       }
       if (state.site && state.site.site && state.site.site.private) {
+        document.body.classList.remove('hero-pending');
         renderPrivate();
         return;
       }
@@ -3922,17 +4130,20 @@
       }
 
       if (isCurrent(ctx)) {
+        document.body.classList.remove('hero-pending');
         mainEl.setAttribute('aria-busy', 'false');
         enhanceFloatingLabels(mainEl);
         if (document.body.classList.contains('has-hero') && !prefersReducedMotion()) {
+          // mountHeroMorph() measures once and applies the current scroll
+          // position synchronously, so no extra frame is needed here.
           mountHeroMorph();
-          window.requestAnimationFrame(updateHeroMorph);
         }
         warmOfflineCache();
       }
     } catch (err) {
       if (err && err.name === 'AbortError') return;
       if (!isCurrent(ctx)) return;
+      document.body.classList.remove('hero-pending');
       if (err && err.status === 404) {
         renderMissing('内容不存在', '这个地址没有对应的内容，可能是链接有误。');
         return;
@@ -3946,11 +4157,10 @@
     primeBranding();
     setupTheme();
     setupMenu();
-    setupHeaderScroll();
+    setupScrollEffects();
     window.addEventListener('online', function () {
       render();
     });
-    setupHeroScroll();
     setupLightbox();
     setupFloatingLabels();
     setupLinkInterception();

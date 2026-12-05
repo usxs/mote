@@ -285,6 +285,16 @@ ol {
   color: var(--text);
 }
 
+/* The header is sticky, so its controls are already on screen. Cancel the
+   document's anchor scroll padding for focus/scrollIntoView on them,
+   otherwise Chrome scrolls the page by the padding amount when a header
+   control receives keyboard focus. */
+.site-header .brand,
+.site-header .primary-nav a,
+.site-header .icon-button {
+  scroll-margin-top: calc(-1 * (var(--header-height) + 20px));
+}
+
 .brand:hover {
   color: var(--text);
 }
@@ -2810,6 +2820,13 @@ a.tag:hover {
 
   .menu-toggle {
     display: inline-grid;
+    transition:
+      background-color 0.16s ease,
+      color 0.16s ease,
+      border-color 0.16s ease,
+      opacity 0.2s ease,
+      transform 0.2s ease,
+      visibility 0s;
   }
 
   .header-inner {
@@ -3634,23 +3651,58 @@ body.has-hero .site-header.is-scrolled {
   box-shadow: 0 10px 30px -26px rgba(40, 30, 18, 0.5);
 }
 
-body.has-hero .site-header .brand,
+/* The hero fills the first screen, so there is nothing useful behind the
+   header for backdrop blur to sample. Removing it on touch devices keeps a
+   costly full-width effect out of the scroll/render pipeline. */
+@media (pointer: coarse) {
+  body.has-hero:not(.hero-done) .site-header {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+body.has-hero .site-header .brand {
+  opacity: 0;
+  pointer-events: none;
+}
+
 body.hero-pending .site-header .brand {
   opacity: 0;
   pointer-events: none;
+  visibility: hidden;
   transition: none;
 }
 
-/* Once the morph lands in the header, swap back to the real brand so the
-   header keeps its sans face and measured spacing. */
+/* The clone is inked in the hero's serif face, so cross-fading it against the
+   header's sans face would show two overlapping names for a few frames. Swap
+   at the same measured position instead. */
 body.hero-done .site-header .brand {
   opacity: 1;
   pointer-events: auto;
+  visibility: visible;
+}
+
+/* Reduced-motion visitors get a static hero with no morph to fade from, so
+   the real header brand must stay visible while the hero is on screen. */
+body.has-hero:not(.hero-motion):not(.hero-pending) .site-header .brand {
+  opacity: 1;
+  pointer-events: auto;
+  visibility: visible;
+}
+
+body.hero-done .hero-morph,
+body.hero-done .hero-morph-item {
+  pointer-events: none;
+}
+
+body.hero-done .hero-morph-item {
+  will-change: auto;
 }
 
 body.hero-done .hero-morph {
   opacity: 0;
   visibility: hidden;
+  transition: none;
 }
 
 .hero-morph {
@@ -3660,6 +3712,7 @@ body.hero-done .hero-morph {
   overflow: hidden;
   color: var(--text);
   pointer-events: none;
+  opacity: 1;
 }
 
 .hero-morph-item {
@@ -3695,18 +3748,29 @@ body.hero-done .hero-morph {
     radial-gradient(circle at 50% 42%, color-mix(in srgb, var(--accent) 9%, transparent) 0%, transparent 58%);
 }
 
-.home-hero::before {
-  content: "";
+.home-hero-ring {
   position: absolute;
   left: 50%;
   top: 44%;
   width: min(78vw, 860px);
   aspect-ratio: 1;
-  transform: translate(-50%, -50%) scale(calc(1 + var(--hero-progress, 0) * 0.22));
+  transform: translate3d(-50%, -50%, 0) scale(1);
+  transform-origin: 50% 50%;
   border: 1px solid color-mix(in srgb, var(--accent) 16%, transparent);
   border-radius: 50%;
-  opacity: calc(0.7 - var(--hero-progress, 0) * 0.5);
+  opacity: 0.7;
   pointer-events: none;
+  will-change: transform, opacity;
+}
+
+body.hero-done .home-hero-ring {
+  will-change: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .home-hero-ring {
+    will-change: auto;
+  }
 }
 
 .home-hero-logo {
@@ -3868,10 +3932,24 @@ body.hero-pending .home-hero-scroll {
 }
 
 /* The hero owns the first screen; its menu button would open a panel over
-   the centered title. Show it again once the morph reaches the header. */
+   the centered title. Show it again once the morph reaches the header.
+   Keep the button in the header layout (visibility, not display) so the
+   controls never shift; pointer-events and tabindex keep it inert while
+   hidden. */
 @media (max-width: 860px) {
-  body.has-hero:not(.hero-done) .menu-toggle {
-    display: none;
+  body.has-hero.hero-motion:not(.hero-nav) .menu-toggle,
+  body.hero-pending .menu-toggle {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transform: translateY(-4px) scale(0.92);
+    transition:
+      background-color 0.16s ease,
+      color 0.16s ease,
+      border-color 0.16s ease,
+      opacity 0.2s ease,
+      transform 0.2s ease,
+      visibility 0s linear 0.2s;
   }
 }
 
