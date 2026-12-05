@@ -15,6 +15,12 @@ to use [Semantic Versioning](https://semver.org/).
   404, or 401 under the private-site guard) instead of advertising the new
   location. Admin APIs remain at `/api/admin/*`.
 
+### Fixed
+
+- Public frontend assets use a new `0.4.9.1` cache-busting query so browsers
+  and the edge do not keep serving the immutable 0.4.9 script after the post
+  editor and admin filter changes.
+
 ## [0.4.9] - 2026-12-05
 
 ### Fixed
