@@ -97,8 +97,9 @@ CGO_ENABLED=0 GOOS=linux GOARCH="$ARCH" go build -trimpath \
   -o "$BIN" ./cmd/mote
 
 if [ -n "$DATA_DIR" ]; then
-  echo "备份远程数据：$DATA_DIR -> $BACKUP_DIR"
-  remote "set -e; mkdir -p '$BACKUP_DIR'; tar -czf '$BACKUP_DIR/data-$COMMIT-\$(date +%Y%m%d-%H%M%S).tgz' -C '$DATA_DIR' .; cp '$DIR/docker-compose.yml' '$BACKUP_DIR/docker-compose-$COMMIT.yml'"
+  STAMP="$(date +%Y%m%d-%H%M%S)"
+  echo "备份远程数据：$DATA_DIR -> $BACKUP_DIR/data-$COMMIT-$STAMP.tgz"
+  remote "set -e; mkdir -p '$BACKUP_DIR'; tar -czf '$BACKUP_DIR/data-$COMMIT-$STAMP.tgz' -C '$DATA_DIR' .; cp '$DIR/docker-compose.yml' '$BACKUP_DIR/docker-compose-$COMMIT.yml'"
 fi
 
 echo "上传二进制到 $DIR/mote-$COMMIT"
