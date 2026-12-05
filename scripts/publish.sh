@@ -16,6 +16,13 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
+if [ -f "${MOTE_DEPLOY_CONFIG:-$HOME/.config/mote/deploy.conf}" ]; then
+  set -a
+  # shellcheck disable=SC1091
+  . "${MOTE_DEPLOY_CONFIG:-$HOME/.config/mote/deploy.conf}"
+  set +a
+fi
+
 if [ -f .env.deploy ]; then
   set -a
   # shellcheck disable=SC1091

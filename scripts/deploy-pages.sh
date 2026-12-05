@@ -9,11 +9,28 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
+if [ -f "${MOTE_DEPLOY_CONFIG:-$HOME/.config/mote/deploy.conf}" ]; then
+  set -a
+  # shellcheck disable=SC1091
+  . "${MOTE_DEPLOY_CONFIG:-$HOME/.config/mote/deploy.conf}"
+  set +a
+fi
+
 if [ -f .env.deploy ]; then
   set -a
   # shellcheck disable=SC1091
   . ./.env.deploy
   set +a
+fi
+
+if [ -z "${CLOUDFLARE_API_TOKEN:-}" ] && command -v security >/dev/null 2>&1; then
+  CLOUDFLARE_API_TOKEN="$(security find-generic-password -s mote-cloudflare-pages -a token -w 2>/dev/null || true)"
+  export CLOUDFLARE_API_TOKEN
+fi
+
+if [ -z "${CLOUDFLARE_ACCOUNT_ID:-}" ] && command -v security >/dev/null 2>&1; then
+  CLOUDFLARE_ACCOUNT_ID="$(security find-generic-password -s mote-cloudflare-pages -a account_id -w 2>/dev/null || true)"
+  export CLOUDFLARE_ACCOUNT_ID
 fi
 
 MOTE_PAGES_PROJECT="${MOTE_PAGES_PROJECT:-starspace}"
