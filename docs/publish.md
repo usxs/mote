@@ -57,6 +57,21 @@ binary 模式还需要：
 - `MOTE_REMOTE_DATA_DIR`：生产数据目录，发布前会打 tar 快照
 - `MOTE_TARGET_ARCH`：默认 `auto`，根据远程 `uname -m` 选择 `amd64`/`arm64`
 
+本机 192.168.100.1 的 binary 配置示例（密钥路径按实际填写）：
+
+```bash
+MOTE_DEPLOY_MODE=binary
+MOTE_BASE_IMAGE=mote:0.4.6
+MOTE_VERSION=0.4.7
+MOTE_SSH_HOST=192.168.100.1
+MOTE_SSH_USER=root
+MOTE_SSH_PORT=22
+MOTE_SSH_KEY=/Users/xingyu/Desktop/Web/.deploy/mote_deploy
+MOTE_DIR=/opt/mote
+MOTE_REMOTE_DATA_DIR=/mnt/nvme0n1-4/mote/data
+MOTE_REMOTE_BACKUP_DIR=/opt/mote/backups
+```
+
 ### 2. SSH 到生产主机
 
 生产 Mote 运行在局域网主机 `192.168.100.1:8787`，由 Cloudflare Tunnel
