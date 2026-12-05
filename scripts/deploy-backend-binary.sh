@@ -144,14 +144,20 @@ if [ "$ok" -ne 1 ]; then
   exit 1
 fi
 
-body="$(curl -fsS --max-time 10 "$VERSION_URL" 2>/dev/null || true)"
-case "$body" in
-  *"$COMMIT"*) echo "版本校验通过：$COMMIT" ;;
-  *)
-    echo "版本接口未返回 commit $COMMIT，回滚。" >&2
-    rollback
-    exit 1
-    ;;
-esac
+echo "版本校验：$VERSION_URL"
+ok=0
+for _ in $(seq 1 20); do
+  body="$(curl -fsS --max-time 10 "$VERSION_URL" 2>/dev/null || true)"
+  case "$body" in
+    *"$COMMIT"*) ok=1; break ;;
+  esac
+  sleep 2
+done
+if [ "$ok" -ne 1 ]; then
+  echo "版本接口未返回 commit ${COMMIT}，回滚。" >&2
+  rollback
+  exit 1
+fi
+echo "版本校验通过：${COMMIT}"
 
 echo "后端部署完成：$IMAGE"
