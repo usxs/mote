@@ -20,7 +20,7 @@ MOTE_API_BASE="${MOTE_API_BASE:-https://api.starspace.cc}"
 MOTE_SITE_URL="${MOTE_SITE_URL:-https://www.starspace.cc}"
 MOTE_SITE_NAME="${MOTE_SITE_NAME:-StarSpace}"
 MOTE_SITE_DESCRIPTION="${MOTE_SITE_DESCRIPTION:-专注于网络基础设施、容器化部署、系统架构与日常折腾记录。}"
-MOTE_API_TIMEOUT="${MOTE_API_TIMEOUT:-2500}"
+MOTE_API_TIMEOUT="${MOTE_API_TIMEOUT:-8000}"
 MOTE_VERSION="${MOTE_VERSION:-$(git describe --tags --always --dirty 2>/dev/null || echo dev)}"
 OUT="${1:-dist/pages}"
 

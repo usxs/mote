@@ -44,7 +44,7 @@ func main() {
 	siteName := flag.String("site-name", "Mote", "站点名称")
 	description := flag.String("description", "", "站点描述")
 	version := flag.String("version", "dev", "前端资源版本")
-	apiTimeout := flag.Int("api-timeout", 2500, "前端 API 超时毫秒")
+	apiTimeout := flag.Int("api-timeout", 8000, "前端 API 超时毫秒")
 	timeout := flag.Duration("timeout", 20*time.Second, "快照请求超时")
 	flag.Parse()
 

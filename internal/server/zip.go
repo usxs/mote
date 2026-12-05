@@ -65,7 +65,7 @@ func (s *Server) frontendConfig(r *http.Request) frontendRuntimeConfig {
 		FrontendURL: strings.TrimRight(frontendURL, "/"),
 		BackendURL:  strings.TrimRight(apiBase, "/"),
 		Version:     version.Version,
-		APITimeout:  2500,
+		APITimeout:  8000,
 		SnapshotURL: "/snapshot.json",
 	}
 }

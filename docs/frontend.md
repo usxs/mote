@@ -65,8 +65,8 @@ window.MOTE_CONFIG = {
   description: "...",
   frontendUrl: "https://blog.example.com",
   backendUrl: "https://api.example.com",
-  version: "0.3.0",
-  apiTimeout: 2500,          // GET 超时（毫秒）
+  version: "0.4.9",
+  apiTimeout: 8000,          // GET 超时（毫秒）
   snapshotUrl: "/snapshot.json"
 };
 ```
@@ -101,7 +101,7 @@ ZIP 的 `_headers` 对 `/assets/*` 设置长缓存，对 `index.html` 不缓存�
 
 ## 离线与断连
 
-API 超过 2.5 秒未响应、网络断开或返回 5xx 时，前端会先读 localStorage 中最近的成功响应，再回退到同源 `snapshot.json`。首次访问且后端不可用时也能展示快照内容，详情见[离线与降级](offline.md)。
+API 超过 8 秒未响应、网络断开或返回 5xx 时，前端会先读 localStorage 中最近的成功响应，再回退到同源 `snapshot.json`。首次访问且后端不可用时也能展示快照内容；离线期间每 15 秒自动探测一次 API，恢复后自动重载，详情见[离线与降级](offline.md)。
 
 ## 用 AI 重写前端
 

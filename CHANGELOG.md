@@ -4,6 +4,23 @@ All notable changes to Mote are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project aims
 to use [Semantic Versioning](https://semver.org/).
 
+## [0.4.9] - 2026-12-05
+
+### Fixed
+
+- The public frontend now waits up to 8 seconds for API GET requests instead of
+  2.5 seconds, so slow Cloudflare Tunnel responses no longer fall back to stale
+  offline content.
+- Offline mode probes the API every 15 seconds and immediately when the tab
+  becomes visible again, automatically reloading once the backend recovers.
+- Frontend assets now use the 0.4.9 version query, bypassing the stale immutable
+  cache of the 0.4.8 `config.js`.
+
+### Changed
+
+- Documentation now states that the admin console is always served by the
+  backend origin in split frontend/backend deployments.
+
 ## [0.4.8] - 2026-12-05
 
 ### Fixed

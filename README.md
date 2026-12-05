@@ -108,7 +108,7 @@ Windows：`.\mote.exe`。默认监听 `:8787`，所有运行数据（SQLite、�
 | 3. 管理员 | 管理员账户与密码（bcrypt） |
 | 4. 前端 | 下载 Cloudflare Pages 部署包，或使用内置前端 |
 
-完成后 `/admin/` 即后台入口。设置向导在初始化后自动锁定；如需额外的保护，设置环境变量 `MOTE_SETUP_TOKEN`，向导会要求输入令牌。
+完成后 `/admin/` 即后台入口。前后端分离部署时，后台始终在后端域名下（例如 `https://api.example.com/admin/`），不是 Pages 前端域名。设置向导在初始化后自动锁定；如需额外的保护，设置环境变量 `MOTE_SETUP_TOKEN`，向导会要求输入令牌。
 
 ## 数据与备份
 

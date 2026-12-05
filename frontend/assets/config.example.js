@@ -15,7 +15,7 @@ window.MOTE_CONFIG = {
   backendUrl: "https://api.example.com",
   version: "0.3.0",
   // 后端请求超时（毫秒）。超时后会优先使用 localStorage 缓存，再回退到 snapshot.json。
-  apiTimeout: 2500,
+  apiTimeout: 8000,
   // 离线兜底快照地址，相对于前端站点根目录。
   snapshotUrl: "/snapshot.json"
 };

@@ -62,7 +62,7 @@ MOTE_DATA_DIR=./data ./mote
 完成后：
 
 - 公开站点：`/`
-- 管理后台：`/admin/`
+- 管理后台：`/admin/`（前后端分离部署时使用后端域名，如 `https://api.example.com/admin/`）
 - 健康检查：`/healthz`
 - 接口版本：`/api/v1/version`
 

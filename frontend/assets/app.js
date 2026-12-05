@@ -463,15 +463,18 @@
 
   var API_CACHE_PREFIX = 'mote.api.v2.';
   var API_CACHE_MAX = 80;
-  var API_TIMEOUT = 2500;
+  var API_TIMEOUT = 8000;
   var API_WRITE_TIMEOUT = 12000;
   var SNAPSHOT_TIMEOUT = 8000;
-  var OFFLINE_RETRY_MS = 30000;
+  var OFFLINE_RETRY_MS = 15000;
   var SNAPSHOT_VERSION = 1;
   var apiMemoryCache = {};
   var offlineNotice = null;
   var offlineNoticeText = null;
   var offlineUntil = 0;
+  var offlineRetryTimer = 0;
+  var offlineRetryController = null;
+  var offlineRetryNeeded = false;
   var snapshotData = null;
   var snapshotState = 0; // 0 未加载，1 加载中，2 已就绪，3 已失败
   var snapshotPromise = null;
@@ -776,8 +779,62 @@
     offlineUntil = Date.now() + OFFLINE_RETRY_MS;
   }
 
+  function stopOfflineRetry() {
+    if (offlineRetryTimer) {
+      window.clearTimeout(offlineRetryTimer);
+      offlineRetryTimer = 0;
+    }
+    if (offlineRetryController) {
+      var controller = offlineRetryController;
+      offlineRetryController = null;
+      controller.abort();
+    }
+  }
+
   function clearOffline() {
     offlineUntil = 0;
+    offlineRetryNeeded = false;
+    stopOfflineRetry();
+  }
+
+  function scheduleOfflineRetry() {
+    offlineRetryNeeded = true;
+    if (offlineRetryTimer) window.clearTimeout(offlineRetryTimer);
+    offlineRetryTimer = window.setTimeout(probeOfflineRecovery, OFFLINE_RETRY_MS);
+  }
+
+  function probeOfflineRecovery() {
+    offlineRetryTimer = 0;
+    if (!offlineRetryNeeded) return;
+    if (document.hidden) {
+      scheduleOfflineRetry();
+      return;
+    }
+    if (offlineRetryController) return;
+    var controller = new AbortController();
+    offlineRetryController = controller;
+    var timer = window.setTimeout(function () {
+      controller.abort();
+    }, Math.min(configuredApiTimeout(), 5000));
+    fetch(API + '/site', {
+      method: 'GET',
+      credentials: 'omit',
+      cache: 'no-store',
+      signal: controller.signal
+    }).then(function (response) {
+      return response.ok;
+    }).catch(function () {
+      return false;
+    }).then(function (ok) {
+      window.clearTimeout(timer);
+      if (offlineRetryController !== controller) return;
+      offlineRetryController = null;
+      if (ok) {
+        retryOffline();
+      } else {
+        scheduleOfflineRetry();
+      }
+    });
   }
 
   function showOfflineNotice(cachedAt, source) {
@@ -803,6 +860,7 @@
       ? '当前离线，显示 ' + when + ' 的' + label
       : '当前离线，显示' + label + '内容';
     offlineNotice.hidden = false;
+    scheduleOfflineRetry();
   }
 
   function hideOfflineNotice() {
@@ -810,6 +868,7 @@
   }
 
   function retryOffline() {
+    var scrollY = window.scrollY;
     clearOffline();
     hideOfflineNotice();
     if (snapshotState === 3) {
@@ -821,7 +880,9 @@
     taxonomyCache = { categories: null, tags: null };
     taxonomyPromises = { categories: null, tags: null };
     warmStarted = false;
-    render();
+    render().then(function () {
+      if (scrollY > 0 && window.scrollY === 0) window.scrollTo(0, scrollY);
+    }).catch(function () { /* 渲染失败时保持离线提示可再次重试 */ });
   }
 
   function apiErrorMessage(response, payload) {
@@ -1584,6 +1645,7 @@
       });
       return;
     }
+    if (!statusCode || statusCode >= 500) scheduleOfflineRetry();
     setPageMeta('加载失败', '页面加载失败，请稍后重试。');
     renderState({
       mark: '!',
@@ -4498,6 +4560,14 @@
     });
     window.addEventListener('offline', function () {
       markOffline();
+    });
+    document.addEventListener('visibilitychange', function () {
+      if (document.hidden || !offlineRetryNeeded) return;
+      if (offlineRetryTimer) {
+        window.clearTimeout(offlineRetryTimer);
+        offlineRetryTimer = 0;
+      }
+      probeOfflineRecovery();
     });
     setupLightbox();
     setupFloatingLabels();
