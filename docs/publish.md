@@ -119,6 +119,17 @@ make deploy-pages
 ```
 
 `deploy-pages.sh` 会检测登录状态；CI 或无人值守环境仍建议使用 API Token。
+macOS 本机可以把 token 存入 Keychain，避免在磁盘上保存明文：
+
+```bash
+security add-generic-password -U -s mote-cloudflare-pages -a token -w "$CLOUDFLARE_API_TOKEN"
+security add-generic-password -U -s mote-cloudflare-pages -a account_id -w "$CLOUDFLARE_ACCOUNT_ID"
+```
+
+`scripts/deploy-pages.sh` 在环境变量和 `.env.deploy` 都没有 token 时会读取
+这两个 Keychain 条目。`scripts/publish.sh` 还会读取用户级配置
+`~/.config/mote/deploy.conf`（不在仓库内），适合放主机、SSH 密钥路径等
+非敏感的本机默认值；`.env.deploy` 优先于它。
 
 ### 4. GitHub 镜像构建（image 模式）
 
