@@ -63,6 +63,9 @@ npx wrangler pages deploy mote-frontend --project-name mote-blog
 
 ZIP 内已包含 `_redirects`（SPA 回退）、`functions/_middleware.js`（把 sitemap/robots 转发到后端）和 `assets/config.js`（`apiBase` 指向后端域名）。以后改域名时，重新在向导/设置页下载即可。
 
+如果需要把「测试 → GitHub → Docker 后端 → 快照 → Pages」串起来，使用仓库自带的
+[自动发布](publish.md)（`make publish`）。
+
 ### 5. 绑定自定义域
 
 Pages 项目 → Custom domains → 添加 `blog.example.com`。Cloudflare 自动签发证书。

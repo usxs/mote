@@ -50,6 +50,9 @@ type Server struct {
 	captchas       map[string]captchaEntry
 	probeMu        sync.Mutex
 	probeCache     *probeCacheEntry
+	snapshotMu     sync.Mutex
+	snapshotCache  []byte
+	snapshotAt     time.Time
 	loginLimiter   *rateLimiter
 	commentLimiter *rateLimiter
 	unlockLimiter  *rateLimiter
@@ -140,6 +143,7 @@ func (s *Server) buildHandler() http.Handler {
 
 	// Public read API.
 	mux.HandleFunc("GET /api/v1/site", s.handlePublicSite)
+	mux.HandleFunc("GET /api/v1/snapshot", s.handlePublicSnapshot)
 	mux.HandleFunc("GET /api/v1/captcha", s.handlePublicCaptcha)
 	mux.HandleFunc("GET /api/v1/probe", s.handlePublicProbe)
 	mux.HandleFunc("GET /api/v1/posts", s.handlePublicPosts)

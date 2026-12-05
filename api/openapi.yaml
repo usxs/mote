@@ -4,7 +4,7 @@ info:
   version: 1.0.0
   description: |
     Mote 是一个自托管的博客与导航系统。本文件描述公开只读 API、评论接口和
-    管理员写接口。所有接口返回统一信封：
+    管理员写接口。除 `/v1/snapshot` 外，所有接口返回统一信封：
 
         {"ok": true, "data": ..., "meta": ...}
         {"ok": false, "error": {"code": "...", "message": "..."}}
@@ -19,6 +19,15 @@ paths:
       summary: 站点信息与统计
       responses:
         '200': {description: OK}
+  /v1/snapshot:
+    get:
+      summary: 公开站点离线快照
+      description: |
+        返回完整公开站点的原始 JSON，不使用 {ok,data} 信封。用于静态前端的
+        snapshot.json 兜底；加密文章只含 locked=true 和空正文，私有站点返回 401。
+      responses:
+        '200': {description: 快照文档（version、generated_at、site、posts、post_details、pages、page_details、moments、nav、archive、categories、tags）}
+        '401': {description: 站点处于私有模式}
   /v1/posts:
     get:
       summary: 文章列表

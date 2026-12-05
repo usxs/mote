@@ -6,8 +6,9 @@ LDFLAGS  = -s -w \
   -X github.com/usxs/mote/internal/version.Commit=$(COMMIT) \
   -X github.com/usxs/mote/internal/version.BuildDate=$(DATE)
 IMAGE   ?= ghcr.io/usxs/mote
+BASE    ?= http://127.0.0.1:8787
 
-.PHONY: help build run test vet fmt docker docker-run clean
+.PHONY: help build run test vet fmt snapshot docker docker-run clean pages deploy-backend deploy-pages publish
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*## "}{printf "  %-12s %s\n", $$1, $$2}'
@@ -27,6 +28,21 @@ vet: ## Run go vet
 
 fmt: ## Format Go sources
 	gofmt -w $$(find . -name '*.go' -not -path './.git/*')
+
+snapshot: ## Export frontend/snapshot.json from a running instance
+	go run ./tools/snapshot -base $(BASE) -out frontend/snapshot.json
+
+pages: ## Build the Cloudflare Pages upload directory into dist/pages
+	bash ./scripts/pages-build.sh
+
+deploy-backend: ## Pull the current commit image and recreate the Docker container
+	bash ./scripts/deploy-backend.sh
+
+deploy-pages: ## Build and deploy the frontend to Cloudflare Pages
+	bash ./scripts/deploy-pages.sh
+
+publish: ## Test, push, deploy backend, refresh snapshot, deploy Pages
+	bash ./scripts/publish.sh "$(MSG)"
 
 docker: ## Build the Docker image
 	docker build \

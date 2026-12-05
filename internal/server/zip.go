@@ -23,6 +23,8 @@ type frontendRuntimeConfig struct {
 	FrontendURL string `json:"frontendUrl"`
 	BackendURL  string `json:"backendUrl"`
 	Version     string `json:"version"`
+	APITimeout  int    `json:"apiTimeout,omitempty"`
+	SnapshotURL string `json:"snapshotUrl,omitempty"`
 }
 
 func (s *Server) frontendConfig(r *http.Request) frontendRuntimeConfig {
@@ -63,12 +65,23 @@ func (s *Server) frontendConfig(r *http.Request) frontendRuntimeConfig {
 		FrontendURL: strings.TrimRight(frontendURL, "/"),
 		BackendURL:  strings.TrimRight(apiBase, "/"),
 		Version:     version.Version,
+		APITimeout:  2500,
+		SnapshotURL: "/snapshot.json",
 	}
 }
 
 func (s *Server) buildFrontendZip(r *http.Request) ([]byte, error) {
 	if s.frontend == nil {
 		return nil, fmt.Errorf("未内置前端模板")
+	}
+	// Build a fresh offline snapshot for every download. If the database is not
+	// ready yet (for example during the first setup step), keep the checked-in
+	// placeholder copied from frontend/snapshot.json.
+	var snapshotData []byte
+	if s.db() != nil {
+		if data, err := s.buildSnapshot(r.Context()); err == nil {
+			snapshotData = data
+		}
 	}
 	var buf bytes.Buffer
 	zw := zip.NewWriter(&buf)
@@ -82,6 +95,9 @@ func (s *Server) buildFrontendZip(r *http.Request) ([]byte, error) {
 			return nil
 		}
 		if name == "assets/config.js" || name == "config.js" {
+			return nil
+		}
+		if name == "snapshot.json" && snapshotData != nil {
 			return nil
 		}
 		data, err := fs.ReadFile(s.frontend, name)
@@ -117,6 +133,14 @@ func (s *Server) buildFrontendZip(r *http.Request) ([]byte, error) {
 	}
 	seen["assets/config.js"] = true
 
+	if snapshotData != nil {
+		if err := addZipFile(zw, "snapshot.json", snapshotData, now); err != nil {
+			_ = zw.Close()
+			return nil, err
+		}
+		seen["snapshot.json"] = true
+	}
+
 	if !seen["_redirects"] {
 		// Cloudflare Pages only supports static rewrites in _redirects; a 200
 		// rule for an external URL is ignored. Keep the SPA fallback here and
@@ -139,6 +163,8 @@ func (s *Server) buildFrontendZip(r *http.Request) ([]byte, error) {
   Referrer-Policy: strict-origin-when-cross-origin
 /assets/*
   Cache-Control: public, max-age=31536000, immutable
+/snapshot.json
+  Cache-Control: public, max-age=300
 `
 		if err := addZipFile(zw, "_headers", []byte(headers), now); err != nil {
 			_ = zw.Close()
@@ -155,6 +181,10 @@ func (s *Server) buildFrontendZip(r *http.Request) ([]byte, error) {
 
 包内 functions/_middleware.js 会把 /sitemap.xml、/sitemap/{n}.xml 和 /robots.txt
 转发到后端；不要删除该目录，否则 Pages 会把这几条路径当成 SPA 页面。
+
+snapshot.json 是本包生成时的离线兜底快照。后端不可达时，首次访问会读取它；
+之后浏览器会用 localStorage 保存较新的响应。更新内容后请重新下载本安装包，
+或对运行中的实例执行 make snapshot 后重新部署。
 
 后端 API 地址：` + config.APIBase + `
 `

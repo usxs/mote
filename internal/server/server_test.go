@@ -143,6 +143,20 @@ func TestFullSetupAndContentFlow(t *testing.T) {
 	if code != 200 || !bytes.HasPrefix(zipBody, []byte("PK")) {
 		t.Fatalf("frontend zip: %d prefix=%q", code, zipBody[:min(4, len(zipBody))])
 	}
+	if zr, err := zip.NewReader(bytes.NewReader(zipBody), int64(len(zipBody))); err != nil {
+		t.Fatalf("frontend zip reader: %v", err)
+	} else {
+		found := false
+		for _, file := range zr.File {
+			if file.Name == "snapshot.json" {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Fatal("frontend zip missing snapshot.json")
+		}
+	}
 	code, resp, _ = c.call(http.MethodPost, "/api/setup/finish", "http://blog.example.com", nil)
 	if code != 200 {
 		t.Fatalf("finish: %d %+v", code, resp.Error)
@@ -201,6 +215,44 @@ func TestFullSetupAndContentFlow(t *testing.T) {
 	code, resp, _ = c.call(http.MethodGet, "/api/v1/posts/hello-mote", "", nil)
 	if code != 200 {
 		t.Fatalf("public post: %d %+v", code, resp.Error)
+	}
+
+	// The offline snapshot is raw JSON and includes list + detail shapes.
+	code, _, snapshotBody := c.call(http.MethodGet, "/api/v1/snapshot", "", nil)
+	if code != 200 {
+		t.Fatalf("snapshot: %d %s", code, snapshotBody)
+	}
+	var snapshot struct {
+		Version     int   `json:"version"`
+		GeneratedAt int64 `json:"generated_at"`
+		Site        struct {
+			Site struct {
+				Title string `json:"title"`
+			} `json:"site"`
+		} `json:"site"`
+		Posts       []map[string]any `json:"posts"`
+		PostDetails map[string]struct {
+			Data struct {
+				Title   string `json:"title"`
+				Content string `json:"content"`
+			} `json:"data"`
+			Meta struct {
+				CommentsEnabled bool `json:"comments_enabled"`
+			} `json:"meta"`
+		} `json:"post_details"`
+	}
+	if err := json.Unmarshal(snapshotBody, &snapshot); err != nil {
+		t.Fatalf("snapshot decode: %v", err)
+	}
+	if snapshot.Version != 1 || snapshot.GeneratedAt <= 0 {
+		t.Fatalf("snapshot header = %+v", snapshot)
+	}
+	if snapshot.Site.Site.Title != "Mote Test" || len(snapshot.Posts) != 1 {
+		t.Fatalf("snapshot site/posts = %q/%d", snapshot.Site.Site.Title, len(snapshot.Posts))
+	}
+	detail, ok := snapshot.PostDetails["hello-mote"]
+	if !ok || detail.Data.Title != "Hello Mote" || detail.Data.Content == "" || !detail.Meta.CommentsEnabled {
+		t.Fatalf("snapshot post detail = %+v", detail)
 	}
 
 	// CSRF: cookie writes from another origin are refused.

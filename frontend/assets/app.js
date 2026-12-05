@@ -463,8 +463,18 @@
 
   var API_CACHE_PREFIX = 'mote.api.v2.';
   var API_CACHE_MAX = 80;
+  var API_TIMEOUT = 2500;
+  var API_WRITE_TIMEOUT = 12000;
+  var SNAPSHOT_TIMEOUT = 8000;
+  var OFFLINE_RETRY_MS = 30000;
+  var SNAPSHOT_VERSION = 1;
   var apiMemoryCache = {};
   var offlineNotice = null;
+  var offlineNoticeText = null;
+  var offlineUntil = 0;
+  var snapshotData = null;
+  var snapshotState = 0; // 0 未加载，1 加载中，2 已就绪，3 已失败
+  var snapshotPromise = null;
   var warmStarted = false;
 
   function apiCacheKey(path) {
@@ -520,19 +530,278 @@
     }
   }
 
-  function showOfflineNotice(cachedAt) {
+  function configuredApiTimeout() {
+    var value = Number(cfg.apiTimeout);
+    if (!isFinite(value) || value < 500) return API_TIMEOUT;
+    return Math.min(value, 30000);
+  }
+
+  function snapshotURL() {
+    var value = cfg.snapshotUrl ? String(cfg.snapshotUrl) : 'snapshot.json';
+    try {
+      return new URL(value, location.origin + '/').toString();
+    } catch (err) {
+      return value;
+    }
+  }
+
+  function snapshotGeneratedAt(data) {
+    var at = Number(data && data.generated_at);
+    return isFinite(at) && at > 0 ? at : 0;
+  }
+
+  function snapshotEnvelope(data, meta) {
+    var payload = { ok: true, data: data };
+    if (meta) payload.meta = meta;
+    return payload;
+  }
+
+  function loadSnapshot() {
+    if (snapshotState === 2) return Promise.resolve(snapshotData);
+    if (snapshotState === 3) return Promise.resolve(null);
+    if (snapshotPromise) return snapshotPromise;
+    snapshotState = 1;
+    var controller = new AbortController();
+    var timer = window.setTimeout(function () { controller.abort(); }, SNAPSHOT_TIMEOUT);
+    snapshotPromise = fetch(snapshotURL(), {
+      method: 'GET',
+      credentials: 'same-origin',
+      cache: 'no-cache',
+      signal: controller.signal
+    }).then(function (response) {
+      if (!response.ok) throw new Error('snapshot_http_' + response.status);
+      return response.json();
+    }).then(function (data) {
+      if (!data || data.version !== SNAPSHOT_VERSION) throw new Error('snapshot_invalid');
+      if (data.site && data.site.site && data.site.site.private === true) throw new Error('snapshot_private');
+      snapshotData = data;
+      snapshotState = 2;
+      return data;
+    }).catch(function () {
+      snapshotState = 3;
+      return null;
+    }).finally(function () {
+      window.clearTimeout(timer);
+      snapshotPromise = null;
+    });
+    return snapshotPromise;
+  }
+
+  function snapshotPostMatches(post, categorySlug, tagSlug, query) {
+    if (!post) return false;
+    var category = post.category ? post.category : null;
+    if (categorySlug && String(category && category.slug || '') !== categorySlug) return false;
+    if (tagSlug) {
+      var tagFound = false;
+      var tags = post && Array.isArray(post.tags) ? post.tags : [];
+      for (var i = 0; i < tags.length; i += 1) {
+        if (tags[i] && String(tags[i].slug || '') === tagSlug) { tagFound = true; break; }
+      }
+      if (!tagFound) return false;
+    }
+    if (query) {
+      var needle = query.toLowerCase();
+      var values = [post.title, post.excerpt, category && category.name, category && category.slug];
+      var postTags = post && Array.isArray(post.tags) ? post.tags : [];
+      for (var j = 0; j < postTags.length; j += 1) {
+        values.push(postTags[j] && postTags[j].name, postTags[j] && postTags[j].slug);
+      }
+      var matched = false;
+      for (var k = 0; k < values.length; k += 1) {
+        if (String(values[k] || '').toLowerCase().indexOf(needle) !== -1) { matched = true; break; }
+      }
+      if (!matched) return false;
+    }
+    return true;
+  }
+
+  function snapshotListResponse(query) {
+    var params = new URLSearchParams(query);
+    var page = parseInt(params.get('page'), 10);
+    if (!isFinite(page) || page < 1) page = 1;
+    var limit = parseInt(params.get('limit'), 10);
+    if (!isFinite(limit) || limit < 1) limit = 10;
+    if (limit > 50) limit = 50;
+    var categorySlug = params.get('category') || '';
+    var tagSlug = params.get('tag') || '';
+    var q = (params.get('q') || '').trim();
+    var posts = Array.isArray(snapshotData.posts) ? snapshotData.posts : [];
+    var filtered = posts.filter(function (post) {
+      return snapshotPostMatches(post, categorySlug, tagSlug, q);
+    });
+    var total = filtered.length;
+    var totalPages = total > 0 ? Math.ceil(total / limit) : 0;
+    var start = (page - 1) * limit;
+    return snapshotEnvelope(filtered.slice(start, start + limit), {
+      pagination: { page: page, limit: limit, total: total, total_pages: totalPages },
+      filters: { category: categorySlug, tag: tagSlug, q: q }
+    });
+  }
+
+  function snapshotContains(needle, values) {
+    for (var i = 0; i < values.length; i += 1) {
+      if (String(values[i] || '').toLowerCase().indexOf(needle) !== -1) return true;
+    }
+    return false;
+  }
+
+  function snapshotSearchResponse(query) {
+    var params = new URLSearchParams(query);
+    var q = (params.get('q') || '').trim();
+    var limit = parseInt(params.get('limit'), 10);
+    if (!isFinite(limit) || limit < 1) limit = 20;
+    if (limit > 50) limit = 50;
+    var items = [];
+    if (!q) return snapshotEnvelope(items, { query: q, count: 0 });
+    var needle = q.toLowerCase();
+    var posts = Array.isArray(snapshotData.posts) ? snapshotData.posts : [];
+    posts.forEach(function (post) {
+      var detail = snapshotData.post_details ? snapshotData.post_details[post.slug] : null;
+      var content = detail && detail.data ? detail.data.content : '';
+      if (!snapshotContains(needle, [post.title, post.excerpt, content, post.category && post.category.name])) return;
+      items.push({
+        type: 'post', title: post.title, slug: post.slug, url: '/post/' + post.slug,
+        excerpt: post.excerpt, group: post.category && post.category.name,
+        created_at: post.published_at || post.created_at
+      });
+    });
+    var pages = Array.isArray(snapshotData.pages) ? snapshotData.pages : [];
+    pages.forEach(function (page) {
+      var detail = snapshotData.page_details ? snapshotData.page_details[page.slug] : null;
+      var content = detail && detail.data ? detail.data.content : '';
+      if (!snapshotContains(needle, [page.title, content])) return;
+      items.push({
+        type: 'page', title: page.title, slug: page.slug, url: '/page/' + page.slug,
+        excerpt: '', created_at: page.created_at
+      });
+    });
+    var moments = Array.isArray(snapshotData.moments) ? snapshotData.moments : [];
+    moments.forEach(function (moment) {
+      var text = plainText(moment.content_html || moment.content, 0);
+      if (!snapshotContains(needle, [text])) return;
+      items.push({
+        type: 'moment', title: truncateChars(text, 60) || '瞬间', slug: '', url: '/moments',
+        excerpt: truncateChars(text, 140), created_at: moment.created_at
+      });
+    });
+    var groups = Array.isArray(snapshotData.nav) ? snapshotData.nav : [];
+    groups.forEach(function (group) {
+      var groupItems = Array.isArray(group.items) ? group.items : [];
+      groupItems.forEach(function (item) {
+        if (!snapshotContains(needle, [item.name, item.description, group.name])) return;
+        items.push({
+          type: 'nav', title: item.name, slug: '', url: item.url,
+          excerpt: item.description, group: group.name
+        });
+      });
+    });
+    items = items.slice(0, limit);
+    return snapshotEnvelope(items, { query: q, count: items.length });
+  }
+
+  function snapshotSlugDetail(pathname, prefix, details) {
+    if (pathname.indexOf(prefix) !== 0) return null;
+    var slug = pathname.slice(prefix.length);
+    if (!slug || slug.indexOf('/') !== -1 || !details) return null;
+    slug = decodeSegment(slug);
+    var entry = details[slug];
+    if (!entry || !entry.data) return null;
+    return snapshotEnvelope(entry.data, entry.meta || null);
+  }
+
+  function snapshotResponse(path) {
+    if (!snapshotData) return null;
+    var qIndex = path.indexOf('?');
+    var pathname = qIndex === -1 ? path : path.slice(0, qIndex);
+    var query = qIndex === -1 ? '' : path.slice(qIndex + 1);
+    var match;
+
+    if (pathname === '/site') {
+      return snapshotData.site ? snapshotEnvelope(snapshotData.site, null) : null;
+    }
+    if (pathname === '/posts') return snapshotListResponse(query);
+    if (pathname === '/categories') {
+      return snapshotEnvelope(Array.isArray(snapshotData.categories) ? snapshotData.categories : [], null);
+    }
+    if (pathname === '/tags') {
+      return snapshotEnvelope(Array.isArray(snapshotData.tags) ? snapshotData.tags : [], null);
+    }
+    if (pathname === '/moments') {
+      return snapshotEnvelope(Array.isArray(snapshotData.moments) ? snapshotData.moments : [], null);
+    }
+    if (pathname === '/nav') {
+      return snapshotEnvelope(Array.isArray(snapshotData.nav) ? snapshotData.nav : [], null);
+    }
+    if (pathname === '/archive') {
+      return snapshotEnvelope(Array.isArray(snapshotData.archive) ? snapshotData.archive : [], null);
+    }
+    if (pathname === '/search') return snapshotSearchResponse(query);
+
+    match = pathname.match(/^\/posts\/([^/]+)\/comments$/);
+    if (match) return snapshotEnvelope([], { comments_enabled: false, comments_count: 0 });
+    var postDetail = snapshotSlugDetail(pathname, '/posts/', snapshotData.post_details);
+    if (postDetail) return postDetail;
+    if (pathname === '/pages') {
+      return snapshotEnvelope(Array.isArray(snapshotData.pages) ? snapshotData.pages : [], null);
+    }
+    var pageDetail = snapshotSlugDetail(pathname, '/pages/', snapshotData.page_details);
+    if (pageDetail) return pageDetail;
+    match = pathname.match(/^\/nav\/([^/]+)$/);
+    if (match) {
+      var navSlug = decodeSegment(match[1]);
+      var groups = Array.isArray(snapshotData.nav) ? snapshotData.nav : [];
+      for (var i = 0; i < groups.length; i += 1) {
+        if (groups[i] && String(groups[i].slug || '') === navSlug) return snapshotEnvelope(groups[i], null);
+      }
+    }
+    return null;
+  }
+
+  function fallbackPayload(path) {
+    var cached = readApiCache(path);
+    if (cached) {
+      showOfflineNotice(cached.at, 'cache');
+      return Promise.resolve(cached.payload);
+    }
+    return loadSnapshot().then(function (data) {
+      if (!data) return null;
+      var payload = snapshotResponse(path);
+      if (!payload) return null;
+      showOfflineNotice(snapshotGeneratedAt(data), 'snapshot');
+      return payload;
+    });
+  }
+
+  function markOffline() {
+    offlineUntil = Date.now() + OFFLINE_RETRY_MS;
+  }
+
+  function clearOffline() {
+    offlineUntil = 0;
+  }
+
+  function showOfflineNotice(cachedAt, source) {
     if (!offlineNotice) {
       offlineNotice = document.createElement('div');
       offlineNotice.id = 'offline-notice';
       offlineNotice.className = 'offline-notice';
       offlineNotice.setAttribute('role', 'status');
       offlineNotice.setAttribute('aria-live', 'polite');
+      offlineNoticeText = document.createElement('span');
+      offlineNoticeText.className = 'offline-notice-text';
+      var retry = document.createElement('button');
+      retry.type = 'button';
+      retry.className = 'offline-notice-retry';
+      retry.textContent = '重试';
+      retry.addEventListener('click', retryOffline);
+      offlineNotice.append(offlineNoticeText, retry);
       document.body.append(offlineNotice);
     }
     var when = cachedAt ? formatDateTime(cachedAt) : '';
-    offlineNotice.textContent = when
-      ? '当前离线，显示 ' + when + ' 缓存的内容'
-      : '当前离线，显示缓存内容';
+    var label = source === 'snapshot' ? '站点快照' : '本地缓存';
+    offlineNoticeText.textContent = when
+      ? '当前离线，显示 ' + when + ' 的' + label
+      : '当前离线，显示' + label + '内容';
     offlineNotice.hidden = false;
   }
 
@@ -540,16 +809,45 @@
     if (offlineNotice) offlineNotice.hidden = true;
   }
 
+  function retryOffline() {
+    clearOffline();
+    hideOfflineNotice();
+    if (snapshotState === 3) {
+      snapshotState = 0;
+      snapshotPromise = null;
+    }
+    state.site = null;
+    sitePromise = null;
+    taxonomyCache = { categories: null, tags: null };
+    taxonomyPromises = { categories: null, tags: null };
+    warmStarted = false;
+    render();
+  }
+
+  function apiErrorMessage(response, payload) {
+    var error = payload && payload.error ? payload.error : null;
+    var message = error && error.message ? String(error.message) : '';
+    if (!hasChinese(message)) message = statusMessage(response.status);
+    return new ApiError(message, error && error.code ? error.code : 'http_' + response.status, response.status);
+  }
+
   function apiFetch(path, options) {
     var opts = options || {};
     var method = opts.method || 'GET';
     var cacheable = method === 'GET' && opts.cache !== 'no-store' && path.indexOf('/probe') !== 0;
+
+    if (cacheable && Date.now() < offlineUntil) {
+      return fallbackPayload(path).then(function (payload) {
+        if (payload) return payload;
+        throw new ApiError('网络连接失败，请检查网络后重试。', 'network', 0);
+      });
+    }
+
     var controller = new AbortController();
-    var timedOut = false;
-    var timer = window.setTimeout(function () {
-      timedOut = true;
-      controller.abort();
-    }, opts.timeout || 10000);
+    var timeout = Number(opts.timeout) > 0
+      ? Number(opts.timeout)
+      : (method === 'GET' ? configuredApiTimeout() : API_WRITE_TIMEOUT);
+    var timer = window.setTimeout(function () { controller.abort(); }, timeout);
     var onAbort = function () { controller.abort(); };
     if (opts.signal) {
       if (opts.signal.aborted) controller.abort();
@@ -578,19 +876,10 @@
           }
         }
         if (!response.ok || !payload || payload.ok !== true) {
-          if (cacheable && response.status >= 500) {
-            var cached = readApiCache(path);
-            if (cached) {
-              showOfflineNotice(cached.at);
-              return cached.payload;
-            }
-          }
-          var error = payload && payload.error ? payload.error : null;
-          var message = error && error.message ? String(error.message) : '';
-          if (!hasChinese(message)) message = statusMessage(response.status);
-          throw new ApiError(message, error && error.code ? error.code : 'http_' + response.status, response.status);
+          throw apiErrorMessage(response, payload);
         }
         if (cacheable) writeApiCache(path, payload);
+        clearOffline();
         hideOfflineNotice();
         return payload;
       });
@@ -598,20 +887,26 @@
       if (err && err.name === 'AbortError') {
         if (opts.signal && opts.signal.aborted) throw err;
         if (cacheable) {
-          var cachedAbort = readApiCache(path);
-          if (cachedAbort) {
-            showOfflineNotice(cachedAbort.at);
-            return cachedAbort.payload;
-          }
+          markOffline();
+          return fallbackPayload(path).then(function (payload) {
+            if (payload) return payload;
+            throw new ApiError('请求超时，请稍后重试。', 'timeout', 0);
+          });
         }
         throw new ApiError('请求超时，请稍后重试。', 'timeout', 0);
       }
-      if (cacheable && (!(err instanceof ApiError) || err.status === 0 || err.status >= 500)) {
-        var cachedError = readApiCache(path);
-        if (cachedError) {
-          showOfflineNotice(cachedError.at);
-          return cachedError.payload;
-        }
+      var fallbackable = cacheable && (
+        !(err instanceof ApiError) ||
+        err.status === 0 || err.status >= 500 || err.status === 408 ||
+        err.status === 425 || err.status === 429
+      );
+      if (fallbackable) {
+        markOffline();
+        return fallbackPayload(path).then(function (payload) {
+          if (payload) return payload;
+          if (err instanceof ApiError) throw err;
+          throw new ApiError('网络连接失败，请检查网络后重试。', 'network', 0);
+        });
       }
       if (err instanceof ApiError) throw err;
       throw new ApiError('网络连接失败，请检查网络后重试。', 'network', 0);
@@ -622,7 +917,7 @@
   }
 
   function warmOfflineCache() {
-    if (warmStarted || !navigator.onLine) return;
+    if (warmStarted || !navigator.onLine || Date.now() < offlineUntil) return;
     warmStarted = true;
     var run = window.requestIdleCallback || function (callback) { return window.setTimeout(callback, 1200); };
     run(function () {
@@ -4159,7 +4454,16 @@
     setupMenu();
     setupScrollEffects();
     window.addEventListener('online', function () {
+      clearOffline();
+      hideOfflineNotice();
+      if (snapshotState === 3) {
+        snapshotState = 0;
+        snapshotPromise = null;
+      }
       render();
+    });
+    window.addEventListener('offline', function () {
+      markOffline();
     });
     setupLightbox();
     setupFloatingLabels();

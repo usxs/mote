@@ -13,5 +13,9 @@ window.MOTE_CONFIG = {
   description: "一个轻量、开放、AI 友好的博客与导航系统",
   frontendUrl: "https://example.com",
   backendUrl: "https://api.example.com",
-  version: "0.3.0"
+  version: "0.3.0",
+  // 后端请求超时（毫秒）。超时后会优先使用 localStorage 缓存，再回退到 snapshot.json。
+  apiTimeout: 2500,
+  // 离线兜底快照地址，相对于前端站点根目录。
+  snapshotUrl: "/snapshot.json"
 };

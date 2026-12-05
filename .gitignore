@@ -13,6 +13,20 @@ mote.exe
 
 # Local frontend config injected during deploy previews
 frontend/config.js
+frontend/assets/config.js
+
+# Local deployment credentials (never commit)
+/.env
+/.env.*
+!/.env.example
+!/.env.deploy.example
+/.deploy/
+/.wrangler/
+*.pem
+*.key
+id_rsa*
+id_ed25519*
+id_ecdsa*
 
 # Tooling
 .DS_Store

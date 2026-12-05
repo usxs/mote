@@ -22,6 +22,7 @@ ZIP 内容：
 
 ```
 index.html
+snapshot.json       # 离线兜底快照（下载 ZIP 时实时生成）
 _redirects          # /* /index.html 200，SPA 回退
 _headers            # 静态资源缓存策略
 functions/
@@ -64,7 +65,9 @@ window.MOTE_CONFIG = {
   description: "...",
   frontendUrl: "https://blog.example.com",
   backendUrl: "https://api.example.com",
-  version: "0.3.0"
+  version: "0.3.0",
+  apiTimeout: 2500,          // GET 超时（毫秒）
+  snapshotUrl: "/snapshot.json"
 };
 ```
 
@@ -91,10 +94,14 @@ const API = (cfg.apiBase || location.origin).replace(/\/$/, "") + "/api/v1";
 
 ## 资源与缓存
 
-ZIP 的 `_headers` 对 `/assets/*` 设置长缓存，对 `index.html` 不缓存。更新前端后：
+ZIP 的 `_headers` 对 `/assets/*` 设置长缓存，对 `index.html` 不缓存，对 `/snapshot.json` 缓存 5 分钟。更新前端后：
 
 - Pages 重新部署即可；`index.html` 会立即生效，`assets/*` 文件名不变时可能命中旧缓存。
 - 如需强刷，改动文件名或加版本查询串（官方模板在构建 ZIP 时未做哈希，简单场景可接受）。
+
+## 离线与断连
+
+API 超过 2.5 秒未响应、网络断开或返回 5xx 时，前端会先读 localStorage 中最近的成功响应，再回退到同源 `snapshot.json`。首次访问且后端不可用时也能展示快照内容，详情见[离线与降级](offline.md)。
 
 ## 用 AI 重写前端
 
@@ -111,6 +118,7 @@ ZIP 的 `_headers` 对 `/assets/*` 设置长缓存，对 `index.html` 不缓存�
 ```
 frontend/
 ├── index.html
+├── snapshot.json      # 离线兜底快照
 └── assets/
     ├── app.js
     └── style.css

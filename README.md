@@ -97,6 +97,8 @@ Windows：`.\mote.exe`。默认监听 `:8787`，所有运行数据（SQLite、�
 
 也支持传统 **Nginx 反代 + Cloudflare**：把 `/` 交给 Mote，证书用 Cloudflare Origin 或 Let's Encrypt。详见 [部署指南](docs/deployment.md)。
 
+本仓库还提供 `make publish` 一键发布：测试、推送 GitHub、更新 Docker 后端、刷新离线快照并上传 Cloudflare Pages。配置与安全说明见 [自动发布](docs/publish.md)。
+
 ## 初始化流程
 
 | 步骤 | 内容 |

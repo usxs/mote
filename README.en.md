@@ -95,6 +95,8 @@ The default listen address is `:8787`. All runtime state (SQLite database, uploa
 
 A classic **Nginx reverse proxy + Cloudflare** setup is supported too. See [deployment](docs/deployment.md).
 
+`make publish` runs the whole release locally: tests, GitHub push, Docker backend update, offline snapshot refresh, and Cloudflare Pages upload. See [automated publishing](docs/publish.md).
+
 ## Setup flow
 
 | Step | Content |

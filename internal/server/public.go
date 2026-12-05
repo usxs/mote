@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -17,29 +18,37 @@ import (
 // ---------------- Site / metadata ----------------
 
 func (s *Server) handlePublicSite(w http.ResponseWriter, r *http.Request) {
-	sc, err := s.siteSettings()
+	payload, err := s.publicSitePayload(r.Context())
 	if err != nil {
 		writeStoreError(w, err)
 		return
 	}
+	writeOK(w, payload, nil)
+}
+
+// publicSitePayload is shared by /api/v1/site and the offline snapshot.
+func (s *Server) publicSitePayload(ctx context.Context) (map[string]any, error) {
+	sc, err := s.siteSettings()
+	if err != nil {
+		return nil, err
+	}
 	// Never expose security lists through the public site payload.
 	publicSite := sc
 	publicSite.BlockedIPs = ""
-	st := s.db()
 	payload := map[string]any{
 		"site":        publicSite,
 		"version":     versionPayload(),
 		"initialized": s.configSnapshot().Initialized,
 	}
-	if st != nil {
-		if stats, err := st.Stats(r.Context()); err == nil {
+	if st := s.db(); st != nil {
+		if stats, err := st.Stats(ctx); err == nil {
 			payload["counts"] = map[string]any{
 				"posts": stats.Posts, "moments": stats.Moments, "pages": stats.Pages,
 				"categories": stats.Categories, "tags": stats.Tags,
 			}
 		}
 	}
-	writeOK(w, payload, nil)
+	return payload, nil
 }
 
 // ---------------- Posts ----------------
@@ -422,25 +431,40 @@ func faviconURL(raw string) string {
 }
 
 func (s *Server) handlePublicNav(w http.ResponseWriter, r *http.Request) {
-	st := s.requireStore(w)
-	if st == nil {
+	if s.requireStore(w) == nil {
 		return
 	}
-	groups, err := st.ListNavGroups(r.Context())
+	out, err := s.publicNavGroups(r.Context())
 	if err != nil {
 		writeStoreError(w, err)
 		return
 	}
+	writeOK(w, out, nil)
+}
+
+func (s *Server) publicNavGroups(ctx context.Context) ([]navGroupView, error) {
+	st := s.db()
+	if st == nil {
+		return nil, store.ErrNotFound
+	}
+	groups, err := st.ListNavGroups(ctx)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]navGroupView, 0, len(groups))
 	for _, g := range groups {
-		view := navGroupView{ID: g.ID, Name: g.Name, Slug: g.Slug, Description: g.Description, Sort: g.Sort, Collapsed: g.Collapsed, ItemCount: len(g.Items)}
-		view.Items = make([]navItemView, 0, len(g.Items))
-		for _, item := range g.Items {
-			view.Items = append(view.Items, resolveNavItem(item))
-		}
-		out = append(out, view)
+		out = append(out, buildPublicNavGroup(g))
 	}
-	writeOK(w, out, nil)
+	return out, nil
+}
+
+func buildPublicNavGroup(g store.NavGroup) navGroupView {
+	view := navGroupView{ID: g.ID, Name: g.Name, Slug: g.Slug, Description: g.Description, Sort: g.Sort, Collapsed: g.Collapsed, ItemCount: len(g.Items)}
+	view.Items = make([]navItemView, 0, len(g.Items))
+	for _, item := range g.Items {
+		view.Items = append(view.Items, resolveNavItem(item))
+	}
+	return view
 }
 
 func (s *Server) handlePublicNavGroup(w http.ResponseWriter, r *http.Request) {
@@ -453,12 +477,7 @@ func (s *Server) handlePublicNavGroup(w http.ResponseWriter, r *http.Request) {
 		writeStoreError(w, err)
 		return
 	}
-	view := navGroupView{ID: group.ID, Name: group.Name, Slug: group.Slug, Description: group.Description, Sort: group.Sort, Collapsed: group.Collapsed, ItemCount: len(group.Items)}
-	view.Items = make([]navItemView, 0, len(group.Items))
-	for _, item := range group.Items {
-		view.Items = append(view.Items, resolveNavItem(item))
-	}
-	writeOK(w, view, nil)
+	writeOK(w, buildPublicNavGroup(*group), nil)
 }
 
 // ---------------- Search / archive ----------------
