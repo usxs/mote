@@ -17,6 +17,13 @@ to use [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Cloudflare Pages now proxies public pages through the Mote backend instead of
+  serving the same empty SPA shell for every route. Crawlers receive the
+  article body, per-page canonical/OG metadata, RSS autodiscovery, and a real
+  404 status; preview deployments and the API origin are marked `noindex`.
+- Post and page slugs containing dots (for example
+  `分享一个-.cc-域名`) are served as documents instead of being mistaken for
+  static assets and rejected with 404.
 - Public frontend assets use a new `0.4.9.1` cache-busting query so browsers
   and the edge do not keep serving the immutable 0.4.9 script after the post
   editor and admin filter changes.
