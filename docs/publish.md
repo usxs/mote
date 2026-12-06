@@ -1,21 +1,22 @@
 # 自动发布
 
-`make publish` 把一次发布串成五步：
+`make publish` 把一次发布串成四步：
 
 1. 跑测试、`go vet`、前端语法检查和敏感信息扫描。
-2. 从当前生产站点刷新 `frontend/snapshot.json` 离线快照。
-3. 提交并推送 GitHub。
-4. 通过 SSH 部署后端（Docker 镜像或二进制模式）。
-5. 验证 `https://www.starspace.cc/` 返回 200。
+2. 提交并推送 GitHub。
+3. 通过 SSH 部署后端（Docker 镜像或二进制模式）。
+4. 验证 `https://www.example.com/` 返回 200。
 
-生产形态是单域名：`www.starspace.cc → Cloudflare Tunnel → Mote`。页面、后台、API、媒体和 RSS 由同一个进程提供，没有独立的前端部署步骤。
+仓库内的 `frontend/snapshot.json` 是脱敏空快照，发布脚本不会从生产站点刷新它，也不会把它提交进仓库。需要完整离线兜底的部署，可在自己的构建环境中单独运行 `make snapshot`，只保留在本地构建产物中。
+
+生产形态是单域名：`www.example.com → Cloudflare Tunnel → Mote`。页面、后台、API、媒体和 RSS 由同一个进程提供，没有独立的前端部署步骤。
 
 ## 配置
 
 复制 `.env.deploy.example` 为 `.env.deploy`（不要提交），填写：
 
 ```bash
-MOTE_SITE_URL=https://www.starspace.cc
+MOTE_SITE_URL=https://www.example.com
 MOTE_SSH_HOST=192.168.100.1
 MOTE_SSH_USER=root
 MOTE_SSH_KEY=/absolute/path/to/deploy_key
@@ -27,15 +28,15 @@ MOTE_DEPLOY_MODE=image   # 或 binary
 ## 常用命令
 
 ```bash
-make publish MSG="feat: ..."   # 测试、快照、推送、部署、验证
+make publish MSG="feat: ..."   # 测试、推送、部署、验证
 make deploy-backend            # 只部署后端
-make snapshot BASE=https://www.starspace.cc
+make snapshot BASE=https://www.example.com
 ```
 
 部署脚本的健康检查和版本校验默认使用：
 
-- `https://www.starspace.cc/healthz`
-- `https://www.starspace.cc/api/v1/version`
+- `https://www.example.com/healthz`
+- `https://www.example.com/api/v1/version`
 
 需要临时覆盖时设置 `MOTE_HEALTH_URL` / `MOTE_VERSION_URL`。
 

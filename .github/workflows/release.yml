@@ -5,11 +5,33 @@ on:
     tags: ["v*"]
 
 permissions:
-  contents: write
-  packages: write
+  contents: read
 
 jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Check release tag and notes
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Only stable tags like v1.2.3 may be released; got $TAG"
+            exit 1
+          fi
+          bash ./scripts/release-notes.sh "$TAG" > /dev/null
+      - name: Vet
+        run: go vet ./...
+      - name: Test
+        run: go test ./... -count=1
+
   binaries:
+    needs: verify
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -53,19 +75,27 @@ jobs:
   release:
     needs: binaries
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
+      - name: Prepare release notes
+        run: bash ./scripts/release-notes.sh "${GITHUB_REF_NAME}" > release-notes.md
       - uses: actions/download-artifact@v4
         with:
           path: dist
           merge-multiple: true
       - uses: softprops/action-gh-release@v2
         with:
+          body_path: release-notes.md
           files: dist/*
-          generate_release_notes: true
 
   image:
+    needs: release
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-qemu-action@v3

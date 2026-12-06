@@ -18,8 +18,11 @@ import (
 type State struct {
 	Repo         string `json:"repo"`
 	Current      string `json:"current"`
+	CurrentBase  string `json:"current_base,omitempty"`
+	Channel      string `json:"channel,omitempty"`
 	Latest       string `json:"latest,omitempty"`
 	HasUpdate    bool   `json:"has_update"`
+	Relation     string `json:"relation,omitempty"`
 	ReleaseURL   string `json:"release_url,omitempty"`
 	ReleaseNotes string `json:"release_notes,omitempty"`
 	ReleasedAt   string `json:"released_at,omitempty"`
@@ -42,12 +45,13 @@ type Checker struct {
 	repo    string
 	current string
 	token   string
+	apiBase string
 	client  *http.Client
 	ttl     time.Duration
 
-	mu      sync.RWMutex
-	state   State
-	fetched time.Time
+	mu        sync.RWMutex
+	state     State
+	expiresAt time.Time
 }
 
 // New builds a checker. repo is "owner/name" and current is the running tag.
@@ -56,6 +60,7 @@ func New(repo, current, token string) *Checker {
 		repo:    strings.TrimSpace(repo),
 		current: strings.TrimPrefix(strings.TrimSpace(current), "v"),
 		token:   strings.TrimSpace(token),
+		apiBase: "https://api.github.com",
 		client:  &http.Client{Timeout: 12 * time.Second},
 		ttl:     6 * time.Hour,
 	}
@@ -78,9 +83,9 @@ func (c *Checker) State(ctx context.Context) State {
 		return State{Current: version.Version, HasUpdate: false}
 	}
 	c.mu.RLock()
-	state, fetched := c.state, c.fetched
+	state, expiresAt := c.state, c.expiresAt
 	c.mu.RUnlock()
-	if !fetched.IsZero() && time.Since(fetched) < c.ttl {
+	if time.Now().Before(expiresAt) {
 		return state
 	}
 	return c.Refresh(ctx)
@@ -92,40 +97,83 @@ func (c *Checker) Refresh(ctx context.Context) State {
 		return State{Current: version.Version}
 	}
 	state := State{Repo: c.repo, Current: c.current, CheckedAt: time.Now().Unix()}
+	currentInfo, currentOK := version.ParseInfo(c.current)
+	if currentOK {
+		state.CurrentBase = currentInfo.Core
+		state.Channel = string(currentInfo.Channel)
+	} else {
+		state.Channel = "unknown"
+	}
 	release, err := c.fetchLatest(ctx)
 	if err != nil {
 		state.Error = err.Error()
-		c.store(state)
-		// Back off for a little while after failures.
-		c.mu.Lock()
-		c.fetched = time.Now().Add(-c.ttl + 10*time.Minute)
-		c.mu.Unlock()
+		state.Relation = "unknown"
+		c.storeFor(state, 10*time.Minute)
 		return state
 	}
-	if release != nil {
-		latest := strings.TrimPrefix(strings.TrimSpace(release.TagName), "v")
-		state.Latest = latest
-		state.ReleaseURL = release.HTMLURL
-		state.ReleaseNotes = release.Body
-		state.ReleasedAt = release.PublishedAt
-		if c.current != "" && c.current != "dev" && version.Compare(latest, c.current) > 0 {
+	if release == nil {
+		state.Relation = "no_release"
+		c.storeFor(state, time.Hour)
+		return state
+	}
+	if !version.IsReleaseTag(release.TagName) {
+		state.Error = fmt.Sprintf("GitHub 最新 Release 的版本号无效: %s", strings.TrimSpace(release.TagName))
+		state.Relation = "unknown"
+		c.storeFor(state, 30*time.Minute)
+		return state
+	}
+	latestInfo, _ := version.ParseInfo(release.TagName)
+	state.Latest = latestInfo.Core
+	state.ReleaseURL = release.HTMLURL
+	state.ReleaseNotes = release.Body
+	state.ReleasedAt = release.PublishedAt
+	if !currentOK || currentInfo.Core == "" {
+		state.Error = "当前版本号无法解析，无法与 GitHub Release 比较"
+		state.Relation = "unknown"
+		c.storeFor(state, 30*time.Minute)
+		return state
+	}
+	switch version.CompareCore(latestInfo.Core, currentInfo.Core) {
+	case 1:
+		state.HasUpdate = true
+		state.Relation = "update_available"
+	case -1:
+		state.Relation = "ahead"
+	default:
+		switch currentInfo.Channel {
+		case version.ChannelPrerelease:
+			// The same core as a stable release is still an upgrade from a
+			// release candidate or beta build.
 			state.HasUpdate = true
+			state.Relation = "update_available"
+		case version.ChannelDevelopment:
+			state.Relation = "development"
+		default:
+			state.Relation = "up_to_date"
 		}
 	}
 	c.store(state)
 	return state
 }
 
-// store saves state and resets the TTL clock.
+// store saves state and sets when it may be refreshed again.
 func (c *Checker) store(state State) {
+	c.storeFor(state, c.ttl)
+}
+
+func (c *Checker) storeFor(state State, ttl time.Duration) {
 	c.mu.Lock()
 	c.state = state
-	c.fetched = time.Now()
+	c.expiresAt = time.Now().Add(ttl)
 	c.mu.Unlock()
 }
 
 func (c *Checker) fetchLatest(ctx context.Context) (*githubRelease, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://api.github.com/repos/"+c.repo+"/releases/latest", nil)
+	base := strings.TrimRight(c.apiBase, "/")
+	if base == "" {
+		base = "https://api.github.com"
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/repos/"+c.repo+"/releases/latest", nil)
 	if err != nil {
 		return nil, err
 	}

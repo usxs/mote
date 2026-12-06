@@ -77,7 +77,9 @@ go run ./tools/snapshot -base https://www.example.com -out frontend/snapshot.jso
 
 因此定时任务或 CI 拉取失败时，部署包不会变成空快照。
 
-`frontend/snapshot.json` 会随二进制嵌入。发布流程中执行 `make snapshot` 更新它，然后重新构建并部署后端。后端为 `/snapshot.json` 设置 5 分钟缓存。
+`frontend/snapshot.json` 会随二进制嵌入。需要完整离线内容时，在自己的构建环境中执行 `make snapshot` 更新它，然后重新构建并部署后端；不要把这个文件提交到公共仓库。后端为 `/snapshot.json` 设置 5 分钟缓存。
+
+仓库内提交的 `frontend/snapshot.json` 是**刻意脱敏的空快照**，只用于保留离线回退协议和测试嵌入路径，不包含任何真实站点、文章或账号数据。需要完整离线内容的生产实例，应在部署前对**自己的实例**执行 `make snapshot`，用生成的快照重新构建并部署；不要把含真实内容的快照提交到公共仓库。
 
 ## 本地验证
 

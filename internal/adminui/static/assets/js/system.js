@@ -7,7 +7,7 @@ import {
   formatBytes, formatRelative, statusBadge, statusLabel, copyText, isHttpUrl, isHttpOrigin,
   safeHref, setButtonBusy, flashButtonSuccess, textInput, truncate,
   passkeySupported, passkeyErrorMessage, createPasskey, credentialToJSON, labelTable,
-} from './core.js?v=0.4.9.2';
+} from './core.js?v=0.4.9.3';
 
 /* ------------------------------------------------------------------ */
 /* Shared bits                                                         */
@@ -506,6 +506,12 @@ export async function mediaPage({ query, ctx }) {
 /* Update panel                                                        */
 /* ------------------------------------------------------------------ */
 
+function releaseDateTime(value) {
+  if (!value) return '';
+  const ms = Date.parse(value);
+  return Number.isNaN(ms) ? '' : formatDateTime(Math.floor(ms / 1000));
+}
+
 function renderUpdateState(body, state) {
   body.replaceChildren();
   if (!state) {
@@ -518,38 +524,68 @@ function renderUpdateState(body, state) {
   }
   const current = state.current || '';
   const latest = state.latest || '';
+  const channelLabels = {
+    release: '正式版',
+    prerelease: '预发布版',
+    development: '开发版',
+  };
+  const channel = channelLabels[state.channel] || '';
+  const released = releaseDateTime(state.released_at);
+  const release = safeHref(state.release_url);
   const card = h('div', { class: 'update-state' },
     h('div', { class: 'update-versions' },
       h('div', { class: 'update-version' },
-        h('span', { class: 'muted small' }, '当前版本'),
-        h('strong', { class: 'mono' }, current || '未知')),
+        h('span', { class: 'muted small' }, '当前运行版本'),
+        h('strong', { class: 'mono' }, current || '未知'),
+        channel ? h('span', { class: 'badge badge-muted' }, channel) : null),
       h('span', { class: 'update-arrow', 'aria-hidden': 'true' }, '→'),
       h('div', { class: 'update-version' },
-        h('span', { class: 'muted small' }, '最新版本'),
-        h('strong', { class: 'mono' }, latest || '未知'))),
+        h('span', { class: 'muted small' }, 'GitHub 最新正式版'),
+        h('strong', { class: 'mono' }, latest || '暂无正式版'),
+        released ? h('span', { class: 'muted small' }, `发布于 ${released}`) : null)),
     state.checked_at ? h('p', { class: 'muted small' }, `上次检查：${formatRelative(state.checked_at)}`) : null);
 
   if (state.has_update) {
-    const release = safeHref(state.release_url);
     card.prepend(h('div', { class: 'update-banner' },
       h('span', { class: 'update-banner-icon' }, svgIcon('spark')),
       h('div', {},
         h('strong', {}, `发现新版本 ${latest}`),
+        released ? h('p', { class: 'muted small' }, `发布时间：${released}`) : null,
         h('p', {}, '建议先阅读发布说明并备份数据，再进行升级。'),
         release ? h('a', {
           class: 'btn btn-primary btn-sm',
           href: release,
           target: '_blank',
           rel: 'noopener noreferrer',
-        }, h('span', {}, '查看 Release'), svgIcon('external')) : null)));
-    if (state.release_notes) {
-      card.append(h('details', { class: 'release-notes' },
-        h('summary', {}, '发布说明'),
-        h('pre', {}, state.release_notes)));
+        }, h('span', {}, '查看 GitHub Release'), svgIcon('external')) : null)));
+  } else if (!state.error) {
+    if (state.relation === 'no_release') {
+      card.append(h('div', { class: 'notice' }, svgIcon('info'),
+        h('span', {}, 'GitHub 尚未发布正式 Release，暂时没有可比较的版本。')));
+    } else if (state.relation === 'ahead') {
+      card.append(h('div', { class: 'notice' }, svgIcon('info'),
+        h('span', {}, '当前运行版本高于 GitHub 最新正式版。')));
+    } else if (state.relation === 'development') {
+      card.append(h('div', { class: 'notice' }, svgIcon('info'),
+        h('span', {}, '当前运行的是开发版，核心版本与最新正式版一致，当前已经是最新版本。')));
+    } else if (latest) {
+      card.append(h('div', { class: 'notice notice-success' }, svgIcon('check-circle'),
+        h('span', {}, '当前已经是最新版本。')));
     }
-  } else if (!state.error && latest) {
-    card.append(h('div', { class: 'notice notice-success' }, svgIcon('check-circle'),
-      h('span', {}, '当前已是最新版本。')));
+  }
+  if (!state.error && state.release_notes) {
+    card.append(h('details', { class: 'release-notes' },
+      h('summary', {}, '更新说明'),
+      h('pre', {}, state.release_notes)));
+  }
+  if (!state.has_update && release) {
+    card.append(h('div', { class: 'form-actions' },
+      h('a', {
+        class: 'btn btn-secondary btn-sm',
+        href: release,
+        target: '_blank',
+        rel: 'noopener noreferrer',
+      }, h('span', {}, '查看 GitHub Release'), svgIcon('external'))));
   }
   body.append(card);
 }
@@ -655,7 +691,7 @@ export async function settingsPage({ ctx }) {
     hint: '用于 canonical、RSS、分享链接和 WebAuthn；只填写协议、域名与端口，不要包含路径。',
   });
   const footerInput = textInput(site.footer || '', { maxlength: '200' });
-  const copyrightInput = textInput(site.copyright || '', { maxlength: '200', placeholder: '© 2026 StarSpace' });
+  const copyrightInput = textInput(site.copyright || '', { maxlength: '200', placeholder: '© 2026 Mote' });
   const icpInput = textInput(site.icp || '', { maxlength: '80' });
   const analyticsInput = h('textarea', {
     class: 'input',
@@ -999,7 +1035,7 @@ export async function settingsPage({ ctx }) {
 
   const brandForm = siteFormCard('品牌信息', '页脚、版权和备案信息。', [
     field('页脚信息', footerInput, { hint: '显示在页脚站点简介之后，可留空。' }),
-    field('版权信息', copyrightInput, { hint: '例如 © 2026 StarSpace，可留空。' }),
+    field('版权信息', copyrightInput, { hint: '例如 © 2026 Mote，可留空。' }),
     field('ICP 备案号', icpInput, { hint: '展示在前台页脚，可留空。' }),
   ], '品牌信息已保存');
 
@@ -1169,6 +1205,192 @@ export async function settingsPage({ ctx }) {
   });
   const securityPanel = h('div', { class: 'settings-tab-panel', hidden: true }, accountGrid);
   accountGrid.append(accountCard);
+
+  /* Admin console path */
+  let currentAdminPath = '/admin';
+  const adminPathCurrent = h('code', { class: 'mono' }, '读取中…');
+  const adminPathMeta = h('p', { class: 'muted small' }, '正在读取管理员入口…');
+  const adminPathSuccess = h('div', { class: 'notice notice-success', hidden: true, role: 'status' });
+  const adminPathBtn = button('修改入口', {
+    variant: 'secondary',
+    icon: 'shield',
+    disabled: true,
+    onClick: () => openAdminPathModal(),
+  });
+  const adminPathBody = h('div', { class: 'form-stack' },
+    h('dl', { class: 'info-list' },
+      h('div', { class: 'info-item' },
+        h('dt', {}, '当前管理员入口'),
+        h('dd', {}, adminPathCurrent))),
+    h('div', { class: 'notice notice-warning' }, svgIcon('alert-circle'),
+      h('span', {}, '修改成功后，当前入口会立即返回 401 并失效，请使用新入口重新打开后台。')),
+    adminPathMeta,
+    adminPathSuccess,
+    h('div', { class: 'form-actions' }, adminPathBtn));
+  const adminPathCard = sectionCard('管理员入口', {
+    description: '自定义后台控制台的访问地址。默认入口为 /admin。',
+    className: 'card-span-2',
+    body: adminPathBody,
+  });
+  accountGrid.append(adminPathCard);
+
+  async function loadAdminPath() {
+    adminPathMeta.textContent = '正在读取管理员入口…';
+    try {
+      const res = await api('/api/admin/security/admin-path');
+      const data = res.data || {};
+      currentAdminPath = data.path || '/admin';
+      adminPathCurrent.textContent = currentAdminPath;
+      if (data.editable === false) {
+        adminPathBtn.disabled = true;
+        adminPathMeta.textContent = '当前入口由 MOTE_ADMIN_PATH 环境变量固定，无法在后台修改。';
+      } else {
+        adminPathBtn.disabled = false;
+        adminPathMeta.textContent = data.retired_count
+          ? `已有 ${formatNumber(data.retired_count)} 个旧入口被永久停用；修改后当前入口也会立即失效。`
+          : '修改后当前入口会立即失效，旧入口不会重定向到新地址。';
+      }
+    } catch (err) {
+      adminPathBtn.disabled = true;
+      adminPathMeta.textContent = err.message || '无法读取管理员入口。';
+    }
+  }
+
+  async function openAdminPathModal() {
+    let codeRequired = true;
+    try {
+      const tfa = await api('/api/auth/2fa');
+      codeRequired = !!(tfa.data && tfa.data.enabled);
+    } catch (err) {
+      // The server remains the source of truth. If the status cannot be
+      // loaded, leave the code field visible so 2FA-enabled accounts are
+      // never locked out of an otherwise valid change.
+    }
+    const newPathInput = h('input', {
+      class: 'input mono',
+      type: 'text',
+      value: currentAdminPath,
+      spellcheck: 'false',
+      autocapitalize: 'off',
+      autocomplete: 'off',
+      placeholder: '/control-panel',
+    });
+    const passwordInput = h('input', {
+      class: 'input',
+      type: 'password',
+      autocomplete: 'current-password',
+      required: true,
+    });
+    const codeInput = h('input', {
+      class: 'input mono',
+      type: 'text',
+      autocomplete: 'one-time-code',
+      placeholder: '身份验证器动态码或恢复码',
+    });
+    const codeField = field('两步验证码', codeInput, {
+      hint: '已开启两步验证时必填；可使用一枚未使用的恢复码。',
+    });
+    codeField.hidden = !codeRequired;
+    const formError = h('div', { class: 'form-error', role: 'alert', hidden: true });
+    const submitBtn = button('保存入口', { variant: 'primary', type: 'submit' });
+    const form = h('form', { class: 'form-stack', novalidate: true },
+      formError,
+      h('div', { class: 'notice notice-warning' }, svgIcon('alert-circle'),
+        h('span', {}, '保存后旧入口立即返回 401，且不会重定向。当前后台标签页需要改用新入口重新加载。')),
+      field('新管理员入口', newPathInput, {
+        required: true,
+        hint: '以 / 开头，只能包含字母、数字、点、下划线、波浪线、连字符，可包含多级路径。',
+      }),
+      field('当前密码', passwordInput, { required: true, hint: '修改安全设置前需要重新验证身份。' }),
+      codeField,
+      h('div', { class: 'form-actions' }, submitBtn));
+    const modal = openModal({
+      title: '修改管理员入口',
+      size: 'md',
+      body: form,
+      footer: h('div', { class: 'form-actions' },
+        button('取消', { variant: 'ghost', onClick: () => modal.close() }),
+        button('保存入口', {
+          variant: 'primary',
+          onClick: () => form.requestSubmit(),
+        })),
+    });
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      formError.hidden = true;
+      const next = newPathInput.value.trim();
+      if (!next) {
+        formError.textContent = '请输入新的管理员入口。';
+        formError.hidden = false;
+        newPathInput.focus();
+        return;
+      }
+      if (!/^\/[A-Za-z0-9._~-]+(?:\/[A-Za-z0-9._~-]+)*$/.test(next)) {
+        formError.textContent = '入口必须以 / 开头，且只能包含字母、数字、点、下划线、波浪线、连字符。';
+        formError.hidden = false;
+        newPathInput.focus();
+        return;
+      }
+      if (next === currentAdminPath) {
+        formError.textContent = '新管理员入口不能与当前入口相同。';
+        formError.hidden = false;
+        newPathInput.focus();
+        return;
+      }
+      if (!passwordInput.value) {
+        formError.textContent = '请输入当前密码。';
+        formError.hidden = false;
+        passwordInput.focus();
+        return;
+      }
+      if (codeRequired && !codeInput.value.trim()) {
+        formError.textContent = '请输入两步验证码或恢复码。';
+        formError.hidden = false;
+        codeInput.focus();
+        return;
+      }
+      setButtonBusy(submitBtn, true, '保存中…');
+      const footerSubmit = modal.footerEl && modal.footerEl.querySelectorAll('button')[1];
+      if (footerSubmit) setButtonBusy(footerSubmit, true, '保存中…');
+      try {
+        const res = await api('/api/admin/security/admin-path', {
+          method: 'PUT',
+          body: {
+            current_path: currentAdminPath,
+            new_path: next,
+            password: passwordInput.value,
+            code: codeInput.value.trim(),
+          },
+        });
+        const savedPath = (res.data && res.data.path) || next;
+        currentAdminPath = savedPath;
+        adminPathCurrent.textContent = savedPath;
+        adminPathBtn.disabled = true;
+        adminPathMeta.textContent = '新入口已生效。当前标签页仍停留在旧地址，刷新后会返回 401。';
+        adminPathSuccess.hidden = false;
+        adminPathSuccess.replaceChildren(
+          h('span', {}, '新的管理员入口：'),
+          h('code', { class: 'mono' }, savedPath),
+          linkButton('打开新入口', `${savedPath}/`, {
+            variant: 'primary',
+            size: 'sm',
+            icon: 'external',
+            target: '_self',
+          }));
+        modal.close();
+        toast((res.data && res.data.warn) || '管理员入口已更新', res.data && res.data.warn ? 'error' : 'success');
+      } catch (err) {
+        formError.textContent = err.message;
+        formError.hidden = false;
+      } finally {
+        setButtonBusy(submitBtn, false);
+        if (footerSubmit) setButtonBusy(footerSubmit, false);
+      }
+    });
+    window.setTimeout(() => newPathInput.focus(), 30);
+  }
+
+  loadAdminPath();
 
   /* Password */
   const currentPassword = h('input', { class: 'input', type: 'password', autocomplete: 'current-password' });

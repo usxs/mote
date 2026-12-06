@@ -35,7 +35,7 @@ snapshot: ## Export frontend/snapshot.json from a running instance
 deploy-backend: ## Deploy the backend (image or binary mode from .env.deploy)
 	bash ./scripts/deploy-backend.sh
 
-publish: ## Test, push, deploy backend, refresh snapshot, verify www
+publish: ## Test, push, deploy backend, verify www
 	bash ./scripts/publish.sh "$(MSG)"
 
 docker: ## Build the Docker image

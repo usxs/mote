@@ -31,6 +31,7 @@ var reservedAdminPaths = []string{
 	"/media",
 	"/setup",
 	"/assets",
+	"/static",
 	"/search",
 	"/healthz",
 	"/feed.xml",
@@ -39,6 +40,30 @@ var reservedAdminPaths = []string{
 	"/sitemap.xml",
 	"/robots.txt",
 	"/snapshot.json",
+	"/post",
+	"/posts",
+	"/article",
+	"/articles",
+	"/page",
+	"/pages",
+	"/tag",
+	"/tags",
+	"/category",
+	"/categories",
+	"/archive",
+	"/moments",
+	"/nav",
+	"/login",
+	"/logout",
+	"/register",
+	"/signin",
+	"/signup",
+	"/home",
+	"/index",
+	"/settings",
+	"/uploads",
+	"/favicon.ico",
+	"/docs",
 }
 
 // NormalizeAdminPath validates and canonicalizes an admin console mount path.
@@ -55,6 +80,9 @@ func NormalizeAdminPath(raw string) (string, error) {
 	value = strings.TrimRight(value, "/")
 	if value == "" {
 		return "", errors.New("admin path must not be the root path")
+	}
+	if len(value) > 128 {
+		return "", fmt.Errorf("admin path %q is too long", value)
 	}
 	if strings.Contains(value, "//") {
 		return "", fmt.Errorf("admin path %q must not contain //", value)
@@ -85,12 +113,37 @@ func NormalizeAdminPath(raw string) (string, error) {
 			return "", fmt.Errorf("admin path %q contains invalid character %q", value, r)
 		}
 	}
+	lower := strings.ToLower(value)
 	for _, reserved := range reservedAdminPaths {
-		if value == reserved || strings.HasPrefix(value, reserved+"/") || strings.HasPrefix(reserved, value+"/") {
+		reserved = strings.ToLower(reserved)
+		if lower == reserved || strings.HasPrefix(lower, reserved+"/") || strings.HasPrefix(reserved, lower+"/") {
 			return "", fmt.Errorf("admin path %q conflicts with reserved route %q", value, reserved)
 		}
 	}
 	return value, nil
+}
+
+// NormalizeRetiredAdminPaths validates and de-duplicates historical admin
+// paths. Invalid entries are dropped so a hand-edited config cannot brick the
+// server. Entries equal to the active path are removed.
+func NormalizeRetiredAdminPaths(values []string, active string) []string {
+	seen := make(map[string]struct{}, len(values))
+	out := make([]string, 0, len(values))
+	for _, raw := range values {
+		if strings.TrimSpace(raw) == "" {
+			continue
+		}
+		value, err := NormalizeAdminPath(raw)
+		if err != nil || value == active {
+			continue
+		}
+		if _, ok := seen[value]; ok {
+			continue
+		}
+		seen[value] = struct{}{}
+		out = append(out, value)
+	}
+	return out
 }
 
 // Database describes the persistence backend. DSN is empty for the default
@@ -110,18 +163,23 @@ type SiteSetup struct {
 
 // Config is stored as JSON in DataDir/config.json.
 type Config struct {
-	Listen      string     `json:"listen"`
-	AdminPath   string     `json:"admin_path"`
-	DataDir     string     `json:"data_dir"`
-	Database    Database   `json:"database"`
-	Initialized bool       `json:"initialized"`
-	SetupStage  string     `json:"setup_stage"`
-	PendingSite *SiteSetup `json:"pending_site,omitempty"`
-	CreatedAt   int64      `json:"created_at"`
-	UpdatedAt   int64      `json:"updated_at"`
+	Listen            string     `json:"listen"`
+	AdminPath         string     `json:"admin_path"`
+	RetiredAdminPaths []string   `json:"retired_admin_paths,omitempty"`
+	DataDir           string     `json:"data_dir"`
+	Database          Database   `json:"database"`
+	Initialized       bool       `json:"initialized"`
+	SetupStage        string     `json:"setup_stage"`
+	PendingSite       *SiteSetup `json:"pending_site,omitempty"`
+	CreatedAt         int64      `json:"created_at"`
+	UpdatedAt         int64      `json:"updated_at"`
 
-	path string
+	path         string
+	adminPathEnv bool
 }
+
+// AdminPathLocked reports whether MOTE_ADMIN_PATH controls the mount path.
+func (c *Config) AdminPathLocked() bool { return c != nil && c.adminPathEnv }
 
 // Load reads config.json, creating an in-memory default on first run.
 // MOTE_DATA_DIR, MOTE_LISTEN, MOTE_ADMIN_PATH, MOTE_DB_DRIVER and MOTE_DB_DSN
@@ -212,7 +270,9 @@ func Load() (*Config, error) {
 			return nil, fmt.Errorf("MOTE_ADMIN_PATH: %w", err)
 		}
 		cfg.AdminPath = adminPath
+		cfg.adminPathEnv = true
 	}
+	cfg.RetiredAdminPaths = NormalizeRetiredAdminPaths(cfg.RetiredAdminPaths, cfg.AdminPath)
 	if v := strings.TrimSpace(os.Getenv("MOTE_DB_DRIVER")); v != "" {
 		v = strings.ToLower(v)
 		if v != "sqlite" && v != "mysql" {

@@ -60,6 +60,8 @@ func TestNormalizeAdminPath(t *testing.T) {
 		"/administrator":    "/administrator",
 		"/api2":             "/api2",
 		"/a_b.c~d-e":        "/a_b.c~d-e",
+		"/control-panel":    "/control-panel",
+		"/manage-center/":   "/manage-center",
 	}
 	for raw, want := range valid {
 		got, err := NormalizeAdminPath(raw)
@@ -78,6 +80,8 @@ func TestNormalizeAdminPath(t *testing.T) {
 		"/api", "/api/v1", "/media/x", "/setup", "/setup/x", "/assets",
 		"/search", "/healthz", "/feed.xml", "/rss.xml", "/sitemap", "/sitemap/2",
 		"/robots.txt", "/snapshot.json",
+		"/post", "/posts", "/posts/2026", "/POST", "/Login", "/home",
+		"/index", "/settings", "/uploads", "/favicon.ico", "/%2e%2e/admin",
 	}
 	for _, raw := range invalid {
 		if _, err := NormalizeAdminPath(raw); err == nil {
@@ -120,6 +124,26 @@ func TestEnvironmentOverrides(t *testing.T) {
 	}
 	if cfg.Database.Driver != "mysql" || cfg.Database.DSN != "user:pass@tcp(db:3306)/mote" {
 		t.Fatalf("database = %+v", cfg.Database)
+	}
+	if !cfg.AdminPathLocked() {
+		t.Fatal("admin path should be locked by MOTE_ADMIN_PATH")
+	}
+}
+
+func TestRetiredAdminPaths(t *testing.T) {
+	got := NormalizeRetiredAdminPaths([]string{"/admin", "admin/", "/old-panel", "/api", "/old-panel", ""}, "/control-panel")
+	want := []string{"/admin", "/old-panel"}
+	if len(got) != len(want) {
+		t.Fatalf("retired paths = %#v, want %#v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("retired paths = %#v, want %#v", got, want)
+		}
+	}
+	got = NormalizeRetiredAdminPaths([]string{"/admin", "/control-panel"}, "/control-panel")
+	if len(got) != 1 || got[0] != "/admin" {
+		t.Fatalf("active path must not be retired: %#v", got)
 	}
 }
 

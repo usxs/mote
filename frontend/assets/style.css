@@ -3663,6 +3663,10 @@ body.lightbox-open {
 
 /* ---------- 首页视差 Hero ---------- */
 
+html.hero-first-pending .site-main {
+  visibility: hidden;
+}
+
 body.has-hero .site-main {
   padding-top: 0;
 }

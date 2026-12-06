@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
 # One-command local publish:
 #   1. run tests and a secret scan
-#   2. refresh the offline snapshot from the current production site
-#   3. commit and push to GitHub
-#   4. deploy the backend
-#   5. verify the public site
+#   2. commit and push to GitHub
+#   3. deploy the backend
+#   4. verify the public site
+#
+# The tracked offline snapshot is a sanitized placeholder and is never
+# refreshed from production here. Build a private snapshot separately when
+# your deployment needs one.
 #
 # Usage:
 #   ./scripts/publish.sh "feat: ..."
@@ -31,7 +34,7 @@ if [ -f .env.deploy ]; then
 fi
 
 MSG="${1:-chore: publish $(date '+%Y-%m-%d %H:%M')}"
-SITE_URL="${MOTE_SITE_URL:-https://www.starspace.cc}"
+SITE_URL="${MOTE_SITE_URL:-https://www.example.com}"
 
 push_main() {
   if git push origin main; then
@@ -47,7 +50,7 @@ push_main() {
   git push "ssh://git@ssh.github.com:443/$repo_path" main
 }
 
-echo "== 1/5 测试与敏感信息扫描 =="
+echo "== 1/4 测试与敏感信息扫描 =="
 bash ./scripts/check-secrets.sh
 go test ./...
 go vet ./...
@@ -56,16 +59,7 @@ if command -v node >/dev/null 2>&1; then
 fi
 git diff --check
 
-if [ "${MOTE_GENERATE_SNAPSHOT:-1}" = "1" ]; then
-  echo "== 2/5 更新离线快照 =="
-  if ! make snapshot BASE="$SITE_URL"; then
-    echo "警告：快照更新失败，保留旧快照并继续。" >&2
-  fi
-else
-  echo "== 2/5 已跳过快照更新（MOTE_GENERATE_SNAPSHOT=0） =="
-fi
-
-echo "== 3/5 提交并推送 =="
+echo "== 2/4 提交并推送 =="
 git add -A
 if ! git diff --cached --quiet; then
   git commit -m "$MSG"
@@ -76,13 +70,13 @@ bash ./scripts/check-secrets.sh --staged
 push_main
 
 if [ "${MOTE_DEPLOY_BACKEND:-1}" = "1" ]; then
-  echo "== 4/5 部署后端 =="
+  echo "== 3/4 部署后端 =="
   bash ./scripts/deploy-backend.sh
 else
-  echo "== 4/5 已跳过后端部署（MOTE_DEPLOY_BACKEND=0） =="
+  echo "== 3/4 已跳过后端部署（MOTE_DEPLOY_BACKEND=0） =="
 fi
 
-echo "== 5/5 验证 $SITE_URL =="
+echo "== 4/4 验证 $SITE_URL =="
 code="$(curl -fsS -o /dev/null -w '%{http_code}' --max-time 15 "$SITE_URL/" 2>/dev/null || true)"
 if [ "$code" = "200" ]; then
   echo "发布完成，首页 HTTP 200。"

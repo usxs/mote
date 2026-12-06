@@ -1,6 +1,6 @@
 # 更新检查
 
-Mote 自带一个「后端有新版才提醒」的功能，不依赖第三方服务。
+Mote 自带一个「有新的正式版才提醒」的功能，只读、不依赖第三方服务，也不会自动下载或覆盖数据。
 
 ## 行为
 
@@ -10,11 +10,19 @@ Mote 自带一个「后端有新版才提醒」的功能，不依赖第三方服
   GET https://api.github.com/repos/usxs/mote/releases/latest
   ```
 
-- 把 `tag_name` 与当前二进制版本做语义化比较（正确处理 `v` 前缀、预发布、构建元数据）。
-- 仅当远端版本 **严格高于** 当前版本时，`has_update` 为 `true`，后台顶部出现横幅，链接到 Release 页面。
-- 当前版本由构建时的 `-ldflags` 注入；开发构建显示 `0.1.0-dev`，不会误报。
-- 全程只读：不下载、不执行、不写文件；失败只记录错误，不影响任何功能。
-- 结果缓存 6 小时；后台「检查更新」按钮可强制刷新。
+- 只接受 GitHub 最新 **正式 Release** 的 `tag_name`；草稿、预发布 Release 以及不是完整版本号的 tag 都会被忽略。
+- 当前版本由构建时的 `-ldflags` 注入。Mote 会识别三种渠道：
+  - 正式版：`v0.4.6`、`0.4.6`
+  - 预发布版：`v0.5.0-rc.1`、`v0.5.0-beta.2`
+  - 开发版：`0.4.6-29-gf9b962b`、`0.4.9-dev`、带 `-dirty` 的本地构建
+- 比较的是语义化版本的核心版本号，而不是整段字符串：
+  - 远端正式版核心高于当前版本：提示更新。
+  - 当前版本高于远端：显示当前版本领先，不提示更新。
+  - 核心版本相同：正式版显示已经是最新版本；预发布版会提示升级到同核心的正式版；开发版不提示更新。
+- 只有远端正式版确实高于当前版本时才设置 `has_update=true`，后台顶部出现横幅并链接到 Release 页面。
+- GitHub API 超时、限流、返回异常或版本号无效时，只在状态里记录错误，**绝不误报发现新版本**。
+- 全程只读：不下载、不执行、不写文件；失败不影响任何功能。
+- 检查结果会缓存：正常情况下 6 小时；请求失败 10 分钟；仓库没有 Release 1 小时；远端版本号无效 30 分钟。后台「检查更新」按钮可强制刷新。
 
 ## 配置
 
@@ -22,7 +30,7 @@ Mote 自带一个「后端有新版才提醒」的功能，不依赖第三方服
 | --- | --- |
 | `MOTE_UPDATE_TOKEN` | 可选 GitHub Token，仅用于提高 API 限额（未认证 60 次/小时/IP） |
 
-关闭提醒：目前没有单独开关，可以把网络出口对 `api.github.com` 的访问禁用，或忽略横幅。后续版本会加 `site.update_check` 设置项。
+目前没有单独开关。如果不需要检查更新，可以忽略横幅，或限制进程访问 `api.github.com`。
 
 ## 接口
 
@@ -31,7 +39,7 @@ GET  /api/admin/update
 POST /api/admin/update/check
 ```
 
-返回：
+返回示例（有更新）：
 
 ```json
 {
@@ -40,25 +48,31 @@ POST /api/admin/update/check
     "enabled": true,
     "state": {
       "repo": "usxs/mote",
-      "current": "0.1.0",
-      "latest": "0.2.0",
+      "current": "0.4.6",
+      "current_base": "0.4.6",
+      "channel": "release",
+      "latest": "0.4.9",
       "has_update": true,
-      "release_url": "https://github.com/usxs/mote/releases/tag/v0.2.0",
+      "relation": "update_available",
+      "release_url": "https://github.com/usxs/mote/releases/tag/v0.4.9",
       "release_notes": "...",
-      "released_at": "2026-12-01T00:00:00Z",
-      "checked_at": "2026-12-02T12:00:00Z",
+      "released_at": "2026-12-06T10:00:00Z",
+      "checked_at": 1796551200,
       "error": ""
     }
   }
 }
 ```
 
-- 仓库没有 Release 时返回 `latest` 为空、`has_update=false`，不视为错误。
-- GitHub 限流（403/429）会写进 `error`，下次自动重试。
+`checked_at` 是 Unix 秒整数；`relation` 可能为 `up_to_date`、`update_available`、`ahead`、`development`、`no_release` 或 `unknown`。
+
+- 仓库没有 Release 时返回 `latest` 为空、`has_update=false`、`relation=no_release`，不视为错误。
+- GitHub 限流（403/429）、超时或网络失败会写进 `error`，`has_update` 保持 `false`，稍后自动重试。
+- 当前版本无法解析时也只报告错误，不提示更新。
 
 ## 升级方式
 
-更新检查只负责提醒，升级仍然是手动的：
+更新检查只负责提醒，升级仍然是手动的，也不会覆盖站点数据或配置：
 
 ```bash
 # Docker

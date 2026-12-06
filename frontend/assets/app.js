@@ -52,14 +52,26 @@
 
   /* ---------- 运行状态 ---------- */
 
+  var HERO_SEEN_KEY = 'mote.hero.seen';
+
   var state = {
     site: null,
     renderToken: 0,
     controller: null,
     route: null,
     pageMeta: { title: '', description: '' },
-    firstRender: true
+    heroSeen: hasSeenHero()
   };
+
+  function hasSeenHero() {
+    try { return localStorage.getItem(HERO_SEEN_KEY) === '1'; } catch (err) { return false; }
+  }
+
+  function rememberHeroSeen() {
+    if (state.heroSeen) return;
+    state.heroSeen = true;
+    try { localStorage.setItem(HERO_SEEN_KEY, '1'); } catch (err) { /* storage can be unavailable */ }
+  }
 
   var sitePromise = null;
   var probeTimer = null;
@@ -2162,14 +2174,14 @@
     layout.append(section, buildSidebar(categories, tags, mode, slug));
     container.append(layout);
 
-    var homeList = history.state && history.state.moteHomeView === 'list';
-    // A direct visit or refresh (first render) always keeps the hero. Within
-    // one session, returning via history to a list entry stays a list.
+    // The hero is a one-time welcome, persisted in localStorage. It is not
+    // tied to component lifetime, history state, refreshes or new tabs.
     var showHero = mode === 'home'
       && requestedPage === 1
       && !location.search
-      && (ctx.firstRender || !homeList);
+      && !state.heroSeen;
     document.body.classList.remove('hero-pending');
+    document.documentElement.classList.remove('hero-first-pending');
     document.body.classList.toggle('has-hero', showHero);
     // Set the motion state together with has-hero so the menu never paints
     // in its visible default before the first hero morph mount.
@@ -2183,8 +2195,12 @@
       var hero = buildHomeHero();
       container.id = 'home-posts';
       mainEl.replaceChildren(hero, container);
+      // Persist as soon as the welcome is actually mounted so refresh,
+      // history navigation and a reopened browser never replay it.
+      rememberHeroSeen();
     } else {
       mainEl.replaceChildren(container);
+      rememberHeroSeen();
     }
 
     setPageMeta(metaTitle, metaDescription);
@@ -4377,19 +4393,18 @@
     // mounted, then disappear again.
     var wantsHero = route.name === 'home'
       && !location.search
-      && !prefersReducedMotion();
+      && !state.heroSeen;
     document.body.classList.toggle('hero-pending', wantsHero);
+    document.documentElement.classList.toggle('hero-first-pending', wantsHero);
     clearHeroMorph();
     if (wantsHero && menuToggle) menuToggle.tabIndex = -1;
     closeMenu();
-    var firstRender = state.firstRender;
-    state.firstRender = false;
     var seq = state.renderToken + 1;
     state.renderToken = seq;
     if (state.controller) state.controller.abort();
     var controller = new AbortController();
     state.controller = controller;
-    var ctx = { seq: seq, signal: controller.signal, route: route, firstRender: firstRender };
+    var ctx = { seq: seq, signal: controller.signal, route: route };
 
     setActiveNav(activeNavFor(route.name));
 
@@ -4398,6 +4413,7 @@
         try { await loadSite(); } catch (err) { /* 404 页面仍要显示 */ }
       }
       document.body.classList.remove('hero-pending');
+      document.documentElement.classList.remove('hero-first-pending');
       renderNotFound();
       jumpToTop();
       return;
@@ -4413,6 +4429,8 @@
       }
       if (state.site && state.site.site && state.site.site.private) {
         document.body.classList.remove('hero-pending');
+        document.documentElement.classList.remove('hero-first-pending');
+        rememberHeroSeen();
         renderPrivate();
         return;
       }
@@ -4450,6 +4468,8 @@
 
       if (isCurrent(ctx)) {
         document.body.classList.remove('hero-pending');
+        document.documentElement.classList.remove('hero-first-pending');
+        if (!document.body.classList.contains('has-hero')) rememberHeroSeen();
         mainEl.setAttribute('aria-busy', 'false');
         enhanceFloatingLabels(mainEl);
         if (document.body.classList.contains('has-hero') && !prefersReducedMotion()) {
@@ -4463,6 +4483,7 @@
       if (err && err.name === 'AbortError') return;
       if (!isCurrent(ctx)) return;
       document.body.classList.remove('hero-pending');
+      document.documentElement.classList.remove('hero-first-pending');
       if (err && err.status === 404) {
         renderMissing('内容不存在', '这个地址没有对应的内容，可能是链接有误。');
         return;
@@ -4506,6 +4527,11 @@
 
     window.addEventListener('popstate', function () {
       render();
+    });
+    window.addEventListener('pageshow', function (event) {
+      // A bfcache restore can bring back a previously mounted hero even
+      // though it has already been seen; re-render from persisted state.
+      if (event.persisted) render();
     });
 
     render();

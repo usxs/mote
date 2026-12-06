@@ -484,6 +484,6 @@ func (s *Server) handleSetupAdmin(w http.ResponseWriter, r *http.Request) {
 	writeCreated(w, map[string]any{
 		"admin":    map[string]any{"id": admin.ID, "username": admin.Username},
 		"status":   status,
-		"redirect": s.adminPath + "/",
+		"redirect": s.adminPathNow() + "/",
 	})
 }

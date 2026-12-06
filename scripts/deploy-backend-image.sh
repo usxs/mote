@@ -25,7 +25,7 @@ WAIT="${MOTE_IMAGE_WAIT:-600}"
 BATCH="${MOTE_SSH_BATCH_MODE:-yes}"
 SHA="$(git rev-parse HEAD)"
 IMAGE="${MOTE_IMAGE:-ghcr.io/usxs/mote:sha-$SHA}"
-SITE_URL="${MOTE_SITE_URL:-https://www.starspace.cc}"
+SITE_URL="${MOTE_SITE_URL:-https://www.example.com}"
 HEALTH_URL="${MOTE_HEALTH_URL:-${SITE_URL%/}/healthz}"
 VERSION_URL="${MOTE_VERSION_URL:-${SITE_URL%/}/api/v1/version}"
 

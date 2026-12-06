@@ -2,6 +2,7 @@
 package version
 
 import (
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -12,6 +13,111 @@ var (
 	Commit    = "none"
 	BuildDate = "unknown"
 )
+
+// Channel describes how a version was produced.
+type Channel string
+
+const (
+	ChannelRelease     Channel = "release"
+	ChannelPrerelease  Channel = "prerelease"
+	ChannelDevelopment Channel = "development"
+)
+
+// Info is a parsed version. Core always contains three numeric components.
+type Info struct {
+	Raw        string
+	Core       string
+	Major      int
+	Minor      int
+	Patch      int
+	Prerelease string
+	Channel    Channel
+	Components int
+}
+
+var gitDescribeSuffix = regexp.MustCompile(`^(?:[0-9]+-g[0-9a-fA-F]{4,})(?:-dirty)?$`)
+
+// ParseInfo parses release tags as well as development versions produced by
+// "git describe --tags --always --dirty", for example 0.4.6-29-gf9b962b.
+func ParseInfo(v string) (Info, bool) {
+	info := Info{Raw: strings.TrimSpace(v)}
+	value := info.Raw
+	value = strings.TrimPrefix(value, "v")
+	value = strings.TrimPrefix(value, "V")
+	if value == "" {
+		return Info{}, false
+	}
+	if value == "dev" {
+		info.Channel = ChannelDevelopment
+		return info, true
+	}
+	if i := strings.IndexByte(value, '+'); i >= 0 {
+		value = value[:i]
+	}
+	core := value
+	suffix := ""
+	if i := strings.IndexByte(value, '-'); i >= 0 {
+		core, suffix = value[:i], value[i+1:]
+	}
+	parts := strings.Split(core, ".")
+	if len(parts) == 0 || len(parts) > 3 {
+		return Info{}, false
+	}
+	numbers := [3]int{}
+	for i, part := range parts {
+		if part == "" {
+			return Info{}, false
+		}
+		n, err := strconv.Atoi(part)
+		if err != nil || n < 0 {
+			return Info{}, false
+		}
+		numbers[i] = n
+	}
+	info.Major, info.Minor, info.Patch = numbers[0], numbers[1], numbers[2]
+	info.Core = strconv.Itoa(numbers[0]) + "." + strconv.Itoa(numbers[1]) + "." + strconv.Itoa(numbers[2])
+	info.Components = len(parts)
+	switch {
+	case suffix == "":
+		info.Channel = ChannelRelease
+	case suffix == "dev" || strings.HasPrefix(suffix, "dev.") || strings.HasPrefix(suffix, "dev-") || suffix == "dirty" || gitDescribeSuffix.MatchString(suffix):
+		info.Channel = ChannelDevelopment
+	default:
+		info.Channel = ChannelPrerelease
+		info.Prerelease = suffix
+	}
+	return info, true
+}
+
+// IsReleaseTag reports whether v is a complete, stable semantic version
+// (v1.2.3 or 1.2.3), as expected from a GitHub Release tag.
+func IsReleaseTag(v string) bool {
+	info, ok := ParseInfo(v)
+	return ok && info.Channel == ChannelRelease && info.Components == 3
+}
+
+// CompareCore compares the numeric core of two versions, ignoring
+// pre-release and development suffixes.
+func CompareCore(a, b string) int {
+	ia, oka := ParseInfo(a)
+	ib, okb := ParseInfo(b)
+	if !oka || !okb {
+		return Compare(a, b)
+	}
+	for _, pair := range [][2]int{
+		{ia.Major, ib.Major},
+		{ia.Minor, ib.Minor},
+		{ia.Patch, ib.Patch},
+	} {
+		if pair[0] < pair[1] {
+			return -1
+		}
+		if pair[0] > pair[1] {
+			return 1
+		}
+	}
+	return 0
+}
 
 // Compare compares two semantic versions and returns -1, 0 or 1.
 // Leading "v" prefixes and build metadata are ignored. A pre-release version

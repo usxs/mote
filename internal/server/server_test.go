@@ -438,16 +438,20 @@ func TestAdminConsoleCustomPath(t *testing.T) {
 		}
 	}
 
-	// The old mount point must not advertise the new one.
+	// The old mount point must be rejected outright and must not advertise
+	// the new one.
 	for _, path := range []string{
 		"/admin", "/admin/", "/admin/setup", "/admin/assets/admin.js",
 	} {
 		rec := getPath(t, srv, path)
-		if rec.Code != http.StatusNotFound {
-			t.Errorf("%s = %d, want 404", path, rec.Code)
+		if rec.Code != http.StatusUnauthorized {
+			t.Errorf("%s = %d, want 401", path, rec.Code)
 		}
 		if loc := rec.Header().Get("Location"); loc != "" {
 			t.Errorf("%s redirected to %q", path, loc)
+		}
+		if strings.Contains(rec.Body.String(), "my-secret-panel") {
+			t.Errorf("%s leaked the new admin path", path)
 		}
 	}
 

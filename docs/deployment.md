@@ -52,7 +52,7 @@ apex 域名（`example.com`）建议用 Cloudflare Redirect Rule 301 到 `https:
 
 ### 4. 更新内容
 
-后台默认在 `/admin/`；设置 `MOTE_ADMIN_PATH` 后使用自定义前缀，旧 `/admin` 不会跳转。发布文章后刷新页面即可，不需要重新部署任何前端。
+后台默认在 `/admin/`；可以在安全设置中修改入口，或用 `MOTE_ADMIN_PATH` 指定并锁定。旧入口由后端直接返回 401，不会跳转。发布文章后刷新页面即可，不需要重新部署任何前端。
 
 ### 5. SEO、Sitemap 与 Robots
 

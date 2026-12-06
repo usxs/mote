@@ -832,7 +832,7 @@ func (s *Server) handleRobots(w http.ResponseWriter, r *http.Request) {
 		b.WriteString("Disallow: /\n")
 	} else {
 		b.WriteString("Allow: /\n")
-		if s.adminPath == config.DefaultAdminPath {
+		if s.adminPathNow() == config.DefaultAdminPath {
 			b.WriteString("Disallow: /admin/\n")
 		}
 		// Custom console paths are intentionally not listed here: robots.txt is

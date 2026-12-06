@@ -38,30 +38,32 @@ type Options struct {
 
 // Server is the HTTP application.
 type Server struct {
-	mu        sync.RWMutex
-	cfg       *config.Config
-	st        *store.Store
-	uploads   string
-	adminFS   fs.FS
-	adminPath string
-	frontend  fs.FS
-	openapi   []byte
-	updater   *update.Checker
-	setupTok  string
+	mu               sync.RWMutex
+	cfg              *config.Config
+	st               *store.Store
+	uploads          string
+	adminFS          fs.FS
+	adminPath        string
+	retiredAdminPath map[string]struct{}
+	frontend         fs.FS
+	openapi          []byte
+	updater          *update.Checker
+	setupTok         string
 
-	challenges     *challengeStore
-	captchas       map[string]captchaEntry
-	probeMu        sync.Mutex
-	probeCache     *probeCacheEntry
-	snapshotMu     sync.Mutex
-	snapshotCache  []byte
-	snapshotAt     time.Time
-	loginLimiter   *rateLimiter
-	commentLimiter *rateLimiter
-	unlockLimiter  *rateLimiter
-	setupLimiter   *rateLimiter
-	setupMu        sync.Mutex
-	startedAt      time.Time
+	challenges       *challengeStore
+	captchas         map[string]captchaEntry
+	probeMu          sync.Mutex
+	probeCache       *probeCacheEntry
+	snapshotMu       sync.Mutex
+	snapshotCache    []byte
+	snapshotAt       time.Time
+	loginLimiter     *rateLimiter
+	commentLimiter   *rateLimiter
+	unlockLimiter    *rateLimiter
+	setupLimiter     *rateLimiter
+	adminPathLimiter *rateLimiter
+	setupMu          sync.Mutex
+	startedAt        time.Time
 
 	handler http.Handler
 }
@@ -75,37 +77,62 @@ func New(opt Options) (*Server, error) {
 	if err != nil {
 		return nil, fmt.Errorf("server: invalid admin path: %w", err)
 	}
+	retired := make(map[string]struct{})
+	for _, p := range config.NormalizeRetiredAdminPaths(opt.Config.RetiredAdminPaths, adminPath) {
+		retired[p] = struct{}{}
+	}
+	if adminPath != config.DefaultAdminPath {
+		// Always reject the default mount point once the console moved. This
+		// also protects installations whose retired list predates this feature.
+		retired[config.DefaultAdminPath] = struct{}{}
+	}
 	s := &Server{
-		cfg:            opt.Config,
-		st:             opt.Store,
-		uploads:        opt.Config.UploadsDir(),
-		adminFS:        opt.AdminFS,
-		adminPath:      adminPath,
-		frontend:       opt.FrontendFS,
-		openapi:        opt.OpenAPI,
-		updater:        opt.Updater,
-		setupTok:       strings.TrimSpace(opt.SetupToken),
-		challenges:     newChallengeStore(),
-		captchas:       make(map[string]captchaEntry),
-		loginLimiter:   newRateLimiter(10, 10),
-		commentLimiter: newRateLimiter(20, 5),
-		unlockLimiter:  newRateLimiter(8, 4),
-		setupLimiter:   newRateLimiter(30, 10),
-		startedAt:      time.Now(),
+		cfg:              opt.Config,
+		st:               opt.Store,
+		uploads:          opt.Config.UploadsDir(),
+		adminFS:          opt.AdminFS,
+		adminPath:        adminPath,
+		retiredAdminPath: retired,
+		frontend:         opt.FrontendFS,
+		openapi:          opt.OpenAPI,
+		updater:          opt.Updater,
+		setupTok:         strings.TrimSpace(opt.SetupToken),
+		challenges:       newChallengeStore(),
+		captchas:         make(map[string]captchaEntry),
+		loginLimiter:     newRateLimiter(10, 10),
+		commentLimiter:   newRateLimiter(20, 5),
+		unlockLimiter:    newRateLimiter(8, 4),
+		setupLimiter:     newRateLimiter(30, 10),
+		adminPathLimiter: newRateLimiter(20, 20),
+		startedAt:        time.Now(),
 	}
 	if err := os.MkdirAll(s.uploads, 0o755); err != nil {
 		return nil, fmt.Errorf("create uploads dir: %w", err)
 	}
-	s.handler = s.buildHandler()
+	s.handler = s.buildHandler(adminPath)
 	return s, nil
 }
 
 // ServeHTTP implements http.Handler.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	s.handler.ServeHTTP(w, r)
+	handler, retired := s.routeHandler(r.URL.Path)
+	if retired {
+		// Never redirect or reveal where the console moved. The request is
+		// rejected before the mux, background middleware or admin UI runs.
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("X-Frame-Options", "DENY")
+		writeFail(w, http.StatusUnauthorized, "unauthorized", "未授权")
+		return
+	}
+	if handler == nil {
+		writeFail(w, http.StatusServiceUnavailable, "unavailable", "服务尚未就绪")
+		return
+	}
+	handler.ServeHTTP(w, r)
 }
 
-func (s *Server) buildHandler() http.Handler {
+func (s *Server) buildHandler(adminPath string) http.Handler {
 	mux := http.NewServeMux()
 
 	// Meta.
@@ -230,16 +257,13 @@ func (s *Server) buildHandler() http.Handler {
 	mux.HandleFunc("GET /api/admin/update", s.requireAuth(s.handleAdminUpdateState, false))
 	mux.HandleFunc("POST /api/admin/update/check", s.requireAuth(s.handleAdminUpdateCheck, true))
 
+	mux.HandleFunc("GET /api/admin/security/admin-path", s.requireAuth(s.handleAdminPathGet, false))
+	mux.HandleFunc("PUT /api/admin/security/admin-path", s.requireAuth(s.handleAdminPathUpdate, true))
+
 	// Embedded admin console, uploaded media and public frontend. Both forms of
 	// the mount path serve the console directly; no redirect is involved.
-	mux.HandleFunc(s.adminPath, s.handleAdminStatic)
-	mux.HandleFunc(s.adminPath+"/", s.handleAdminStatic)
-	if s.adminPath != config.DefaultAdminPath {
-		// The old route is deliberately not redirected to the new location:
-		// it must not advertise where the console moved.
-		mux.HandleFunc("/admin", http.NotFound)
-		mux.HandleFunc("/admin/", http.NotFound)
-	}
+	mux.HandleFunc(adminPath, s.handleAdminStatic)
+	mux.HandleFunc(adminPath+"/", s.handleAdminStatic)
 	mux.HandleFunc("/setup", s.handleSetupShortcut)
 	mux.HandleFunc("/setup/", s.handleSetupShortcut)
 	mux.HandleFunc("/media/", s.handleMedia)
@@ -254,7 +278,48 @@ func hasRoutePrefix(path, prefix string) bool {
 }
 
 func (s *Server) isAdminPath(path string) bool {
-	return hasRoutePrefix(path, s.adminPath)
+	s.mu.RLock()
+	adminPath := s.adminPath
+	s.mu.RUnlock()
+	return hasRoutePrefix(path, adminPath)
+}
+
+func (s *Server) adminPathNow() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.adminPath
+}
+
+// routeHandler returns the handler and retirement state for path from one
+// consistent snapshot. Reading the path and handler under the same lock closes
+// the race where a request passes the old-path guard just as the console moves.
+func (s *Server) routeHandler(path string) (http.Handler, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if hasRoutePrefix(path, s.adminPath) {
+		return s.handler, false
+	}
+	for retired := range s.retiredAdminPath {
+		if hasRoutePrefix(path, retired) {
+			return nil, true
+		}
+	}
+	return s.handler, false
+}
+
+// isRetiredAdminPath reports whether path belongs to a previous console mount.
+func (s *Server) isRetiredAdminPath(path string) bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if hasRoutePrefix(path, s.adminPath) {
+		return false
+	}
+	for retired := range s.retiredAdminPath {
+		if hasRoutePrefix(path, retired) {
+			return true
+		}
+	}
+	return false
 }
 
 // ---------------- Middleware ----------------
@@ -345,6 +410,7 @@ func (s *Server) configSnapshot() config.Config {
 		site := *s.cfg.PendingSite
 		cp.PendingSite = &site
 	}
+	cp.RetiredAdminPaths = append([]string(nil), s.cfg.RetiredAdminPaths...)
 	return cp
 }
 
@@ -378,7 +444,7 @@ func (s *Server) handleSetupShortcut(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	http.Redirect(w, r, s.adminPath+"/setup", http.StatusFound)
+	http.Redirect(w, r, s.adminPathNow()+"/setup", http.StatusFound)
 }
 
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
@@ -406,11 +472,17 @@ func (s *Server) handleVersion(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleAdminStatic(w http.ResponseWriter, r *http.Request) {
+	if s.isRetiredAdminPath(r.URL.Path) {
+		w.Header().Set("Cache-Control", "no-store")
+		writeFail(w, http.StatusUnauthorized, "unauthorized", "未授权")
+		return
+	}
 	if s.adminFS == nil {
 		http.NotFound(w, r)
 		return
 	}
-	rel := strings.TrimPrefix(r.URL.Path, s.adminPath)
+	adminPath := s.adminPathNow()
+	rel := strings.TrimPrefix(r.URL.Path, adminPath)
 	rel = strings.TrimPrefix(rel, "/")
 	rel = path.Clean("/" + rel)
 	rel = strings.TrimPrefix(rel, "/")
@@ -439,7 +511,7 @@ func (s *Server) handleAdminStatic(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Security-Policy",
 		"default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; font-src 'self' data:; frame-ancestors 'none'")
 	if rel == "index.html" {
-		data = renderAdminIndex(data, s.adminPath)
+		data = renderAdminIndex(data, adminPath)
 		w.Header().Set("Cache-Control", "no-store")
 	} else {
 		// Revalidate console assets on every load so a new binary never pairs
@@ -473,8 +545,9 @@ func isFrontendDocumentPath(p string) bool {
 
 func (s *Server) handleFrontend(w http.ResponseWriter, r *http.Request) {
 	cfg := s.configSnapshot()
+	adminPath := s.adminPathNow()
 	if !cfg.Initialized {
-		http.Redirect(w, r, s.adminPath+"/setup", http.StatusFound)
+		http.Redirect(w, r, adminPath+"/setup", http.StatusFound)
 		return
 	}
 	if s.frontend == nil {
@@ -482,7 +555,7 @@ func (s *Server) handleFrontend(w http.ResponseWriter, r *http.Request) {
 		_, _ = fmt.Fprintf(w, `<!doctype html><meta charset="utf-8"><title>Mote</title>
 <body style="font-family:system-ui;max-width:640px;margin:80px auto;padding:0 20px">
 <h1>Mote 已初始化</h1><p>未内置前端模板。请重新构建包含 frontend 目录的二进制。</p>
-<p><a href="%s/">进入管理后台</a></p>`, html.EscapeString(s.adminPath))
+<p><a href="%s/">进入管理后台</a></p>`, html.EscapeString(adminPath))
 		return
 	}
 	rel := path.Clean("/" + r.URL.Path)

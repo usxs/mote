@@ -29,12 +29,15 @@ Mote 的配置分两层：**启动参数/环境变量**决定进程怎么跑，*
 
 管理后台整体挂载在 `admin_path`（`MOTE_ADMIN_PATH` 可覆盖）上，默认 `/admin`。例如设为 `/ops-console` 后，`/ops-console`、`/ops-console/`、`/ops-console/setup` 与 `/ops-console/assets/*` 都由后台直接提供，不经过 301/302 跳转。
 
-路径会在启动时规范化：
+入口可以在后台 **设置 → 安全设置 → 管理员入口** 修改；修改要求当前密码，启用两步验证时还要求 TOTP 动态码或恢复码。设置 `MOTE_ADMIN_PATH` 时后台 UI 会锁定该入口。
+
+路径会在保存时规范化：
 
 - 自动补全前导 `/`，去掉末尾 `/`；`my-console/` 会变成 `/my-console`。
-- `/`、`..`、`?`、`#`、`//`、反斜杠、空白、非 ASCII 字符均不允许。
-- 不能与核心路由冲突：`/api`、`/media`、`/setup`、`/assets`、`/search`、`/healthz`、`/feed.xml`、`/rss.xml`、`/sitemap`、`/sitemap.xml`、`/robots.txt`、`/snapshot.json`。
-- 配置为自定义路径后，旧 `/admin`、`/admin/*` 不再放行，也不会跳转到新地址（按普通未匹配路径处理，通常返回 404；私密站由 401 守卫拦截）；`/setup` 只在初始化前跳转到新前缀下的初始化向导，初始化完成后返回 404。
+- `/`、`..`、`?`、`#`、`//`、反斜杠、`%` 编码、控制字符、空白、非 ASCII 字符均不允许；长度不超过 128，可包含多级路径。
+- 不能与核心路由冲突：`/api`、`/media`、`/setup`、`/assets`、`/search`、`/healthz`、`/feed.xml`、`/rss.xml`、`/sitemap`、`/sitemap.xml`、`/robots.txt`、`/snapshot.json`，以及 `/post`、`/posts`、`/login`、`/settings`、`/uploads` 等公开路由。比较不区分大小写并包含子路径。
+- 配置为自定义路径后，旧 `/admin`、`/admin/*` 以及所有历史入口由后端最外层直接返回 **HTTP 401**，不会跳转，也不会返回后台 HTML/API 数据或泄露新入口。历史入口保存在 `retired_admin_paths`，重启后继续拦截。
+- `/setup` 只在初始化前跳转到新前缀下的初始化向导，初始化完成后返回 404。
 
 无论后台页面路径如何变化，管理 API 仍固定为 `/api/admin/*`，鉴权规则不变。
 
@@ -53,6 +56,7 @@ data/
 {
   "listen": ":8787",
   "admin_path": "/admin",
+  "retired_admin_paths": [],
   "data_dir": "/data",
   "database": { "driver": "sqlite", "dsn": "" },
   "initialized": true,
