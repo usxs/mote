@@ -7,7 +7,7 @@ import {
   formatBytes, formatRelative, statusBadge, statusLabel, copyText, isHttpUrl, isHttpOrigin,
   safeHref, setButtonBusy, flashButtonSuccess, textInput, truncate,
   passkeySupported, passkeyErrorMessage, createPasskey, credentialToJSON, labelTable,
-} from './core.js?v=0.4.6';
+} from './core.js?v=0.4.9.2';
 
 /* ------------------------------------------------------------------ */
 /* Shared bits                                                         */
