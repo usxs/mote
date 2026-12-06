@@ -25,7 +25,7 @@ func TestLoadDefaultAndSave(t *testing.T) {
 		t.Fatalf("defaults = %+v", cfg)
 	}
 
-	cfg.PendingSite = &SiteSetup{Name: "Mote", FrontendURL: "https://blog.example.com"}
+	cfg.PendingSite = &SiteSetup{Name: "Mote", SiteURL: "https://blog.example.com"}
 	cfg.Database = Database{Driver: "sqlite"}
 	if err := cfg.Save(); err != nil {
 		t.Fatalf("save: %v", err)

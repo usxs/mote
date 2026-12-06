@@ -61,8 +61,7 @@ data/
     "name": "My Site",
     "description": "",
     "logo": "",
-    "frontend_url": "https://blog.example.com",
-    "backend_url": "https://api.example.com"
+    "site_url": "https://www.example.com"
   }
 }
 ```
@@ -82,8 +81,7 @@ user:password@tcp(127.0.0.1:3306)/mote?charset=utf8mb4&parseTime=false&loc=Local
 | `site.title` | 网站名 |
 | `site.description` | 描述/副标题 |
 | `site.logo` | Logo URL（可为 `/media/...`） |
-| `site.frontend_url` | 前端域名，用于 CORS、RSS、sitemap 的绝对链接 |
-| `site.backend_url` | 后端域名，用于生成的 `config.js`；只能是 `http(s)://域名[:端口]`，不能包含路径、查询参数、锚点或账号信息。修改后需同步 DNS/HTTPS/反向代理/CORS，并重新导出前端包 |
+| `site.url` | 站点唯一域名，用于 canonical、Open Graph、RSS、sitemap、CORS 和 WebAuthn；必须是完整的 `http(s)://域名[:端口]`，不能包含路径、查询参数、锚点或账号信息 |
 | `site.footer` / `site.icp` | 页脚文案与备案号 |
 | `site.analytics` | 统计代码（原样插入页脚，仅管理员可写） |
 | `site.cors_origins` | 额外允许的来源，逗号分隔 |
@@ -93,7 +91,7 @@ user:password@tcp(127.0.0.1:3306)/mote?charset=utf8mb4&parseTime=false&loc=Local
 | `site.timezone` | IANA 时区，默认 `Asia/Shanghai` |
 | `site.seo` | SEO 设置（JSON），见下文「SEO 设置」 |
 
-前端/后端域名会自动加入 CORS 白名单，不需要在 `cors_origins` 里重复填。
+`site.url` 会自动加入 CORS 白名单，不需要在 `cors_origins` 里重复填。同源部署时通常不需要额外的跨域来源。
 
 ### SEO 设置
 
@@ -104,18 +102,18 @@ user:password@tcp(127.0.0.1:3306)/mote?charset=utf8mb4&parseTime=false&loc=Local
 | `default_title` | 默认 SEO 标题；留空使用站点标题 |
 | `default_description` | 默认描述；留空使用站点描述，文章优先使用自身摘要 |
 | `share_image` | 默认分享图，可填 `https://` 地址或站内 `/media/...` 路径 |
-| `canonical_url` | 公开前端域名，用于 canonical、Open Graph、sitemap；留空时按 `frontend_url` → 当前请求推导 |
+| `canonical_url` | 可选的 canonical 覆盖值；留空时按 `site.url` → 当前请求推导 |
 | `allow_indexing` | 是否允许搜索引擎索引，默认 `true`；关闭后输出 `noindex`，sitemap 返回 404 |
 | `google_verification` | Google Search Console 的 meta 验证码 |
 | `bing_verification` | Bing Webmaster Tools 的 meta 验证码 |
 
-Canonical 域名建议写成完整 origin（如 `https://blog.example.com`，不带结尾斜杠）。前后端分离且前端在 Pages 时，务必填写公开前端域名，否则 canonical 会退回到当前请求域名。
+Canonical 域名建议写成完整 origin（如 `https://www.example.com`，不带结尾斜杠）。单域名部署时一般留空，由 `site.url` 自动推导。
 
 sitemap 和 robots.txt 由后端动态生成：
 
 - `GET /sitemap.xml`：公开文章、页面、瞬间列表、导航、归档、分类、标签和首页；草稿、私密、加密文章不会进入。条目超过 2000 个时自动输出 sitemap index，子地图为 `/sitemap/{n}.xml`。
 - `GET /robots.txt`：允许公开页面，禁止 `/api/`、`/search`，并在使用默认后台路径时禁止 `/admin/`；自定义后台前缀不会写入 `robots.txt`，避免泄露入口（后台页面自身带 `noindex`）。私密站或关闭索引时输出 `Disallow: /`，并声明 sitemap。
-- 文章/页面/列表页由后端直接托管时，HTML 会注入对应 title、description、canonical、Open Graph、Twitter Card 和 JSON-LD；Cloudflare Pages 的公开页面经包内 `functions/_middleware.js` 回源后同样获得逐页 meta 和正文，sitemap/robots 也由该中间件转发到后端。
+- 文章/页面/列表页由后端直接托管，HTML 会注入对应 title、description、canonical、Open Graph、Twitter Card 和 JSON-LD；正文同时服务端渲染，搜索引擎无需执行 JavaScript。
 
 ## 数据库选择
 

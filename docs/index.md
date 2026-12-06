@@ -1,6 +1,6 @@
 # Mote 文档
 
-Mote 是一个用 Go 写的自托管内容系统：博客、瞬间、页面和书签导航共用一套后台与开放 API。默认 SQLite，也可以连接 MySQL；前端是纯静态文件，可以放在 Cloudflare Pages，也可以由后端直接托管。
+Mote 是一个用 Go 写的自托管内容系统：博客、瞬间、页面和书签导航共用一套后台与开放 API。默认 SQLite，也可以连接 MySQL；前端是纯静态文件，由后端在同一域名下直接托管。
 
 ## 三分钟开始
 
@@ -8,12 +8,12 @@ Mote 是一个用 Go 写的自托管内容系统：博客、瞬间、页面和�
 docker run -d --name mote -p 8787:8787 -v mote-data:/data ghcr.io/usxs/mote:latest
 ```
 
-打开 <http://localhost:8787/>，按向导填写站点、数据库、管理员，最后下载前端部署包。完成后打开 `/admin/`（默认）就是管理后台；设置 `MOTE_ADMIN_PATH` 可使用自定义入口。
+打开 <http://localhost:8787/>，按向导填写站点、数据库和管理员。完成后打开 `/admin/`（默认）就是管理后台；设置 `MOTE_ADMIN_PATH` 可使用自定义入口。
 
 ## 这个项目适合谁
 
 - 想要**一个二进制、一份数据目录**就能跑的博客/导航站，不想维护 Node、PHP、数据库服务。
-- 想把内容放在自己主机，但前端放到 Cloudflare Pages，享受 CDN 和免费 HTTPS。
+- 想用一个域名、一个进程同时提供页面、后台、API 和媒体，不想维护独立前端服务。
 - 想让 AI 帮自己写一套前端，但不想重新设计后端——接口和提示词都是现成的。
 - 喜欢「文章 + 说说 + 书签」混合的信息流，而不是只有文章列表。
 
@@ -22,10 +22,10 @@ docker run -d --name mote -p 8787:8787 -v mote-data:/data ghcr.io/usxs/mote:late
 | 文档 | 你会看到 |
 | --- | --- |
 | [快速开始](quickstart.md) | 二进制、Docker、首次初始化 |
-| [部署指南](deployment.md) | CFT + Pages、Nginx + Cloudflare、MySQL、HTTPS |
+| [部署指南](deployment.md) | Cloudflare Tunnel + 单域名、Nginx + Cloudflare、MySQL、HTTPS |
 | [配置说明](configuration.md) | 环境变量、`config.json`、目录结构 |
 | [导航与图标](navigation.md) | 折叠分组、图标优先级与兼容策略 |
-| [前端模板](frontend.md) | 部署包、`config.js`、用 AI 重写前端 |
+| [前端模板](frontend.md) | 同域静态前端、`config.js`、用 AI 重写前端 |
 | [API](api.md) | 认证、分页、错误码、OpenAPI |
 | [更新检查](updates.md) | 更新提醒的边界与关闭方式 |
 | [开发](development.md) | 本地运行、测试、目录结构 |

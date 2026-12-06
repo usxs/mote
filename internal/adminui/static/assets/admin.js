@@ -3,7 +3,7 @@
 import {
   api, state, setSetupToken, h, svgIcon, button, linkButton, field,
   setFieldError, toast, confirmDialog, emptyState, errorState, loadingState,
-  formatNumber, formatDateTime, formatRelative, safeHref, isHttpUrl, isHttpOrigin,
+  formatNumber, formatDateTime, formatRelative, safeHref, isHttpUrl,
   setButtonBusy, statusBadge, initialOf, passkeySupported, passkeyErrorMessage,
   getPasskeyAssertion, credentialToJSON, setupFloatingLabels,
 } from './js/core.js?v=0.4.6';
@@ -490,7 +490,6 @@ const SETUP_STEPS = [
   { key: 'site', title: '网站信息', icon: 'sliders' },
   { key: 'database', title: '数据库', icon: 'database' },
   { key: 'admin', title: '管理员', icon: 'shield' },
-  { key: 'frontend', title: '前端部署', icon: 'upload' },
 ];
 
 function stageIndex(stage) {
@@ -596,7 +595,7 @@ function renderSetupWizard(status, active) {
 
   function goTo(index) {
     if (index < 0 || index >= SETUP_STEPS.length) return;
-    const allowed = index <= reached || SETUP_STEPS[index].key === 'frontend';
+    const allowed = index <= reached;
     if (!allowed) return;
     renderSetupWizard(status, index);
   }
@@ -647,8 +646,7 @@ function renderSetupWizard(status, active) {
     const key = SETUP_STEPS[index].key;
     if (key === 'site') return buildSiteStep();
     if (key === 'database') return buildDatabaseStep();
-    if (key === 'admin') return buildAdminStep();
-    return buildFrontendStep();
+    return buildAdminStep();
   }
 
   function buildSiteStep() {
@@ -658,36 +656,15 @@ function renderSetupWizard(status, active) {
     const descInput = h('textarea', { class: 'input', rows: 3, maxlength: '500', placeholder: '一句话介绍你的站点' }, site.description || '');
     const logoInput = h('input', { class: 'input', type: 'text', value: site.logo || '', placeholder: 'https://example.com/logo.png 或 /logo.svg' });
     const logoField = field('Logo URL', logoInput, { hint: '可选，支持 http(s) 地址或站内 / 路径。' });
-    const frontendInput = h('input', {
-      class: 'input',
-      type: 'url',
-      value: site.frontend_url || '',
-      placeholder: 'https://your-site.pages.dev',
-    });
-    const frontendField = field('前端域名', frontendInput, {
-      hint: status.suggested_frontend
-        ? `推荐：${status.suggested_frontend}`
-        : '部署 Cloudflare Pages 后得到的域名；不确定可以先留空。',
-    });
-    const backendInput = h('input', {
-      class: 'input',
-      type: 'url',
-      value: site.backend_url || status.suggested_backend || '',
-      placeholder: 'https://api.example.com',
-      spellcheck: 'false',
-      autocomplete: 'url',
-    });
-    const backendField = field('后端域名', backendInput, {
-      hint: status.suggested_backend
-        ? `当前访问地址：${status.suggested_backend}。仅填写协议、域名与端口；修改后需同步 DNS、HTTPS、反向代理与 CORS，并重新部署前端包。`
-        : 'Mote 服务的公开访问地址，仅填写协议、域名与端口，不要包含路径。',
-    });
+    const siteHint = status.suggested_site
+      ? `站点将使用当前访问地址 ${status.suggested_site}；API、后台与媒体都通过这一个域名访问。`
+      : '站点将使用当前访问地址；API、后台与媒体都通过这一个域名访问。';
 
     const form = h('form', { class: 'form-stack', novalidate: true },
       nameField,
       field('站点描述', descInput, { hint: '最多 500 个字符，用于 SEO 与页脚。' }),
-      h('div', { class: 'form-grid' }, logoField, frontendField),
-      backendField,
+      logoField,
+      h('div', { class: 'notice notice-info' }, svgIcon('info'), h('span', {}, siteHint)),
       h('div', { class: 'setup-actions' },
         button('保存并继续', { variant: 'primary', icon: 'arrow-right', type: 'submit', className: 'btn-next' })));
 
@@ -705,20 +682,6 @@ function renderSetupWizard(status, active) {
         return;
       }
       setFieldError(nameField, '');
-      const frontendValue = frontendInput.value.trim();
-      if (frontendValue && !isHttpUrl(frontendValue)) {
-        setFieldError(frontendField, '请输入完整的 http(s) 地址。');
-        frontendInput.focus();
-        return;
-      }
-      setFieldError(frontendField, '');
-      const backendValue = backendInput.value.trim();
-      if (backendValue && !isHttpOrigin(backendValue)) {
-        setFieldError(backendField, '必须是不含路径、查询参数或账号信息的 http(s) 地址。');
-        backendInput.focus();
-        return;
-      }
-      setFieldError(backendField, '');
       const logo = logoInput.value.trim();
       if (logo && !isHttpUrl(logo) && !(logo.startsWith('/') && !logo.startsWith('//'))) {
         setFieldError(logoField, 'Logo 必须是 http(s) 地址或站内 / 路径。');
@@ -734,8 +697,6 @@ function renderSetupWizard(status, active) {
             name,
             description: descInput.value.trim(),
             logo,
-            frontend_url: frontendInput.value.trim(),
-            backend_url: backendInput.value.trim(),
           },
         });
         toast('网站信息已保存', 'success');
@@ -866,15 +827,11 @@ function renderSetupWizard(status, active) {
     if (status.admin_exists) {
       return h('div', { class: 'form-stack' },
         h('div', { class: 'notice notice-success' }, svgIcon('check-circle'),
-          h('span', {}, '管理员账号已创建。继续完成前端部署后即可开始使用。')),
+          h('span', {}, '管理员账号已创建，站点可以开始使用。')),
         h('div', { class: 'setup-actions' },
           h('div', { class: 'setup-actions-left' }),
           h('div', { class: 'setup-actions-right' },
-            button('继续：前端部署', {
-              variant: 'primary',
-              icon: 'arrow-left',
-              onClick: () => goTo(3),
-            }))));
+            h('a', { class: 'btn btn-primary', href: loginPath() }, '进入管理后台'))));
     }
 
     const usernameInput = h('input', {
@@ -936,77 +893,13 @@ function renderSetupWizard(status, active) {
         const next = (res.data && res.data.status) || null;
         if (next) state.me = (res.data && res.data.admin) || null;
         toast('管理员已创建，已自动登录', 'success');
-        applyStatus(next);
+        const redirect = (res.data && res.data.redirect) || loginPath();
+        window.setTimeout(() => { location.href = redirect; }, 450);
       } catch (err) {
         handleError(err);
         setButtonBusy(saveBtn, false);
       }
     });
-    return form;
-  }
-
-  function buildFrontendStep() {
-    const token = state.setupToken;
-    const zipHref = `/api/setup/frontend.zip${token ? `?token=${encodeURIComponent(token)}` : ''}`;
-    const finishBtn = button('我已上传，完成初始化', { variant: 'primary', icon: 'check', onClick: finishSetup });
-    const downloadLink = h('a', {
-      class: 'btn btn-primary btn-lg',
-      href: zipHref,
-      download: 'mote-frontend.zip',
-    }, svgIcon('download'), h('span', {}, '下载前端部署包'));
-
-    const form = h('div', { class: 'form-stack' },
-      h('div', { class: 'deploy-step' },
-        h('span', { class: 'deploy-step-icon' }, svgIcon('upload')),
-        h('div', {},
-          h('h3', {}, '下载并部署前端'),
-          h('p', { class: 'muted' },
-            '部署包包含前端静态文件与当前站点配置。解压后上传到 Cloudflare Pages，或任意静态托管服务。'))),
-      h('ol', { class: 'deploy-steps' },
-        h('li', {}, h('strong', {}, '下载部署包'), h('span', {}, '点击下方按钮，保存 mote-frontend.zip。')),
-        h('li', {}, h('strong', {}, '上传到 Cloudflare Pages'),
-          h('span', {}, '在 Cloudflare Dashboard 创建 Pages 项目，上传解压后的文件夹；构建命令留空，输出目录为根目录。')),
-        h('li', {}, h('strong', {}, '绑定域名并填写到设置'),
-          h('span', {}, '首次部署完成后，将 Pages 域名填入「前端域名」。稍后也可以在设置页修改。'))),
-      h('div', { class: 'deploy-actions' },
-        downloadLink,
-        h('a', {
-          class: 'btn btn-secondary',
-          href: 'https://dash.cloudflare.com/',
-          target: '_blank',
-          rel: 'noopener noreferrer',
-        }, svgIcon('external'), h('span', {}, '打开 Cloudflare Dashboard'))),
-      h('div', { class: 'notice notice-info' }, svgIcon('info'),
-        h('span', {}, '如果前端暂时不部署，也可以先完成后台初始化，之后随时在设置页重新下载部署包。')),
-      h('div', { class: 'setup-actions' },
-        h('div', { class: 'setup-actions-left' },
-          h('a', { class: 'btn btn-ghost', href: '#', onClick: (event) => { event.preventDefault(); goTo(2); } }, '上一步')),
-        h('div', { class: 'setup-actions-right' }, finishBtn)));
-
-    async function finishSetup() {
-      const ok = await confirmDialog({
-        title: '完成初始化',
-        message: '完成初始化后，初始化向导将不再可用。请确认已经下载并妥善保存前端部署包。',
-        confirmText: '完成初始化',
-        cancelText: '再检查一下',
-      });
-      if (!ok) return;
-      setButtonBusy(finishBtn, true, '正在完成…');
-      try {
-        const res = await api('/api/setup/finish', { method: 'POST' });
-        toast('初始化完成，欢迎使用 Mote！', 'success');
-        const redirect = (res.data && res.data.redirect) || loginPath();
-        window.setTimeout(() => { location.href = redirect; }, 450);
-      } catch (err) {
-        if (err.code === 'already_initialized') {
-          location.href = loginPath();
-          return;
-        }
-        handleError(err);
-        setButtonBusy(finishBtn, false);
-      }
-    }
-
     return form;
   }
 
@@ -1019,10 +912,9 @@ function renderSetupWizard(status, active) {
 }
 
 const SETUP_STEP_DESCRIPTIONS = {
-  site: '先告诉 Mote 你的站点叫什么、从哪里访问。之后都可以在设置里修改。',
+  site: '先告诉 Mote 你的站点叫什么。之后都可以在设置里修改。',
   database: '选择数据存储方式。SQLite 适合大多数个人站点，MySQL 适合已有数据库的环境。',
   admin: '创建用于登录管理后台的账号。这是唯一的超级管理员。',
-  frontend: '下载前端部署包并上传到 Cloudflare Pages，然后完成初始化。',
 };
 
 function buildSetupTokenPanel() {

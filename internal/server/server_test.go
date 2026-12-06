@@ -1,7 +1,6 @@
 package server_test
 
 import (
-	"archive/zip"
 	"bytes"
 	"encoding/json"
 	"io"
@@ -130,8 +129,7 @@ func TestFullSetupAndContentFlow(t *testing.T) {
 	}
 
 	code, _, _ = c.call(http.MethodPost, "/api/setup/site", "http://blog.example.com", map[string]string{
-		"name": "Mote Test", "description": "testing", "frontend_url": "https://mote.example.com",
-		"backend_url": "https://api.mote.example.com",
+		"name": "Mote Test", "description": "testing", "site_url": "https://blog.example.com",
 	})
 	if code != 200 {
 		t.Fatalf("setup site: %d", code)
@@ -150,28 +148,6 @@ func TestFullSetupAndContentFlow(t *testing.T) {
 		t.Fatal("expected session cookie after admin setup")
 	}
 
-	code, _, zipBody := c.call(http.MethodGet, "/api/setup/frontend.zip", "", nil)
-	if code != 200 || !bytes.HasPrefix(zipBody, []byte("PK")) {
-		t.Fatalf("frontend zip: %d prefix=%q", code, zipBody[:min(4, len(zipBody))])
-	}
-	if zr, err := zip.NewReader(bytes.NewReader(zipBody), int64(len(zipBody))); err != nil {
-		t.Fatalf("frontend zip reader: %v", err)
-	} else {
-		found := false
-		for _, file := range zr.File {
-			if file.Name == "snapshot.json" {
-				found = true
-				break
-			}
-		}
-		if !found {
-			t.Fatal("frontend zip missing snapshot.json")
-		}
-	}
-	code, resp, _ = c.call(http.MethodPost, "/api/setup/finish", "http://blog.example.com", nil)
-	if code != 200 {
-		t.Fatalf("finish: %d %+v", code, resp.Error)
-	}
 	code, resp, _ = c.call(http.MethodGet, "/api/v1/site", "", nil)
 	if code != 200 || !resp.OK {
 		t.Fatalf("site: %d", code)
@@ -341,13 +317,8 @@ func TestFullSetupAndContentFlow(t *testing.T) {
 		t.Fatalf("api key write = %d, want 403", rec.Code)
 	}
 
-	// The admin console can re-download the Pages bundle after setup.
-	code, _, zipBody = c.call(http.MethodGet, "/api/admin/frontend.zip", "", nil)
-	if code != 200 || !bytes.HasPrefix(zipBody, []byte("PK")) {
-		t.Fatalf("admin frontend zip: %d", code)
-	}
-
-	// Changing the domains in settings must not be shadowed by stale wizard data.
+	// Changing the single public origin in settings must be reflected by the
+	// public site, while config.js stays same-origin and carries no API host.
 	code, resp, _ = c.call(http.MethodGet, "/api/admin/settings", "", nil)
 	if code != 200 {
 		t.Fatalf("get settings: %d", code)
@@ -356,8 +327,7 @@ func TestFullSetupAndContentFlow(t *testing.T) {
 		Site map[string]any `json:"site"`
 	}
 	_ = json.Unmarshal(resp.Data, &settings)
-	settings.Site["frontend_url"] = "https://new.example.com"
-	settings.Site["backend_url"] = "https://new-api.example.com"
+	settings.Site["site_url"] = "https://new.example.com"
 	code, _, _ = c.call(http.MethodPut, "/api/admin/settings", "http://blog.example.com", map[string]any{"site": settings.Site})
 	if code != 200 {
 		t.Fatalf("save settings: %d", code)
@@ -367,69 +337,22 @@ func TestFullSetupAndContentFlow(t *testing.T) {
 		t.Fatalf("site did not pick up new domain: %d %s", code, resp.Data)
 	}
 	code, _, cfgBody := c.call(http.MethodGet, "/assets/config.js", "", nil)
-	if code != 200 || !bytes.Contains(cfgBody, []byte("window.MOTE_CONFIG")) || !bytes.Contains(cfgBody, []byte("new-api.example.com")) {
+	if code != 200 || !bytes.Contains(cfgBody, []byte("window.MOTE_CONFIG")) || !bytes.Contains(cfgBody, []byte("Mote Test")) {
 		t.Fatalf("dynamic config.js: %d %s", code, cfgBody)
 	}
-
-	code, _, zipBody = c.call(http.MethodGet, "/api/admin/frontend.zip", "", nil)
-	if code != 200 {
-		t.Fatalf("zip after settings: %d", code)
-	}
-	zr, err := zip.NewReader(bytes.NewReader(zipBody), int64(len(zipBody)))
-	if err != nil {
-		t.Fatalf("unzip: %v", err)
-	}
-	found := false
-	foundMiddleware := false
-	foundRedirects := false
-	for _, f := range zr.File {
-		if f.Name == "_redirects" {
-			foundRedirects = true
-			continue
-		}
-		if f.Name == "functions/_middleware.js" {
-			rc, _ := f.Open()
-			js, _ := io.ReadAll(rc)
-			_ = rc.Close()
-			if !bytes.Contains(js, []byte("new-api.example.com")) ||
-				!bytes.Contains(js, []byte("/sitemap.xml")) ||
-				!bytes.Contains(js, []byte(`"/post/"`)) ||
-				!bytes.Contains(js, []byte(`x-mote-public-frontend`)) {
-				t.Fatalf("middleware missing API base, sitemap route, post proxy, or frontend marker: %s", js)
-			}
-			foundMiddleware = true
-			continue
-		}
-		if f.Name != "assets/config.js" {
-			continue
-		}
-		rc, _ := f.Open()
-		cfg, _ := io.ReadAll(rc)
-		_ = rc.Close()
-		if !bytes.Contains(cfg, []byte("new-api.example.com")) {
-			t.Fatalf("config.js stale: %s", cfg)
-		}
-		found = true
-	}
-	if !found {
-		t.Fatal("config.js missing from bundle")
-	}
-	if !foundMiddleware {
-		t.Fatal("Pages middleware missing from bundle")
-	}
-	if foundRedirects {
-		t.Fatal("Pages bundle must not contain a catch-all _redirects rule")
+	if bytes.Contains(cfgBody, []byte("apiBase")) || bytes.Contains(cfgBody, []byte("backendUrl")) {
+		t.Fatalf("dynamic config.js still exposes split-origin fields: %s", cfgBody)
 	}
 
-	// Backend URLs must stay a bare origin; a rejected write must not persist.
-	settings.Site["backend_url"] = "https://new-api.example.com/v1"
+	// The site URL must stay a bare origin; a rejected write must not persist.
+	settings.Site["site_url"] = "https://new.example.com/v1"
 	code, resp, _ = c.call(http.MethodPut, "/api/admin/settings", "http://blog.example.com", map[string]any{"site": settings.Site})
 	if code != http.StatusBadRequest || resp.Error == nil || !strings.Contains(resp.Error.Message, "路径") {
-		t.Fatalf("invalid backend URL accepted: %d %+v", code, resp.Error)
+		t.Fatalf("invalid site URL accepted: %d %+v", code, resp.Error)
 	}
 	code, resp, _ = c.call(http.MethodGet, "/api/admin/settings", "", nil)
-	if code != 200 || !strings.Contains(string(resp.Data), `"backend_url":"https://new-api.example.com"`) {
-		t.Fatalf("backend URL changed after rejected write: %d %s", code, resp.Data)
+	if code != 200 || !strings.Contains(string(resp.Data), `"site_url":"https://new.example.com"`) {
+		t.Fatalf("site URL changed after rejected write: %d %s", code, resp.Data)
 	}
 
 	// Navigation exposes the icon fallback chain.

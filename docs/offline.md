@@ -1,17 +1,17 @@
 # 离线与断连降级
 
-Mote 的前端是纯静态页面，后端通过 `apiBase` 访问。网络正常时始终以 API 为准；当 API 超时、断网或返回 5xx 时，页面会自动切换到本地数据，避免白屏和长时间等待。
+Mote 的前端是同源静态页面，通过当前域名下的 `/api/v1` 访问数据。网络正常时始终以 API 为准；当 API 超时、断网或返回 5xx 时，页面会自动切换到本地数据，避免白屏和长时间等待。
 
 ## 双层缓存
 
 | 层级 | 存储位置 | 写入时机 | 作用 |
 | --- | --- | --- | --- |
 | 本地响应缓存 | 浏览器 `localStorage`，键前缀 `mote.api.v2.` | 每次成功的 GET 响应 | 保存访客最近看过的数据，通常比快照新 |
-| 静态兜底快照 | 前端同源的 `/snapshot.json` | 部署时生成，随 Pages 一起发布 | 首次访问、没有 localStorage 数据时仍能展示内容 |
+| 静态兜底快照 | 前端同源的 `/snapshot.json` | 发布时生成，随二进制一起提供 | 首次访问、没有 localStorage 数据时仍能展示内容 |
 
 回退顺序固定为：
 
-1. 请求 `apiBase`，GET 默认超时 **8 秒**（`config.js` 的 `apiTimeout` 可调，范围 500–30000 毫秒）。
+1. 请求同源 `/api/v1`，GET 默认超时 **8 秒**（`config.js` 的 `apiTimeout` 可调，范围 500–30000 毫秒）。
 2. 请求失败且属于可降级错误（超时、网络错误、5xx、408、425、429）时，先读取 **localStorage 中同一路径的响应**。命中时提示「当前离线，显示 … 的本地缓存」。
 3. 本地没有该路径的缓存时，读取同源 **`snapshot.json`**。命中时提示「当前离线，显示 … 的站点快照」。
 4. 两者都没有时，才显示原来的加载失败页面。
@@ -65,7 +65,7 @@ Mote 的前端是纯静态页面，后端通过 `apiBase` 访问。网络正常�
 make snapshot
 
 # 或者指定线上地址
-go run ./tools/snapshot -base https://api.example.com -out frontend/snapshot.json
+go run ./tools/snapshot -base https://www.example.com -out frontend/snapshot.json
 ```
 
 脚本会：
@@ -77,20 +77,7 @@ go run ./tools/snapshot -base https://api.example.com -out frontend/snapshot.jso
 
 因此定时任务或 CI 拉取失败时，部署包不会变成空快照。
 
-### Cloudflare Pages
-
-从后台下载 `mote-frontend.zip` 时，后端会实时生成快照并放进 ZIP，同时把 `assets/config.js` 写成：
-
-```js
-window.MOTE_CONFIG = {
-  apiBase: "https://api.example.com",
-  // ...
-  apiTimeout: 8000,
-  snapshotUrl: "/snapshot.json"
-};
-```
-
-直接重新上传 ZIP 即可。若使用仓库里的 `frontend/` 手动部署，先执行 `make snapshot`（或 `tools/snapshot`），再部署整个目录。`_headers` 会为 `/snapshot.json` 设置 5 分钟缓存；内容更新后重新部署即可。
+`frontend/snapshot.json` 会随二进制嵌入。发布流程中执行 `make snapshot` 更新它，然后重新构建并部署后端。后端为 `/snapshot.json` 设置 5 分钟缓存。
 
 ## 本地验证
 
@@ -103,21 +90,19 @@ make run
 # 2. 生成快照（后端保持运行）
 make snapshot
 
-# 3. 让静态前端指向本地 API
-cp frontend/assets/config.example.js frontend/assets/config.js
-# 把 apiBase 改成 http://127.0.0.1:8787
-
-# 4. 用一个独立端口模拟 Cloudflare Pages
-python3 -m http.server 8080 -d frontend
+# 3. 直接访问后端托管的前端
+open http://127.0.0.1:8787/
 ```
 
-打开 `http://127.0.0.1:8080/`。确认在线状态正常，并让首页、文章页各访问一次，使 localStorage 有数据。
+打开首页和文章页，让对应 GET 响应写入 localStorage。
 
-### 场景一：首次访问 + 后端不可用
+### 场景一：首次访问 + API 不可用
 
-1. 打开 DevTools → Application → Local Storage，删除 `http://127.0.0.1:8080` 下的 `mote.api.v2.*` 和 `mote.site`。
-2. 停止后端（`Ctrl+C`），但保留 `python3 -m http.server`。
-3. 刷新 `http://127.0.0.1:8080/`。
+单域名部署下，HTML 也由 Mote 提供。页面本身无法加载时，前端代码没有机会读取快照。验证首次访问的兜底逻辑，应让页面加载成功、只阻断 API：
+
+1. 打开 DevTools → Application → Local Storage，删除 `http://127.0.0.1:8787` 下的 `mote.api.v2.*` 和 `mote.site`。
+2. 在 DevTools → Network → Request blocking 中加入 `*/api/v1/*`。
+3. 刷新首页。
 
 预期：
 
@@ -127,27 +112,22 @@ python3 -m http.server 8080 -d frontend
 - 点开快照里的文章、页面、分类、标签、归档、搜索都能工作；
 - 评论区显示为关闭状态，而不是报错。
 
-### 场景二：二次访问 + 后端不可用
+### 场景二：二次访问 + API 不可用
 
-1. 重新启动后端，刷新页面，确认在线。
+1. 保持后端运行，关闭请求阻断，刷新页面确认在线。
 2. 访问首页和一篇文章，让对应 GET 响应写入 localStorage。
-3. 再次停止后端，刷新页面。
+3. 重新启用 `*/api/v1/*` 阻断，刷新页面。
 
 预期：
 
 - 首页优先显示「本地缓存」，时间比快照新；
 - 已缓存的文章详情直接打开；未缓存的详情回退到快照；
-- 点击提示条「重试」会重新请求 API；后端仍不可用时回到缓存提示；
-- 后端恢复后无需手动刷新：15 秒内自动探测成功并重新加载当前页面。
+- 点击提示条「重试」会重新请求 API；仍被阻断时回到缓存提示；
+- 解除阻断后无需手动刷新：15 秒内自动探测成功并重新加载当前页面。
 
-### 场景三：只有 Tunnel 断开
+### 场景三：Cloudflare Tunnel 断开
 
-保持 Pages/静态站点可访问，只停止 `cloudflared` 或断开 Tunnel：
-
-- 首次访问（清空 localStorage）应看到站点快照；
-- 二次访问应看到本地缓存；
-- 若 DNS 仍解析但连接超时，8 秒超时逻辑同样生效；
-- 若 Cloudflare 返回 502/503/504，5xx 分支同样会降级。
+如果页面已经加载，Tunnel 断开后的客户端路由请求会走缓存/快照。直接刷新页面时，Cloudflare 会返回 502/503/504，HTML 本身不可用，前端无法执行兜底；这是单域名同源部署的边界。需要“后端完全离线也能首访”时，必须在 Cloudflare 或前置 Nginx 增加静态缓存/备用页，而不是依赖浏览器快照。
 
 ### 快速检查清单
 

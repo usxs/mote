@@ -8,7 +8,7 @@ LDFLAGS  = -s -w \
 IMAGE   ?= ghcr.io/usxs/mote
 BASE    ?= http://127.0.0.1:8787
 
-.PHONY: help build run test vet fmt snapshot docker docker-run clean pages deploy-backend deploy-pages publish
+.PHONY: help build run test vet fmt snapshot docker docker-run clean deploy-backend publish
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*## "}{printf "  %-12s %s\n", $$1, $$2}'
@@ -32,16 +32,10 @@ fmt: ## Format Go sources
 snapshot: ## Export frontend/snapshot.json from a running instance
 	go run ./tools/snapshot -base $(BASE) -out frontend/snapshot.json
 
-pages: ## Build the Cloudflare Pages upload directory into dist/pages
-	bash ./scripts/pages-build.sh
-
 deploy-backend: ## Deploy the backend (image or binary mode from .env.deploy)
 	bash ./scripts/deploy-backend.sh
 
-deploy-pages: ## Build and deploy the frontend to Cloudflare Pages
-	bash ./scripts/deploy-pages.sh
-
-publish: ## Test, push, deploy backend, refresh snapshot, deploy Pages
+publish: ## Test, push, deploy backend, refresh snapshot, verify www
 	bash ./scripts/publish.sh "$(MSG)"
 
 docker: ## Build the Docker image

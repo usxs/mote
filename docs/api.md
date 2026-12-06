@@ -98,7 +98,7 @@ GET /api/v1/ai-prompt.md
 ### 离线快照
 
 ```bash
-curl https://api.example.com/api/v1/snapshot
+curl https://www.example.com/api/v1/snapshot
 ```
 
 返回完整公开站点的原始 JSON（**不使用** `{ok,data}` 信封），供 `tools/snapshot` 或静态前端离线兜底使用。字段包括 `version`、`generated_at`、`site`、`posts`、`post_details`、`pages`、`page_details`、`moments`、`nav`、`archive`、`categories`、`tags`。加密文章只返回 `locked: true` 和空正文；私有站点访问该接口会得到 401。
@@ -106,7 +106,7 @@ curl https://api.example.com/api/v1/snapshot
 ### 列表
 
 ```bash
-curl 'https://api.example.com/api/v1/posts?page=1&limit=10&category=tech&tag=go'
+curl 'https://www.example.com/api/v1/posts?page=1&limit=10&category=tech&tag=go'
 ```
 
 返回 `data` 为文章数组（含 `content_html` 摘要与标签），`meta.pagination` 为分页信息。
@@ -114,7 +114,7 @@ curl 'https://api.example.com/api/v1/posts?page=1&limit=10&category=tech&tag=go'
 ### 详情
 
 ```bash
-curl https://api.example.com/api/v1/posts/hello-mote
+curl https://www.example.com/api/v1/posts/hello-mote
 ```
 
 `data` 为文章；`meta` 含：
@@ -189,7 +189,7 @@ GET    /api/auth/sessions          DELETE /api/auth/sessions/{id}
 ### 创建文章
 
 ```bash
-curl -X POST https://api.example.com/api/admin/posts \
+curl -X POST https://www.example.com/api/admin/posts \
   -H "X-API-Key: $MOTE_KEY" \
   -H 'Content-Type: application/json' \
   -d '{
@@ -215,7 +215,7 @@ curl -X POST https://api.example.com/api/admin/posts \
 ### 上传媒体
 
 ```bash
-curl -X POST https://api.example.com/api/admin/media \
+curl -X POST https://www.example.com/api/admin/media \
   -H "X-API-Key: $MOTE_KEY" \
   -F file=@cover.png
 ```
@@ -233,7 +233,7 @@ GET /sitemap/{n}.xml
 GET /robots.txt
 ```
 
-绝对链接优先使用后台「SEO 设置 → Canonical 域名」，其次「前端域名」，未配置时使用请求的 Host。sitemap 只收录公开文章、页面、瞬间列表、导航、归档、分类、标签和首页，排除草稿、私密、加密文章；条目超过 2000 个时 `/sitemap.xml` 返回 sitemap index，子地图为 `/sitemap/{n}.xml`。站点私密或关闭索引时 sitemap 返回 404，robots.txt 输出 `Disallow: /`。前端部署在 Pages 时，ZIP 的 `functions/_middleware.js` 会把这两条路径转发到后端；RSS 中的链接会指向公开前端域名。
+绝对链接优先使用后台「SEO 设置 → Canonical 域名」，其次「站点域名」，未配置时使用请求的 Host。sitemap 只收录公开文章、页面、瞬间列表、导航、归档、分类、标签和首页，排除草稿、私密、加密文章；条目超过 2000 个时 `/sitemap.xml` 返回 sitemap index，子地图为 `/sitemap/{n}.xml`。站点私密或关闭索引时 sitemap 返回 404，robots.txt 输出 `Disallow: /`。RSS 与 sitemap 都由同一个 Mote 进程提供。
 
 ## 版本与更新
 

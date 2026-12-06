@@ -25,9 +25,9 @@ WAIT="${MOTE_IMAGE_WAIT:-600}"
 BATCH="${MOTE_SSH_BATCH_MODE:-yes}"
 SHA="$(git rev-parse HEAD)"
 IMAGE="${MOTE_IMAGE:-ghcr.io/usxs/mote:sha-$SHA}"
-API_BASE="${MOTE_API_BASE:-https://api.starspace.cc}"
-HEALTH_URL="${MOTE_HEALTH_URL:-${API_BASE%/}/healthz}"
-VERSION_URL="${MOTE_VERSION_URL:-${API_BASE%/}/api/v1/version}"
+SITE_URL="${MOTE_SITE_URL:-https://www.starspace.cc}"
+HEALTH_URL="${MOTE_HEALTH_URL:-${SITE_URL%/}/healthz}"
+VERSION_URL="${MOTE_VERSION_URL:-${SITE_URL%/}/api/v1/version}"
 
 SSH_OPTS=(-p "$PORT" -o "BatchMode=$BATCH" -o ConnectTimeout=10 -o ServerAliveInterval=15)
 if [ -n "$KEY" ]; then

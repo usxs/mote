@@ -1,19 +1,18 @@
 # 部署指南
 
-Mote 支持两种典型拓扑，也可以混合使用。
+Mote 采用单域名同源架构：页面、管理后台、开放 API、媒体和 RSS 都由同一个进程、同一个域名提供。生产环境推荐用 Cloudflare Tunnel 把本机 `8787` 暴露为 `www.example.com`。
 
-## 拓扑 A：小主机 + Cloudflare Tunnel + Pages（推荐）
+## 推荐拓扑：Cloudflare Tunnel + 单域名
 
 ```
-浏览器 → Cloudflare (Pages, 静态前端)
-              │  /api/v1、/feed.xml 等
-              ▼
+浏览器 → https://www.example.com
+              │
         Cloudflare Tunnel
               │
-        Mote (:8787, 小主机)
+        Mote (127.0.0.1:8787)
 ```
 
-优点：家庭宽带/小主机不需要公网 IP，不需要在路由器开端口，Cloudflare 负责 TLS 和 CDN。
+优点：家庭宽带/小主机不需要公网 IP，不需要在路由器开端口，Cloudflare 负责 TLS 和 CDN；不需要 Pages，也没有跨域配置。
 
 ### 1. 启动 Mote
 
@@ -33,61 +32,38 @@ docker run -d --name mote --restart unless-stopped \
 
 | 字段 | 值 |
 | --- | --- |
-| Subdomain | `api` |
+| Subdomain | `www` |
 | Domain | `example.com` |
 | Service | `http://localhost:8787` |
 
-保存后应能访问 `https://api.example.com/healthz`。
+保存后应能访问 `https://www.example.com/healthz`。
 
-### 3. 初始化并生成前端包
+apex 域名（`example.com`）建议用 Cloudflare Redirect Rule 301 到 `https://www.example.com`，并开启 Always Use HTTPS。
 
-打开 `https://api.example.com/`，向导中：
+### 3. 初始化
 
-- 前端域名：`https://blog.example.com`
-- 后端域名：`https://api.example.com`
-- 数据库：SQLite
-- 管理员：自行设置
+打开 `https://www.example.com/`，向导只有三步：
 
-最后一步下载 `mote-frontend.zip`。
+1. 站点信息：网站名、描述、Logo；站点域名自动使用当前访问地址。
+2. 数据库：SQLite 或 MySQL。
+3. 管理员：创建后直接进入后台。
 
-### 4. 部署到 Cloudflare Pages
+站点域名之后可在后台「设置 → 站点域名」修改。它用于 canonical、Open Graph、RSS、sitemap 和 WebAuthn；必须是完整的 `http(s)://域名[:端口]`，不要带路径。
 
-**手动上传**：Cloudflare Dashboard → Workers & Pages → Create → Pages → Upload assets，把 ZIP 解压后上传整个目录。
+### 4. 更新内容
 
-**命令行**：
+后台默认在 `/admin/`；设置 `MOTE_ADMIN_PATH` 后使用自定义前缀，旧 `/admin` 不会跳转。发布文章后刷新页面即可，不需要重新部署任何前端。
 
-```bash
-unzip mote-frontend.zip -d mote-frontend
-npx wrangler pages deploy mote-frontend --project-name mote-blog
-```
+### 5. SEO、Sitemap 与 Robots
 
-ZIP 内已包含 `functions/_middleware.js`（把公开页面、`/feed.xml`、sitemap/robots 和 `/media/*` 反代到后端）和 `assets/config.js`（`apiBase` 指向后端域名）。以后改域名时，重新在向导/设置页下载即可。
+Mote 会为首页、文章、页面和列表页直接注入 title、description、canonical、Open Graph、Twitter Card 与 JSON-LD；`/sitemap.xml`、`/robots.txt`、`/feed.xml` 也由同一个域名提供。
 
-如果需要把「测试 → GitHub → Docker 后端 → 快照 → Pages」串起来，使用仓库自带的
-[自动发布](publish.md)（`make publish`）。
+非公开主机名（例如仍保留的旧 API 域名或临时预览域名）会自动返回 `X-Robots-Tag: noindex, nofollow`，`robots.txt` 输出 `Disallow: /`，不会和主站争收录。
 
-### 5. 绑定自定义域
-
-Pages 项目 → Custom domains → 添加 `blog.example.com`。Cloudflare 自动签发证书。
-
-### 6. 更新内容
-
-后台始终由后端域名提供，默认路径 `/admin/`；设置 `MOTE_ADMIN_PATH` 后请使用自定义前缀，旧 `/admin` 不会跳转。前端只负责展示。前后端分离时请访问后端域名下的后台入口（如 `https://api.example.com/admin/`），不要使用 Pages 域名下的同名路径（Pages 中间件不会反代该路径，会直接返回 404）。发布文章后前端刷新即可，无需重新部署 Pages（除非改了站点域名或前端模板）。
-
-### 7. SEO、Sitemap 与 Robots
-
-同一个二级域访问时，后端会为首页、文章、页面和列表页直接注入 title、description、canonical、Open Graph、Twitter Card 与 JSON-LD。
-
-前后端分离时：
-
-- 在后台「设置 → SEO 设置」把 **Canonical 域名** 填成 `https://blog.example.com`，否则 canonical 和 sitemap 可能指回后端域名。
-- 生成的 Pages 包会在 `functions/_middleware.js` 中把公开页面、`/feed.xml`、`/sitemap.xml`、`/sitemap/{n}.xml`、`/robots.txt` 和 `/media/*` 反代到后端 `apiBase`。Cloudflare Pages 不支持 `_redirects` 对站外 URL 的 200 反代，因此不要删除该 Functions 目录。
-- 中间件回源后，文章页会直接返回后端渲染的标题、正文、canonical 与正确的 404 状态；Pages 的静态 `index.html` 只作为离线兜底。预览域名（`*.pages.dev`）会额外返回 `X-Robots-Tag: noindex`。
-
-## 拓扑 B：Nginx 反代 + Cloudflare
+## Nginx 反代 + Cloudflare
 
 ```
-浏览器 → Cloudflare (代理 api.example.com) → Nginx (443) → Mote (127.0.0.1:8787)
+浏览器 → Cloudflare (代理 www.example.com) → Nginx (443) → Mote (127.0.0.1:8787)
 ```
 
 Nginx 示例：
@@ -95,10 +71,10 @@ Nginx 示例：
 ```nginx
 server {
     listen 443 ssl http2;
-    server_name api.example.com;
+    server_name www.example.com;
 
-    ssl_certificate     /etc/ssl/cloudflare/api.example.com.pem;
-    ssl_certificate_key /etc/ssl/cloudflare/api.example.com.key;
+    ssl_certificate     /etc/ssl/cloudflare/www.example.com.pem;
+    ssl_certificate_key /etc/ssl/cloudflare/www.example.com.key;
 
     client_max_body_size 30m;   # 媒体上传上限 25MB，留一点余量
 
@@ -121,8 +97,6 @@ server {
 - 上传请求体上限要大于 25MB。
 - Cloudflare 代理开启后，后端会优先读取 `CF-Connecting-IP` 作为客户端 IP。
 
-如果前端也放在同一域名（例如 `/` 由 Mote 托管），不需要 Pages，也不需要额外 CORS 配置。
-
 ## Docker Compose 与 MySQL
 
 默认 SQLite 足够个人站点使用。需要 MySQL 时：
@@ -132,7 +106,7 @@ services:
   mote:
     image: ghcr.io/usxs/mote:latest
     restart: unless-stopped
-    ports: ["8787:8787"]
+    ports: ["127.0.0.1:8787:8787"]
     volumes: ["mote-data:/data"]
     environment:
       MOTE_DB_DRIVER: mysql

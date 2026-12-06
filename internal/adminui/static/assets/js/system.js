@@ -645,16 +645,14 @@ export async function settingsPage({ ctx }) {
   const privateField = checkboxField('全站私有', Boolean(site.private), {
     hint: '开启后公开站点只显示私有提示页，适合尚未公开的实例。',
   });
-  const frontendInput = textInput(site.frontend_url || '', { placeholder: 'https://blog.example.com' });
-  const frontendField = field('前端域名', frontendInput, { hint: '用于生成分享链接、RSS 和 CORS 判断。' });
-  const backendInput = textInput(site.backend_url || '', {
+  const siteURLInput = textInput(site.site_url || '', {
     type: 'url',
-    placeholder: 'https://api.example.com',
+    placeholder: 'https://www.example.com',
     spellcheck: 'false',
     autocomplete: 'url',
   });
-  const backendField = field('后端域名', backendInput, {
-    hint: '仅填写协议、域名与端口，不要包含路径；留空时使用当前访问地址。',
+  const siteURLField = field('站点域名', siteURLInput, {
+    hint: '用于 canonical、RSS、分享链接和 WebAuthn；只填写协议、域名与端口，不要包含路径。',
   });
   const footerInput = textInput(site.footer || '', { maxlength: '200' });
   const copyrightInput = textInput(site.copyright || '', { maxlength: '200', placeholder: '© 2026 StarSpace' });
@@ -739,7 +737,7 @@ export async function settingsPage({ ctx }) {
     hint: '关闭后公开页面会输出 noindex，robots.txt 也会禁止抓取。',
   });
   const seoCanonicalField = field('Canonical 域名', seoCanonicalInput, {
-    hint: '用于 canonical、sitemap 和分享链接的公开域名；留空时使用前端域名，再退回到当前访问域名。',
+    hint: '用于 canonical、sitemap 和分享链接的公开域名；留空时使用站点域名，再退回到当前访问域名。',
   });
   const seoShareField = field('默认分享图', seoShareInput, {
     hint: '文章没有封面时使用；建议 1200×630，可填 http(s) 地址或站内路径。',
@@ -754,8 +752,8 @@ export async function settingsPage({ ctx }) {
   function seoPreviewBase() {
     const canonical = seoCanonicalInput.value.trim().replace(/\/+$/, '');
     if (canonical) return canonical;
-    const frontend = frontendInput.value.trim().replace(/\/+$/, '');
-    if (frontend) return frontend;
+    const siteURL = siteURLInput.value.trim().replace(/\/+$/, '');
+    if (siteURL) return siteURL;
     return location.origin;
   }
   const seoSitemapCode = h('code', {}, '');
@@ -772,7 +770,7 @@ export async function settingsPage({ ctx }) {
     seoStateText.classList.toggle('is-off', !enabled);
   }
   seoCanonicalInput.addEventListener('input', refreshSeoPreview);
-  frontendInput.addEventListener('input', refreshSeoPreview);
+  siteURLInput.addEventListener('input', refreshSeoPreview);
   seoIndexing.control.addEventListener('change', refreshSeoPreview);
 
   const probe = site.probe || {};
@@ -796,8 +794,7 @@ export async function settingsPage({ ctx }) {
       favicon: faviconInput.value.trim(),
       language: languageSelect.value,
       private: privateField.control.checked,
-      frontend_url: frontendInput.value.trim(),
-      backend_url: backendInput.value.trim(),
+      site_url: siteURLInput.value.trim(),
       footer: footerInput.value.trim(),
       copyright: copyrightInput.value.trim(),
       icp: icpInput.value.trim(),
@@ -864,20 +861,13 @@ export async function settingsPage({ ctx }) {
       }
       setFieldError(inputWrap, '');
     }
-    const frontendValue = frontendInput.value.trim();
-    if (frontendValue && !isHttpUrl(frontendValue)) {
-      setFieldError(frontendField, '请输入完整的 http(s) 地址。');
-      frontendInput.focus();
-      return '前端域名格式不正确。';
+    const siteURL = siteURLInput.value.trim();
+    if (siteURL && !isHttpOrigin(siteURL)) {
+      setFieldError(siteURLField, '必须是不含路径、查询参数或账号信息的 http(s) 地址。');
+      siteURLInput.focus();
+      return '站点域名格式不正确。';
     }
-    setFieldError(frontendField, '');
-    const backendValue = backendInput.value.trim();
-    if (backendValue && !isHttpOrigin(backendValue)) {
-      setFieldError(backendField, '必须是不含路径、查询参数或账号信息的 http(s) 地址。');
-      backendInput.focus();
-      return '后端域名格式不正确。';
-    }
-    setFieldError(backendField, '');
+    setFieldError(siteURLField, '');
     const limits = [
       [postsPerPage, 1, 50, '首页每页文章数'],
       [archivePerPage, 1, 100, '归档每页条数'],
@@ -972,9 +962,9 @@ export async function settingsPage({ ctx }) {
     h('div', { class: 'form-grid' },
       field('首选语言', languageSelect, { hint: '用于公开界面的默认语言。' }),
       privateField),
-    frontendField,
+    siteURLField,
     timezone.wrap,
-    field('CORS 允许来源', corsInput, { hint: '多个来源用逗号分隔；前后端分离部署时使用。' }),
+    field('CORS 允许来源', corsInput, { hint: '多个来源用逗号分隔；同源部署通常留空，仅跨域调用 API 时需要。' }),
     field('统计代码', analyticsInput, { hint: '原样注入到公开页面，请只粘贴可信代码。' }),
     h('h3', { class: 'form-section-title' }, '探针设置'),
     h('div', { class: 'form-grid' },
@@ -1029,7 +1019,7 @@ export async function settingsPage({ ctx }) {
       h('div', { class: 'seo-endpoint' }, h('span', {}, 'Robots 地址'), seoRobotsCode)),
     seoStateText,
     h('p', { class: 'muted seo-endpoint-note' },
-      'Sitemap 只收录公开内容，会自动排除草稿、私密文章和加密文章。若前台部署在 Cloudflare Pages，请将 /sitemap.xml、/robots.txt 反代到后端域名，或直接在后端域名下访问。'),
+      'Sitemap 只收录公开内容，会自动排除草稿、私密文章和加密文章。Sitemap 与 robots.txt 始终由 Mote 在当前域名下提供。'),
   ], 'SEO 设置已保存');
   refreshSeoPreview();
 
@@ -1179,32 +1169,6 @@ export async function settingsPage({ ctx }) {
   });
   const securityPanel = h('div', { class: 'settings-tab-panel', hidden: true }, accountGrid);
   accountGrid.append(accountCard);
-
-  const currentBackend = String(site.backend_url || '').trim().replace(/\/+$/, '');
-  const effectiveBackend = currentBackend || window.location.origin;
-  const backendCard = siteFormCard('后端域名', '公开 API、媒体文件与前端运行时配置使用的后端地址。', [
-    h('div', { class: 'settings-current' },
-      h('span', { class: 'settings-current-label' }, '当前生效'),
-      h('code', {}, effectiveBackend)),
-    h('div', { class: 'notice notice-warning settings-backend-warning' }, svgIcon('alert-circle'),
-      h('div', {},
-        h('strong', {}, '修改前请确认'),
-        h('p', {}, '新域名需已解析到本服务、HTTPS 证书有效，反向代理已转发 /api 与 /media，且 CORS 允许前端域名；否则当前会话、后台请求和公开站点可能立即中断。保存后请重新导出并部署前端包，使 config.js 写入新地址。'))),
-    backendField,
-  ], '后端域名已保存', {
-    className: 'card-span-2',
-    beforeSave: async () => {
-      const next = backendInput.value.trim().replace(/\/+$/, '');
-      if (next === currentBackend) return true;
-      return confirmDialog({
-        title: '确认修改后端域名？',
-        message: `API 与媒体地址将切换为 ${next || window.location.origin}。请先确认 DNS、HTTPS 证书、反向代理、CORS 和前端包均已同步更新；否则当前会话与接口请求可能中断。`,
-        confirmText: '确认保存',
-        danger: true,
-      });
-    },
-  });
-  accountGrid.append(backendCard);
 
   /* Password */
   const currentPassword = h('input', { class: 'input', type: 'password', autocomplete: 'current-password' });
@@ -1826,20 +1790,6 @@ export async function settingsPage({ ctx }) {
     className: 'card-span-2',
     body: h('div', { class: 'system-info' }, info, links),
   }));
-
-  const deployCard = sectionCard('前端部署包', {
-    description: '下载包含当前站点配置的前端静态文件，解压后上传到 Cloudflare Pages 或任意静态托管。修改站点信息后请重新下载。',
-    body: h('div', { class: 'deploy-panel' },
-      h('div', { class: 'deploy-copy' },
-        h('strong', {}, 'mote-frontend.zip'),
-        h('p', { class: 'muted small' }, '包含 index.html、assets 和根据站点信息生成的配置文件。')),
-      linkButton('下载部署包', '/api/admin/frontend.zip', {
-        variant: 'primary',
-        icon: 'download',
-        download: 'mote-frontend.zip',
-      })),
-  });
-  systemGrid.append(deployCard);
 
   if (system.update_enabled === false) {
     systemGrid.append(sectionCard('版本与更新', {

@@ -121,8 +121,6 @@ func (s *Server) buildHandler() http.Handler {
 	mux.HandleFunc("POST /api/setup/database/test", s.handleSetupDatabaseTest)
 	mux.HandleFunc("POST /api/setup/database", s.handleSetupDatabase)
 	mux.HandleFunc("POST /api/setup/admin", s.handleSetupAdmin)
-	mux.HandleFunc("GET /api/setup/frontend.zip", s.handleSetupFrontendZip)
-	mux.HandleFunc("POST /api/setup/finish", s.handleSetupFinish)
 
 	// Authentication and machine credentials.
 	mux.HandleFunc("POST /api/auth/login", s.handleLogin)
@@ -176,7 +174,6 @@ func (s *Server) buildHandler() http.Handler {
 
 	// Admin write API.
 	mux.HandleFunc("GET /api/admin/stats", s.requireAuth(s.handleAdminStats, false))
-	mux.HandleFunc("GET /api/admin/frontend.zip", s.requireAuth(s.handleAdminFrontendZip, false))
 	mux.HandleFunc("GET /api/admin/posts", s.requireAuth(s.handleAdminListPosts, false))
 	mux.HandleFunc("POST /api/admin/posts", s.requireAuth(s.handleAdminCreatePost, true))
 	mux.HandleFunc("POST /api/admin/preview", s.requireAuth(s.handleAdminPreviewPost, true))
@@ -484,7 +481,7 @@ func (s *Server) handleFrontend(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_, _ = fmt.Fprintf(w, `<!doctype html><meta charset="utf-8"><title>Mote</title>
 <body style="font-family:system-ui;max-width:640px;margin:80px auto;padding:0 20px">
-<h1>Mote 已初始化</h1><p>未内置前端模板。请将前端部署到 Cloudflare Pages，或重新构建包含 frontend 目录的二进制。</p>
+<h1>Mote 已初始化</h1><p>未内置前端模板。请重新构建包含 frontend 目录的二进制。</p>
 <p><a href="%s/">进入管理后台</a></p>`, html.EscapeString(s.adminPath))
 		return
 	}
@@ -497,8 +494,8 @@ func (s *Server) handleFrontend(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	// Serve runtime configuration for the embedded template. The Cloudflare
-	// Pages bundle gets a generated assets/config.js instead.
+	// Serve runtime configuration for the embedded template. All API and media
+	// requests are same-origin in the single-domain deployment.
 	if rel == "assets/config.js" {
 		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
 		w.Header().Set("Cache-Control", "public, max-age=60")
@@ -527,7 +524,7 @@ func (s *Server) handleFrontend(w http.ResponseWriter, r *http.Request) {
 	if rel == "index.html" {
 		view := s.resolveSEO(r)
 		sc, _ := s.siteSettings()
-		if s.isBackendHost(r, sc) {
+		if s.isNonPublicHost(r, sc) {
 			view.NoIndex = true
 			w.Header().Set("X-Robots-Tag", "noindex, nofollow")
 		}

@@ -32,8 +32,7 @@ func initializedClient(t *testing.T) (*server.Server, *client) {
 	}
 	c := &client{t: t, srv: srv}
 	if code, resp, _ := c.call(http.MethodPost, "/api/setup/site", "", map[string]string{
-		"name": "StarSpace", "frontend_url": "https://starspace.example.com",
-		"backend_url": "https://api.starspace.example.com",
+		"name": "StarSpace", "site_url": "https://starspace.example.com",
 	}); code != 200 {
 		t.Fatalf("setup site: %d %+v", code, resp.Error)
 	}
@@ -44,9 +43,6 @@ func initializedClient(t *testing.T) (*server.Server, *client) {
 		"username": "tester", "password": "very-secret-123",
 	}); code != 201 {
 		t.Fatalf("setup admin: %d %+v", code, resp.Error)
-	}
-	if code, resp, _ := c.call(http.MethodPost, "/api/setup/finish", "", nil); code != 200 {
-		t.Fatalf("finish: %d %+v", code, resp.Error)
 	}
 	return srv, c
 }

@@ -165,10 +165,7 @@ func (s *Server) notifyCommentApproved(comment *store.Comment, post *store.Post)
 
 func (s *Server) postURL(slug string) string {
 	sc, _ := s.siteSettings()
-	base := strings.TrimRight(sc.FrontendURL, "/")
-	if base == "" {
-		base = strings.TrimRight(sc.BackendURL, "/")
-	}
+	base := strings.TrimRight(sc.SiteURL, "/")
 	if base == "" {
 		return "/post/" + slug
 	}
@@ -189,10 +186,7 @@ func (s *Server) commentHTML(title, name, content, url, status string) string {
 	pageURL := url
 	logoURL := strings.TrimSpace(sc.Logo)
 	if logoURL != "" && !strings.HasPrefix(logoURL, "http://") && !strings.HasPrefix(logoURL, "https://") {
-		base := strings.TrimRight(sc.FrontendURL, "/")
-		if base == "" {
-			base = strings.TrimRight(sc.BackendURL, "/")
-		}
+		base := strings.TrimRight(sc.SiteURL, "/")
 		if base != "" {
 			logoURL = base + "/" + strings.TrimLeft(logoURL, "/")
 		}

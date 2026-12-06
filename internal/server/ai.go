@@ -8,10 +8,11 @@ import (
 
 const aiPromptTemplate = `# Mote 前端生成提示词
 
-你是前端工程师。请为站点「%s」生成一个可直接部署到 Cloudflare Pages 的静态前端（HTML + CSS + 原生 JavaScript，不需要构建工具）。
-你需要调用下面这个已存在的后端开放 API：
+你是前端工程师。请为站点「%s」生成一个由 Mote 同域托管的静态前端（HTML + CSS + 原生 JavaScript，不需要构建工具）。
+生成的文件放入仓库的 frontend/ 目录，重新构建二进制后即可由 Mote 直接托管。
+所有请求都使用当前站点的同源 API：
 
-- API Base：%s
+- 站点地址：%s
 - 站点描述：%s
 
 ## 硬性要求
@@ -23,7 +24,7 @@ const aiPromptTemplate = `# Mote 前端生成提示词
 5. 导航页的分类默认折叠，展开状态存入 localStorage；每个链接图标按优先级渲染：自定义 icon → 站点 favicon.ico → 名称首字。
 6. 通过 /api/v1/posts/{slug} 的 meta.comments_enabled 决定是否展示评论区；提交评论后按审稿状态提示。
 7. 不要使用框架或 npm；单个 HTML 引一个 CSS 和一个 JS 即可。
-8. 代码里的站点名、API Base 不要写死，用 window.MOTE_CONFIG（部署包已生成 assets/config.js）。
+8. 代码里的站点名不要写死，用 window.MOTE_CONFIG；API 一律使用同源 /api/v1，不要写死域名。
 9. 可访问性：语义化标签、可见焦点、图片 alt、对比度。
 
 ## API 约定

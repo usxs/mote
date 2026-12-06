@@ -10,22 +10,21 @@
 
 **Docker 起不来**：`docker logs mote`。数据目录权限问题常见于把宿主目录挂载到 `/data` 但 uid 不是 10001；改用命名卷，或 `chown -R 10001:10001 ./data`。
 
-## 前端和后台跨域失败
+## 跨域请求失败
 
-浏览器报 `blocked by CORS policy`：
+Mote 默认同源部署，页面、后台和 API 都在一个域名下，通常不会遇到 CORS。只有从其他域名调用 API 时才需要：
 
-1. 确认后台「设置」里的前端域名与浏览器地址完全一致（协议、域名、端口）。
-2. 后端会自动放行前端域名、后端域名；额外来源填 `cors_origins`（逗号分隔，不要带路径）。
-3. Cloudflare Pages 的预览域名（`*.pages.dev`）与生产域名不同，需要单独加进 `cors_origins`，或只测试生产域名。
-4. 修改域名后重新下载前端 ZIP，`config.js` 里的 `apiBase` 才会更新。
+1. 确认后台「设置 → 站点域名」与浏览器访问的协议、域名、端口完全一致。
+2. 其他来源填 `cors_origins`（逗号分隔，不要带路径）。
+3. 修改站点域名后无需重新部署前端，刷新页面即可。
 
 ## 登录后写操作 403
 
 写接口会校验 `Origin`/`Referer` 与后端同源或位于允许列表。以下情况会被拒绝：
 
-- 用 curl 但没带 `Origin`：加上 `-H 'Origin: https://api.example.com'`（同源）或使用 `X-API-Key`。
+- 用 curl 但没带 `Origin`：加上 `-H 'Origin: https://www.example.com'`（同源）或使用 `X-API-Key`。
 - 反向代理改写了 `Host`，导致浏览器 Origin 与后端看到的不一致。
-- 前端与后端不同域却试图调用管理接口：管理接口只接受 Cookie 同源写入；跨域脚本请用 API Key（只读场景）。
+- 从其他域名调用管理接口：管理接口只接受 Cookie 同源写入；跨域脚本请用 API Key（只读场景）。
 
 ## 中文标题的 slug 为什么是 post-20261202-ab
 
@@ -88,7 +87,7 @@ docker pull ghcr.io/usxs/mote:latest && docker compose up -d
 
 ## 前端可以完全自定义吗
 
-可以。前端只是静态文件，调用 `/api/v1`。用官方模板改，或让 AI 按 `/api/v1/ai-prompt.md` 生成一套；后端无需改动。自定义前端部署后，记得在后台把「前端域名」改成它的地址。
+可以。前端只是静态文件，调用同源 `/api/v1`。用官方模板改，或让 AI 按 `/api/v1/ai-prompt.md` 生成一套，替换仓库的 `frontend/` 后重新构建二进制；后端无需改动。站点域名在后台设置，不需要改前端代码。
 
 ## 数据目录可以放在网络盘吗
 

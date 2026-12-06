@@ -14,7 +14,7 @@ import (
 // generated frontend configuration.
 func (s *Server) feedBase(r *http.Request) string {
 	sc, _ := s.siteSettings()
-	if base := strings.TrimRight(strings.TrimSpace(sc.FrontendURL), "/"); base != "" {
+	if base := strings.TrimRight(strings.TrimSpace(sc.SiteURL), "/"); base != "" {
 		return base
 	}
 	return strings.TrimRight(requestBaseURL(r), "/")
@@ -30,7 +30,7 @@ func rfc1123(unix int64) string {
 func xmlEscape(s string) string { return html.EscapeString(s) }
 
 // absoluteMediaHTML rewrites root-relative /media/ links so feed readers, which
-// may not resolve them against the feed URL, load images from the backend.
+// may not resolve them against the feed URL, load images from the public site.
 func absoluteMediaHTML(content, base string) string {
 	base = strings.TrimRight(strings.TrimSpace(base), "/")
 	if base == "" {
@@ -42,7 +42,7 @@ func absoluteMediaHTML(content, base string) string {
 }
 
 func (s *Server) feedMediaBase(r *http.Request, sc SiteConfig) string {
-	if base := strings.TrimRight(strings.TrimSpace(sc.BackendURL), "/"); base != "" {
+	if base := strings.TrimRight(strings.TrimSpace(sc.SiteURL), "/"); base != "" {
 		return base
 	}
 	return strings.TrimRight(requestBaseURL(r), "/")

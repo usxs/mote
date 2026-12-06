@@ -40,9 +40,9 @@ IMAGE="mote:${VERSION}-${COMMIT}"
 ARCH="${MOTE_TARGET_ARCH:-auto}"
 DATA_DIR="${MOTE_REMOTE_DATA_DIR:-}"
 BACKUP_DIR="${MOTE_REMOTE_BACKUP_DIR:-${DIR}/backups}"
-API_BASE="${MOTE_API_BASE:-https://api.starspace.cc}"
-HEALTH_URL="${MOTE_HEALTH_URL:-${API_BASE%/}/healthz}"
-VERSION_URL="${MOTE_VERSION_URL:-${API_BASE%/}/api/v1/version}"
+SITE_URL="${MOTE_SITE_URL:-https://www.starspace.cc}"
+HEALTH_URL="${MOTE_HEALTH_URL:-${SITE_URL%/}/healthz}"
+VERSION_URL="${MOTE_VERSION_URL:-${SITE_URL%/}/api/v1/version}"
 SSH_BATCH="$BATCH"
 
 SSH_OPTS=(-p "$PORT" -o "BatchMode=$BATCH" -o ConnectTimeout=10 -o ServerAliveInterval=15)

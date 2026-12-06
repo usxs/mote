@@ -50,19 +50,16 @@ MOTE_DATA_DIR=./data ./mote
 
 ## 首次初始化
 
-无论哪种方式启动，第一次打开网页都会进入四步向导：
+无论哪种方式启动，第一次打开网页都会进入三步向导：
 
-1. **站点信息**：网站名、描述、Logo、前端域名、后端域名。
-   - 同域部署时，两者都可以留空，系统会按当前访问地址推断。
-   - 前后端分离时，前端域名填 Pages 域名，后端域名填 API 域名；CORS 会自动放行这两个来源。
+1. **站点信息**：网站名、描述、Logo。站点域名默认使用当前访问地址，之后可在后台设置中修改。
 2. **数据库**：选择 SQLite（默认，填数据目录即可）或 MySQL（主机、端口、库名、用户、密码）。可以先点「测试连接」。
-3. **管理员**：用户名 3–32 位（字母、数字、`_ . -`），密码 8–128 位。完成后自动登录。
-4. **前端**：下载 `mote-frontend.zip`，上传到 Cloudflare Pages；如果就用内置前端，直接点「完成」。
+3. **管理员**：用户名 3–32 位（字母、数字、`_ . -`），密码 8–128 位。完成后自动登录并进入后台。
 
 完成后：
 
 - 公开站点：`/`
-- 管理后台：默认 `/admin/`（可用 `MOTE_ADMIN_PATH` 修改；前后端分离部署时使用后端域名，如 `https://api.example.com/admin/`）
+- 管理后台：默认 `/admin/`（可用 `MOTE_ADMIN_PATH` 修改）
 - 健康检查：`/healthz`
 - 接口版本：`/api/v1/version`
 
@@ -78,6 +75,6 @@ MOTE_DATA_DIR=./data ./mote
 
 ## 下一步
 
-- [部署到 Cloudflare Tunnel + Pages](deployment.md)
+- [部署到 Cloudflare Tunnel（单域名）](deployment.md)
 - [配置环境变量](configuration.md)
 - [API 与 AI 前端提示词](api.md)

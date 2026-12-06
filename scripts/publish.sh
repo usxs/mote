@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # One-command local publish:
 #   1. run tests and a secret scan
-#   2. refresh the offline snapshot from the current production API
+#   2. refresh the offline snapshot from the current production site
 #   3. commit and push to GitHub
-#   4. deploy the Docker backend
-#   5. build and deploy the Cloudflare Pages frontend
+#   4. deploy the backend
+#   5. verify the public site
 #
 # Usage:
 #   ./scripts/publish.sh "feat: ..."
@@ -31,7 +31,6 @@ if [ -f .env.deploy ]; then
 fi
 
 MSG="${1:-chore: publish $(date '+%Y-%m-%d %H:%M')}"
-API_BASE="${MOTE_API_BASE:-https://api.starspace.cc}"
 SITE_URL="${MOTE_SITE_URL:-https://www.starspace.cc}"
 
 push_main() {
@@ -59,7 +58,7 @@ git diff --check
 
 if [ "${MOTE_GENERATE_SNAPSHOT:-1}" = "1" ]; then
   echo "== 2/5 更新离线快照 =="
-  if ! make snapshot BASE="$API_BASE"; then
+  if ! make snapshot BASE="$SITE_URL"; then
     echo "警告：快照更新失败，保留旧快照并继续。" >&2
   fi
 else
@@ -77,21 +76,14 @@ bash ./scripts/check-secrets.sh --staged
 push_main
 
 if [ "${MOTE_DEPLOY_BACKEND:-1}" = "1" ]; then
-  echo "== 4/5 部署 Docker 后端 =="
+  echo "== 4/5 部署后端 =="
   bash ./scripts/deploy-backend.sh
 else
   echo "== 4/5 已跳过后端部署（MOTE_DEPLOY_BACKEND=0） =="
 fi
 
-if [ "${MOTE_DEPLOY_PAGES:-1}" = "1" ]; then
-  echo "== 5/5 部署 Cloudflare Pages =="
-  bash ./scripts/deploy-pages.sh
-else
-  echo "== 5/5 已跳过 Pages 部署（MOTE_DEPLOY_PAGES=0） =="
-fi
-
-echo "验证：$SITE_URL"
-code="$(curl -fsS -o /dev/null -w '%{http_code}' --max-time 15 "$SITE_URL" 2>/dev/null || true)"
+echo "== 5/5 验证 $SITE_URL =="
+code="$(curl -fsS -o /dev/null -w '%{http_code}' --max-time 15 "$SITE_URL/" 2>/dev/null || true)"
 if [ "$code" = "200" ]; then
   echo "发布完成，首页 HTTP 200。"
 else

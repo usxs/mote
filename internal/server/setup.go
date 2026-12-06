@@ -27,8 +27,7 @@ type setupSitePreview struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
 	Logo        string `json:"logo"`
-	FrontendURL string `json:"frontend_url"`
-	BackendURL  string `json:"backend_url"`
+	SiteURL     string `json:"site_url,omitempty"`
 }
 
 type setupDatabaseStatus struct {
@@ -46,11 +45,9 @@ type setupStatus struct {
 	Site               setupSitePreview    `json:"site"`
 	Database           setupDatabaseStatus `json:"database"`
 	AdminExists        bool                `json:"admin_exists"`
-	FrontendReady      bool                `json:"frontend_ready"`
 	LoggedIn           bool                `json:"logged_in"`
 	SetupTokenRequired bool                `json:"setup_token_required"`
-	SuggestedBackend   string              `json:"suggested_backend"`
-	SuggestedFrontend  string              `json:"suggested_frontend"`
+	SuggestedSite      string              `json:"suggested_site"`
 	Steps              []map[string]any    `json:"steps"`
 }
 
@@ -73,7 +70,7 @@ func (s *Server) computeSetupStage(ctx context.Context) (string, error) {
 	if n == 0 {
 		return config.StageAdmin, nil
 	}
-	return config.StageFrontend, nil
+	return config.StageDone, nil
 }
 
 func (s *Server) buildSetupStatus(ctx context.Context, r *http.Request) (setupStatus, error) {
@@ -88,15 +85,14 @@ func (s *Server) buildSetupStatus(ctx context.Context, r *http.Request) (setupSt
 		Version:            version.Version,
 		Repo:               "https://github.com/usxs/mote",
 		SetupTokenRequired: s.setupTok != "",
-		SuggestedBackend:   requestBaseURL(r),
+		SuggestedSite:      requestBaseURL(r),
 	}
 	if cfg.PendingSite != nil {
 		status.Site = setupSitePreview{
 			Name:        cfg.PendingSite.Name,
 			Description: cfg.PendingSite.Description,
 			Logo:        cfg.PendingSite.Logo,
-			FrontendURL: cfg.PendingSite.FrontendURL,
-			BackendURL:  cfg.PendingSite.BackendURL,
+			SiteURL:     cfg.PendingSite.SiteURL,
 		}
 	}
 	if sc, err := s.siteSettings(); err == nil {
@@ -106,11 +102,8 @@ func (s *Server) buildSetupStatus(ctx context.Context, r *http.Request) (setupSt
 		if status.Site.Description == "" {
 			status.Site.Description = sc.Description
 		}
-		if status.Site.FrontendURL == "" {
-			status.Site.FrontendURL = sc.FrontendURL
-		}
-		if status.Site.BackendURL == "" {
-			status.Site.BackendURL = sc.BackendURL
+		if status.Site.SiteURL == "" {
+			status.Site.SiteURL = sc.SiteURL
 		}
 	}
 	if st := s.db(); st != nil {
@@ -122,7 +115,6 @@ func (s *Server) buildSetupStatus(ctx context.Context, r *http.Request) (setupSt
 		}
 		if n, err := st.CountAdmins(ctx); err == nil && n > 0 {
 			status.AdminExists = true
-			status.FrontendReady = true
 		}
 	} else {
 		status.Database = setupDatabaseStatus{Driver: cfg.Database.Driver, Summary: cfg.DBSummary()}
@@ -134,7 +126,6 @@ func (s *Server) buildSetupStatus(ctx context.Context, r *http.Request) (setupSt
 		{"key": "site", "title": "网站信息", "done": stage != config.StageSite},
 		{"key": "database", "title": "数据库", "done": status.Database.Connected},
 		{"key": "admin", "title": "管理员", "done": status.AdminExists},
-		{"key": "frontend", "title": "前端部署", "done": cfg.Initialized},
 	}
 	return status, nil
 }
@@ -184,8 +175,7 @@ type setupSiteRequest struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
 	Logo        string `json:"logo"`
-	FrontendURL string `json:"frontend_url"`
-	BackendURL  string `json:"backend_url"`
+	SiteURL     string `json:"site_url"`
 }
 
 func (s *Server) handleSetupSite(w http.ResponseWriter, r *http.Request) {
@@ -200,8 +190,13 @@ func (s *Server) handleSetupSite(w http.ResponseWriter, r *http.Request) {
 	sc.Title = strings.TrimSpace(req.Name)
 	sc.Description = strings.TrimSpace(req.Description)
 	sc.Logo = strings.TrimSpace(req.Logo)
-	sc.FrontendURL = strings.TrimSpace(req.FrontendURL)
-	sc.BackendURL = strings.TrimSpace(req.BackendURL)
+	// The site is served from one origin. Remember the origin the administrator
+	// used during setup; this keeps canonical URLs and RSS links correct without
+	// asking for a second frontend/backend domain.
+	sc.SiteURL = strings.TrimSpace(req.SiteURL)
+	if sc.SiteURL == "" {
+		sc.SiteURL = requestBaseURL(r)
+	}
 	sc = sc.normalized()
 	if err := sc.Validate(); err != nil {
 		s.badRequest(w, err.Error())
@@ -220,8 +215,7 @@ func (s *Server) handleSetupSite(w http.ResponseWriter, r *http.Request) {
 			Name:        sc.Title,
 			Description: sc.Description,
 			Logo:        sc.Logo,
-			FrontendURL: sc.FrontendURL,
-			BackendURL:  sc.BackendURL,
+			SiteURL:     sc.SiteURL,
 		}
 		cfg.SetupStage = config.StageDatabase
 	}); err != nil {
@@ -459,13 +453,13 @@ func (s *Server) handleSetupAdmin(w http.ResponseWriter, r *http.Request) {
 		writeStoreError(w, err)
 		return
 	}
-	if err := s.updateConfig(func(cfg *config.Config) { cfg.SetupStage = config.StageFrontend }); err != nil {
+	if err := s.updateConfig(func(cfg *config.Config) { cfg.MarkInitialized() }); err != nil {
 		writeFail(w, http.StatusInternalServerError, "save_config_failed", "保存配置失败: "+err.Error())
 		return
 	}
 
-	// Log the new administrator in immediately so the final wizard page can be
-	// reloaded without a second login round-trip.
+	// Log the new administrator in immediately so the wizard can hand over to
+	// the admin console without a second login round-trip.
 	now := time.Now()
 	token := "mote_" + randomHex(32)
 	expires := now.Add(7 * 24 * time.Hour)
@@ -488,75 +482,8 @@ func (s *Server) handleSetupAdmin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeCreated(w, map[string]any{
-		"admin":  map[string]any{"id": admin.ID, "username": admin.Username},
-		"status": status,
+		"admin":    map[string]any{"id": admin.ID, "username": admin.Username},
+		"status":   status,
+		"redirect": s.adminPath + "/",
 	})
-}
-
-// ---------------- Step 4: frontend bundle + finish ----------------
-
-func (s *Server) handleSetupFrontendZip(w http.ResponseWriter, r *http.Request) {
-	if !s.setupWritable(w, r) {
-		return
-	}
-	st := s.db()
-	if st == nil {
-		writeFail(w, http.StatusConflict, "database_missing", "请先完成数据库设置")
-		return
-	}
-	count, err := st.CountAdmins(r.Context())
-	if err != nil {
-		writeStoreError(w, err)
-		return
-	}
-	if count == 0 {
-		writeFail(w, http.StatusConflict, "admin_missing", "请先创建管理员账号")
-		return
-	}
-	s.writeFrontendZip(w, r)
-}
-
-func (s *Server) handleSetupFinish(w http.ResponseWriter, r *http.Request) {
-	if !s.setupWritable(w, r) {
-		return
-	}
-	s.setupMu.Lock()
-	defer s.setupMu.Unlock()
-	st := s.db()
-	if st == nil {
-		writeFail(w, http.StatusConflict, "database_missing", "请先完成数据库设置")
-		return
-	}
-	count, err := st.CountAdmins(r.Context())
-	if err != nil {
-		writeStoreError(w, err)
-		return
-	}
-	if count == 0 {
-		writeFail(w, http.StatusConflict, "admin_missing", "请先创建管理员账号")
-		return
-	}
-	cfg := s.configSnapshot()
-	if cfg.PendingSite != nil {
-		sc := siteSetupToSiteConfig(*cfg.PendingSite)
-		if err := st.SetSettings(r.Context(), siteSettingsMap(sc)); err != nil {
-			writeStoreError(w, err)
-			return
-		}
-	}
-	if err := st.SeedNavDefaults(r.Context()); err != nil {
-		writeStoreError(w, err)
-		return
-	}
-	if err := s.updateConfig(func(cfg *config.Config) { cfg.MarkInitialized() }); err != nil {
-		writeFail(w, http.StatusInternalServerError, "save_config_failed", "保存配置失败: "+err.Error())
-		return
-	}
-	status, _ := s.buildSetupStatus(r.Context(), r)
-	writeOK(w, map[string]any{
-		"initialized": true,
-		"stage":       config.StageDone,
-		"status":      status,
-		"redirect":    s.adminPath + "/",
-	}, nil)
 }

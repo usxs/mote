@@ -315,7 +315,6 @@ const STATUS_LABELS = {
   site: '网站信息',
   database: '数据库',
   admin: '管理员',
-  frontend: '前端部署',
   done: '已完成',
 };
 

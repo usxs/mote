@@ -15,12 +15,17 @@ to use [Semantic Versioning](https://semver.org/).
   404, or 401 under the private-site guard) instead of advertising the new
   location. Admin APIs remain at `/api/admin/*`.
 
+### Changed
+
+- Mote now uses a single origin for pages, admin, API, media and RSS. The
+  Cloudflare Pages bundle, frontend ZIP download, split frontend/backend
+  settings and the fourth setup step were removed. `www.starspace.cc` points
+  directly at the Cloudflare Tunnel that serves the Go process.
+- Public pages are server-rendered by the same process, with per-page
+  canonical/OG metadata, RSS autodiscovery, article bodies and real 404 status.
+
 ### Fixed
 
-- Cloudflare Pages now proxies public pages through the Mote backend instead of
-  serving the same empty SPA shell for every route. Crawlers receive the
-  article body, per-page canonical/OG metadata, RSS autodiscovery, and a real
-  404 status; preview deployments and the API origin are marked `noindex`.
 - Post and page slugs containing dots (for example
   `分享一个-.cc-域名`) are served as documents instead of being mistaken for
   static assets and rejected with 404.
@@ -42,17 +47,17 @@ to use [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
-- Documentation now states that the admin console is always served by the
-  backend origin in split frontend/backend deployments.
+- Documentation now states that the admin console is served by Mote on the
+  same origin as the public site.
 
 ## [0.4.8] - 2026-12-05
 
 ### Fixed
 
 - Public posts rendered `content_html` images with root-relative `/media/...`
-  paths, so split frontend/backend deployments loaded them from the Pages
-  origin and showed the SPA fallback instead of the image. Injected content now
-  rewrites media `src`, `srcset`, `poster` and links to the backend origin.
+  paths. The former split deployment could load them from the frontend origin
+  and show the SPA fallback instead of the image; single-origin hosting resolves
+  them against the Mote process.
 - RSS feeds now include full `content:encoded` bodies, with absolute
   `/media/...` URLs for readers that do not resolve them against the feed.
 
@@ -91,8 +96,9 @@ First public-ready baseline of the rewritten Mote codebase.
 ### Added
 
 - Go single-binary backend with embedded admin console and public frontend.
-- First-run setup wizard: site identity, SQLite/MySQL selection, admin account,
-  and a downloadable Cloudflare Pages frontend bundle.
+- First-run setup wizard: site identity, SQLite/MySQL selection and admin
+  account. (The old fourth step that downloaded a separate frontend bundle has
+  since been removed.)
 - SQLite (pure Go, CGO-free) and MySQL support with automatic migrations.
 - Content model: posts (Markdown, tags, categories, drafts, pinning), pages,
   moments, media library, threaded comments with moderation, and navigation

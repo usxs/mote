@@ -44,31 +44,28 @@ type seoBreadcrumb struct {
 }
 
 // seoBase is the public origin used by canonical links, sitemap entries and
-// JSON-LD. The configured canonical domain wins over the request host so split
-// frontend/backend deployments always advertise the public URL.
+// JSON-LD. The configured site origin wins over the request host so the public
+// URL stays stable regardless of which local address reaches Mote.
 func (s *Server) seoBase(r *http.Request, sc SiteConfig) string {
 	if base := strings.TrimRight(strings.TrimSpace(sc.SEO.CanonicalURL), "/"); base != "" {
 		return base
 	}
-	if base := strings.TrimRight(strings.TrimSpace(sc.FrontendURL), "/"); base != "" {
+	if base := strings.TrimRight(strings.TrimSpace(sc.SiteURL), "/"); base != "" {
 		return base
 	}
 	return strings.TrimRight(requestBaseURL(r), "/")
 }
 
-// isBackendHost reports whether the request is being served directly from the
-// configured API origin rather than through the public frontend proxy. Direct
-// API HTML must stay out of search indexes; the same page is indexed on the
-// public frontend, which carries X-Mote-Public-Frontend.
-func (s *Server) isBackendHost(r *http.Request, sc SiteConfig) bool {
-	if strings.TrimSpace(r.Header.Get("X-Mote-Public-Frontend")) == "1" {
+// isNonPublicHost reports whether the request is being served from an origin
+// other than the configured site URL (for example the tunnel's internal API
+// hostname or a preview deployment). Those HTML responses must stay out of
+// search indexes; the canonical pages are served from the single site origin.
+func (s *Server) isNonPublicHost(r *http.Request, sc SiteConfig) bool {
+	site := strings.TrimSpace(sc.SiteURL)
+	if site == "" {
 		return false
 	}
-	backend := strings.TrimSpace(sc.BackendURL)
-	if backend == "" {
-		return false
-	}
-	u, err := url.Parse(backend)
+	u, err := url.Parse(site)
 	if err != nil || u.Hostname() == "" {
 		return false
 	}
@@ -76,7 +73,7 @@ func (s *Server) isBackendHost(r *http.Request, sc SiteConfig) bool {
 	if h, _, err := net.SplitHostPort(host); err == nil {
 		host = h
 	}
-	return strings.EqualFold(host, u.Hostname())
+	return !strings.EqualFold(host, u.Hostname())
 }
 
 func (s *Server) seoTitle(sc SiteConfig) string {
@@ -582,8 +579,7 @@ func canonicalWithoutQuery(raw string) string {
 }
 
 // injectSEO replaces the static fallback metadata and lang attribute in the
-// embedded SPA shell. The Cloudflare Pages bundle keeps the fallback because it
-// is served without this handler.
+// embedded SPA shell.
 func injectSEO(data []byte, lang, head string) []byte {
 	markup := string(data)
 	start := strings.Index(markup, "<!--seo:start-->")
@@ -596,78 +592,6 @@ func injectSEO(data []byte, lang, head string) []byte {
 		markup = strings.Replace(markup, `<html lang="zh-CN" data-seo-lang>`, `<html lang="`+html.EscapeString(lang)+`">`, 1)
 	}
 	return []byte(markup)
-}
-
-// injectStaticSEO fills the metadata fallback for the Cloudflare Pages bundle.
-// Pages serves the same index.html for every route, so it intentionally omits a
-// canonical URL (a single canonical would point every route at the homepage).
-// The SPA updates canonical tags after boot; verification and sharing tags are
-// still present in the initial static HTML.
-func injectStaticSEO(data []byte, sc SiteConfig) []byte {
-	title := html.EscapeString(seoTitleForConfig(sc))
-	description := html.EscapeString(seoFirst(strings.TrimSpace(sc.SEO.DefaultDescription), strings.TrimSpace(sc.Description)))
-	image := absoluteURL(strings.TrimRight(sc.FrontendURL, "/"), seoFirst(sc.SEO.ShareImage, sc.Logo))
-	robots := "index,follow,max-image-preview:large"
-	if sc.Private || !sc.SEO.AllowIndexing {
-		robots = "noindex,nofollow"
-	}
-	var b strings.Builder
-	b.WriteString("<title>" + title + "</title>\n")
-	if description != "" {
-		b.WriteString(`<meta name="description" content="` + description + `">` + "\n")
-	}
-	b.WriteString(`<meta name="robots" content="` + robots + `">` + "\n")
-	feedBase := strings.TrimRight(strings.TrimSpace(sc.FrontendURL), "/")
-	if feedBase == "" {
-		feedBase = strings.TrimRight(strings.TrimSpace(sc.SEO.CanonicalURL), "/")
-	}
-	if feedBase != "" {
-		b.WriteString(`<link rel="alternate" type="application/rss+xml" title="` + html.EscapeString(sc.Title) + `" href="` + html.EscapeString(feedBase+"/feed.xml") + `">` + "\n")
-	}
-	b.WriteString(`<meta property="og:type" content="website">` + "\n")
-	b.WriteString(`<meta property="og:site_name" content="` + html.EscapeString(sc.Title) + `">` + "\n")
-	b.WriteString(`<meta property="og:title" content="` + title + `">` + "\n")
-	if description != "" {
-		b.WriteString(`<meta property="og:description" content="` + description + `">` + "\n")
-	}
-	if image != "" {
-		b.WriteString(`<meta property="og:image" content="` + html.EscapeString(image) + `">` + "\n")
-	}
-	card := "summary"
-	if image != "" {
-		card = "summary_large_image"
-	}
-	b.WriteString(`<meta name="twitter:card" content="` + card + `">` + "\n")
-	b.WriteString(`<meta name="twitter:title" content="` + title + `">` + "\n")
-	if description != "" {
-		b.WriteString(`<meta name="twitter:description" content="` + description + `">` + "\n")
-	}
-	if image != "" {
-		b.WriteString(`<meta name="twitter:image" content="` + html.EscapeString(image) + `">` + "\n")
-	}
-	if token := strings.TrimSpace(sc.SEO.GoogleVerification); token != "" {
-		b.WriteString(`<meta name="google-site-verification" content="` + html.EscapeString(token) + `">` + "\n")
-	}
-	if token := strings.TrimSpace(sc.SEO.BingVerification); token != "" {
-		b.WriteString(`<meta name="msvalidate.01" content="` + html.EscapeString(token) + `">` + "\n")
-	}
-	return injectSEO(data, sc.Language, strings.TrimRight(b.String(), "\n"))
-}
-
-func seoTitleForConfig(sc SiteConfig) string {
-	if title := strings.TrimSpace(sc.SEO.DefaultTitle); title != "" {
-		return title
-	}
-	return strings.TrimSpace(sc.Title)
-}
-
-func seoFirst(values ...string) string {
-	for _, value := range values {
-		if value = strings.TrimSpace(value); value != "" {
-			return value
-		}
-	}
-	return ""
 }
 
 // sitemap entry and index helpers.
@@ -904,7 +828,7 @@ func (s *Server) handleRobots(w http.ResponseWriter, r *http.Request) {
 	base := s.seoBase(r, sc)
 	var b strings.Builder
 	b.WriteString("User-agent: *\n")
-	if s.isBackendHost(r, sc) || sc.Private || !sc.SEO.AllowIndexing {
+	if s.isNonPublicHost(r, sc) || sc.Private || !sc.SEO.AllowIndexing {
 		b.WriteString("Disallow: /\n")
 	} else {
 		b.WriteString("Allow: /\n")

@@ -1,5 +1,5 @@
 site_name: Mote 文档
-site_description: 可自托管的博客、瞬间与导航站，Go + SQLite/MySQL，前后端分离。
+site_description: 可自托管的博客、瞬间与导航站，Go + SQLite/MySQL，单域名同源部署。
 site_author: usxs
 
 repo_name: usxs/mote

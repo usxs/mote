@@ -288,8 +288,7 @@ func (s *Server) corsOrigins() []string {
 		out = append(out, origin)
 	}
 	if sc, err := s.siteSettings(); err == nil {
-		add(sc.FrontendURL)
-		add(sc.BackendURL)
+		add(sc.SiteURL)
 		for _, extra := range strings.Split(sc.CORSOrigins, ",") {
 			add(extra)
 		}

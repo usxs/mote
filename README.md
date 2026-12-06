@@ -2,7 +2,7 @@
 
 > 一个可以认真写博客、随手发瞬间、顺手收工具的轻量自托管站点。
 
-Mote 是一个 **单二进制、零外部依赖** 的内容系统：后端用 Go 写成，默认 SQLite（可选 MySQL），服务端渲染 Markdown，内置管理后台与初始化向导；前端是纯静态模板，既可由后端直接托管，也能一键部署到 Cloudflare Pages。
+Mote 是一个 **单二进制、零外部依赖** 的内容系统：后端用 Go 写成，默认 SQLite（可选 MySQL），服务端渲染 Markdown，内置管理后台与初始化向导；前端是纯静态模板，由后端在同一域名下直接托管。
 
 **Mote 同时是「人可读」和「AI 可读」的**：开放的 `/api/v1` 接口、OpenAPI 描述、给 AI 的前端生成提示词，都随仓库公开。
 
@@ -12,8 +12,8 @@ Mote 是一个 **单二进制、零外部依赖** 的内容系统：后端用 Go
 
 ## 特性
 
-- **两种部署形态**：单个二进制 / 官方 Docker 镜像；前端可同域托管，也可前后端分离。
-- **首次打开就是向导**：网站信息 → 数据库（SQLite/MySQL）→ 管理员 → 下载前端部署包，全程网页完成。
+- **单域名部署**：单个二进制 / 官方 Docker 镜像，同一域名同时提供页面、后台、API、媒体与 RSS。
+- **首次打开就是向导**：网站信息 → 数据库（SQLite/MySQL）→ 管理员，全程网页完成。
 - **浏览器里写一切**：文章、页面、瞬间、分类、标签、媒体库、评论审核、导航配置都有管理界面。
 - **轻量全文搜索**：SQLite FTS5 + trigram 索引，中文可按子串搜索；短词与 MySQL 自动回退 `LIKE`，无需外部搜索引擎。
 - **评论通知**：新评论通过 SMTP 邮件和 Bark 推送给站长；审核通过、收到回复时邮件通知评论者。
@@ -86,29 +86,27 @@ MOTE_DATA_DIR=./data ./mote
 
 Windows：`.\mote.exe`。默认监听 `:8787`，所有运行数据（SQLite、上传文件、配置）都在 `MOTE_DATA_DIR`。
 
-## 部署到 Cloudflare（CFT + Pages）
+## 部署到 Cloudflare（Tunnel + 单域名）
 
 最省事的组合：
 
-1. 小主机运行 Mote，用 **Cloudflare Tunnel** 把 `8787` 暴露为 `api.example.com`（无需公网 IP、无需开端口）。
-2. 在初始化向导里把「前端域名」填 `https://blog.example.com`，「后端域名」填 `https://api.example.com`。
-3. 向导最后一步下载 `mote-frontend.zip`，在 Cloudflare Pages 里直接上传，或在 Dashboard 连接 Git 仓库。
-4. 前端 `config.js` 已写入 `apiBase`，跨域由后端根据前端/后端域名自动放行。
+1. 小主机运行 Mote，用 **Cloudflare Tunnel** 把 `8787` 暴露为 `www.example.com`（无需公网 IP、无需开端口）。
+2. 打开 `https://www.example.com/`，按向导完成站点、数据库和管理员设置。
+3. 页面、后台、API、媒体和 RSS 都由同一个域名直接提供，不需要 Pages，也不需要跨域配置。
 
 也支持传统 **Nginx 反代 + Cloudflare**：把 `/` 交给 Mote，证书用 Cloudflare Origin 或 Let's Encrypt。详见 [部署指南](docs/deployment.md)。
 
-本仓库还提供 `make publish` 一键发布：测试、推送 GitHub、更新 Docker 后端、刷新离线快照并上传 Cloudflare Pages。配置与安全说明见 [自动发布](docs/publish.md)。
+本仓库还提供 `make publish` 一键发布：测试、推送 GitHub、更新后端、刷新离线快照并验证 `www`。配置与安全说明见 [自动发布](docs/publish.md)。
 
 ## 初始化流程
 
 | 步骤 | 内容 |
 | --- | --- |
-| 1. 站点 | 网站名、Logo、前端域名、后端域名 |
+| 1. 站点 | 网站名、Logo，站点域名默认使用当前访问地址 |
 | 2. 数据库 | SQLite（默认）或 MySQL 连接信息，可先测试连接 |
-| 3. 管理员 | 管理员账户与密码（bcrypt） |
-| 4. 前端 | 下载 Cloudflare Pages 部署包，或使用内置前端 |
+| 3. 管理员 | 管理员账户与密码（bcrypt），完成后直接进入后台 |
 
-完成后默认 `/admin/` 即后台入口；可通过 `MOTE_ADMIN_PATH`（或 `data/config.json` 的 `admin_path`）改成自定义前缀，例如 `/ops-console`。后台会直接挂载在新路径下，旧 `/admin` 不会跳转到新地址。前后端分离部署时，后台始终在后端域名下（例如 `https://api.example.com/admin/`），不是 Pages 前端域名。设置向导在初始化后自动锁定；如需额外的保护，设置环境变量 `MOTE_SETUP_TOKEN`，向导会要求输入令牌。
+完成后默认 `/admin/` 即后台入口；可通过 `MOTE_ADMIN_PATH`（或 `data/config.json` 的 `admin_path`）改成自定义前缀，例如 `/ops-console`。后台会直接挂载在新路径下，旧 `/admin` 不会跳转到新地址。设置向导在初始化后自动锁定；如需额外的保护，设置环境变量 `MOTE_SETUP_TOKEN`，向导会要求输入令牌。
 
 ## 数据与备份
 
@@ -134,7 +132,7 @@ internal/notify/        SMTP 与 Bark 通知
 internal/adminui/       内嵌管理后台（零构建）
 internal/markdown/      Markdown 渲染
 internal/update/        GitHub Release 更新检查
-frontend/               官方公开前端模板（零构建，可部署到 Pages）
+frontend/               官方公开前端模板（零构建，由后端嵌入托管）
 api/openapi.yaml        OpenAPI 3.1 契约
 docs/                   MkDocs 文档站
 ```
@@ -145,7 +143,7 @@ docs/                   MkDocs 文档站
 - `GET /api/v1/ai-prompt` / `.md`：可直接粘贴给 AI 的前端实现提示词，包含所有页面与接口约定。
 - 所有管理接口用统一的 `{ok,data,meta}` 信封；错误带稳定的 `code`。
 
-用户可以用官方前端，也可以让 AI 按提示词生成自己的前端——后端不用改一行。
+用户可以用官方前端，也可以让 AI 按提示词生成自己的前端：替换 `frontend/` 后重新构建二进制即可，后端不用改一行。
 
 ## 更新提醒
 
@@ -153,7 +151,7 @@ docs/                   MkDocs 文档站
 
 ## 路线图
 
-- [x] 初始化向导、SQLite/MySQL、Docker、Cloudflare Pages 前端包
+- [x] 初始化向导、SQLite/MySQL、Docker、单域名同源托管
 - [x] 文章/页面/瞬间/分类/标签/评论/媒体/导航管理
 - [x] 折叠导航与三级图标回退
 - [x] OpenAPI、AI 提示词、更新检查

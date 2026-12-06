@@ -2,7 +2,7 @@
 
 > A lightweight self-hosted home for a blog, moments and bookmarks.
 
-Mote is a **single-binary, zero-runtime** content system. The backend is written in Go, ships with SQLite by default (MySQL optional), renders Markdown on the server, and includes an admin console plus a first-run setup wizard. The frontend is a build-free static template that can be served by the backend or deployed to Cloudflare Pages.
+Mote is a **single-binary, zero-runtime** content system. The backend is written in Go, ships with SQLite by default (MySQL optional), renders Markdown on the server, and includes an admin console plus a first-run setup wizard. The frontend is a build-free static template served by the backend on the same origin.
 
 Mote is designed to be readable by **both humans and AI**: an open `/api/v1`, an OpenAPI description and an AI-oriented frontend prompt are part of the repository.
 
@@ -12,8 +12,8 @@ Mote is designed to be readable by **both humans and AI**: an open `/api/v1`, an
 
 ## Highlights
 
-- **Two deployment shapes**: one binary or the official Docker image; frontend same-origin or fully separated.
-- **First visit is the wizard**: site info → database (SQLite/MySQL) → admin account → frontend bundle, all in the browser.
+- **Single-domain deployment**: one binary or the official Docker image serving pages, admin, API, media and RSS on one origin.
+- **First visit is the wizard**: site info → database (SQLite/MySQL) → admin account, all in the browser.
 - **Write everything in the browser**: posts, pages, moments, categories, tags, media, comment moderation and navigation.
 - **Lightweight full-text search**: SQLite FTS5 with trigram indexing for CJK substring queries; short queries and MySQL fall back to `LIKE`, with no external search service.
 - **Comment notifications**: new comments reach the owner by SMTP email and Bark; authors get an email when a comment is approved or replied to.
@@ -86,25 +86,23 @@ MOTE_DATA_DIR=./data ./mote
 
 The default listen address is `:8787`. All runtime state (SQLite database, uploads, config) lives in `MOTE_DATA_DIR`.
 
-## Deploy on Cloudflare (Tunnel + Pages)
+## Deploy on Cloudflare (Tunnel + single domain)
 
-1. Run Mote on a small host and expose `8787` as `api.example.com` through **Cloudflare Tunnel**.
-2. In the wizard set *Frontend URL* to `https://blog.example.com` and *Backend URL* to `https://api.example.com`.
-3. Download `mote-frontend.zip` in the last step and upload it to Cloudflare Pages (or connect a Git repository).
-4. The generated `config.js` already contains `apiBase`; CORS is derived from the configured domains.
+1. Run Mote on a small host and expose `8787` as `www.example.com` through **Cloudflare Tunnel**.
+2. Open `https://www.example.com/` and complete the site, database and admin steps.
+3. Pages, admin, API, media and RSS are all served from the same origin. No Pages project or CORS setup is needed.
 
 A classic **Nginx reverse proxy + Cloudflare** setup is supported too. See [deployment](docs/deployment.md).
 
-`make publish` runs the whole release locally: tests, GitHub push, Docker backend update, offline snapshot refresh, and Cloudflare Pages upload. See [automated publishing](docs/publish.md).
+`make publish` runs the whole release locally: tests, GitHub push, backend update, offline snapshot refresh, and a final check of `www`. See [automated publishing](docs/publish.md).
 
 ## Setup flow
 
 | Step | Content |
 | --- | --- |
-| 1. Site | Site name, logo, frontend URL, backend URL |
+| 1. Site | Site name, logo; the site URL defaults to the current origin |
 | 2. Database | SQLite (default) or MySQL, with a connection test |
-| 3. Admin | Admin account and password (bcrypt) |
-| 4. Frontend | Download the Cloudflare Pages bundle, or keep the built-in frontend |
+| 3. Admin | Admin account and password (bcrypt); the console opens right after creation |
 
 When finished, `/admin/` is your console by default. Set `MOTE_ADMIN_PATH` (or `admin_path` in `data/config.json`) to mount it under a custom prefix such as `/ops-console`; the console is served directly there and the old `/admin` route is not redirected to the new location. The wizard locks itself after initialization; set `MOTE_SETUP_TOKEN` if you want an extra secret while setting up a public host.
 
@@ -130,7 +128,7 @@ internal/notify/        SMTP and Bark notifications
 internal/adminui/       embedded build-free admin console
 internal/markdown/      Markdown renderer
 internal/update/        GitHub release checker
-frontend/               official static frontend (build-free, Pages-ready)
+frontend/               official static frontend (build-free, embedded by the backend)
 api/openapi.yaml        OpenAPI 3.1 contract
 docs/                   MkDocs documentation
 ```
@@ -140,7 +138,7 @@ docs/                   MkDocs documentation
 - `GET /api/v1/openapi.yaml` — the full contract.
 - `GET /api/v1/ai-prompt` / `.md` — a ready-to-paste prompt describing every page and endpoint.
 
-Use the official frontend or let an AI generate your own; the backend does not need to change.
+Use the official frontend or let an AI generate your own: replace `frontend/` and rebuild the binary; the backend does not need to change.
 
 ## Updates
 

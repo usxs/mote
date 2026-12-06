@@ -24,8 +24,7 @@ type SiteConfig struct {
 	Favicon             string      `json:"favicon"`
 	Language            string      `json:"language"`
 	Private             bool        `json:"private"`
-	FrontendURL         string      `json:"frontend_url"`
-	BackendURL          string      `json:"backend_url"`
+	SiteURL             string      `json:"site_url"`
 	Footer              string      `json:"footer"`
 	Copyright           string      `json:"copyright"`
 	ICP                 string      `json:"icp"`
@@ -96,8 +95,7 @@ func (s *Server) siteSettings() (SiteConfig, error) {
 			sc.Description = cfg.PendingSite.Description
 		}
 		sc.Logo = cfg.PendingSite.Logo
-		sc.FrontendURL = cfg.PendingSite.FrontendURL
-		sc.BackendURL = cfg.PendingSite.BackendURL
+		sc.SiteURL = cfg.PendingSite.SiteURL
 	}
 	st := s.db()
 	if st == nil {
@@ -109,8 +107,13 @@ func (s *Server) siteSettings() (SiteConfig, error) {
 	sc.Favicon = st.Setting("site.favicon", sc.Favicon)
 	sc.Language = st.Setting("site.language", sc.Language)
 	sc.Private = boolSetting(st, "site.private", sc.Private)
-	sc.FrontendURL = st.Setting("site.frontend_url", sc.FrontendURL)
-	sc.BackendURL = st.Setting("site.backend_url", sc.BackendURL)
+	// site.url is the single-domain origin. Fall back to the legacy frontend_url
+	// key so existing databases keep working without a manual migration.
+	if siteURL := strings.TrimSpace(st.Setting("site.url", "")); siteURL != "" {
+		sc.SiteURL = siteURL
+	} else {
+		sc.SiteURL = st.Setting("site.frontend_url", sc.SiteURL)
+	}
 	sc.Footer = st.Setting("site.footer", sc.Footer)
 	sc.Copyright = st.Setting("site.copyright", sc.Copyright)
 	sc.ICP = st.Setting("site.icp", sc.ICP)
@@ -159,8 +162,7 @@ func (sc SiteConfig) normalized() SiteConfig {
 	sc.ICP = strings.TrimSpace(sc.ICP)
 	sc.Analytics = strings.TrimSpace(sc.Analytics)
 	sc.CORSOrigins = strings.TrimSpace(sc.CORSOrigins)
-	sc.FrontendURL = strings.TrimRight(strings.TrimSpace(sc.FrontendURL), "/")
-	sc.BackendURL = strings.TrimRight(strings.TrimSpace(sc.BackendURL), "/")
+	sc.SiteURL = strings.TrimRight(strings.TrimSpace(sc.SiteURL), "/")
 	sc.Probe = sc.Probe.normalized()
 	sc.SEO = sc.SEO.normalized()
 	sc.BlockedIPs = strings.TrimSpace(sc.BlockedIPs)
@@ -212,7 +214,7 @@ func (sc SiteConfig) Validate() error {
 		return fmt.Errorf("网站简介不能超过 500 个字符")
 	}
 	for name, raw := range map[string]string{
-		"前端域名": sc.FrontendURL,
+		"站点域名": sc.SiteURL,
 		"Logo": sc.Logo,
 	} {
 		raw = strings.TrimSpace(raw)
@@ -229,9 +231,9 @@ func (sc SiteConfig) Validate() error {
 		if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
 			return fmt.Errorf("%s 必须是完整的 http(s) 地址", name)
 		}
-	}
-	if err := validateBackendOrigin(sc.BackendURL); err != nil {
-		return err
+		if u.User != nil || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+			return fmt.Errorf("%s 只能填写协议、域名和端口，不能包含路径、账号、查询参数或锚点", name)
+		}
 	}
 	if sc.Timezone != "" {
 		if _, err := time.LoadLocation(sc.Timezone); err != nil {
@@ -286,30 +288,6 @@ func (sc SiteConfig) Validate() error {
 	return nil
 }
 
-// validateBackendOrigin keeps site.backend_url a bare origin. The value is
-// embedded in generated frontend runtime config and used for API/media
-// requests, so paths, credentials, queries and fragments must be rejected.
-func validateBackendOrigin(raw string) error {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
-		return nil
-	}
-	u, err := url.Parse(raw)
-	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
-		return fmt.Errorf("后端域名必须是完整的 http(s) 地址")
-	}
-	if u.User != nil {
-		return fmt.Errorf("后端域名不能包含账号信息")
-	}
-	if u.Path != "" && u.Path != "/" {
-		return fmt.Errorf("后端域名不能包含路径，请只填写协议、域名和端口")
-	}
-	if u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
-		return fmt.Errorf("后端域名不能包含查询参数或锚点")
-	}
-	return nil
-}
-
 func siteSettingsMap(sc SiteConfig) map[string]string {
 	sc = sc.normalized()
 	return map[string]string{
@@ -319,8 +297,7 @@ func siteSettingsMap(sc SiteConfig) map[string]string {
 		"site.favicon":               sc.Favicon,
 		"site.language":              sc.Language,
 		"site.private":               boolString(sc.Private),
-		"site.frontend_url":          sc.FrontendURL,
-		"site.backend_url":           sc.BackendURL,
+		"site.url":                   sc.SiteURL,
 		"site.footer":                sc.Footer,
 		"site.copyright":             sc.Copyright,
 		"site.icp":                   sc.ICP,
@@ -423,8 +400,7 @@ func (s *Server) saveSiteSettings(ctx context.Context, sc SiteConfig) error {
 		Name:        sc.Title,
 		Description: sc.Description,
 		Logo:        sc.Logo,
-		FrontendURL: sc.FrontendURL,
-		BackendURL:  sc.BackendURL,
+		SiteURL:     sc.SiteURL,
 	}
 	_ = s.updateConfig(func(cfg *config.Config) { cfg.PendingSite = &pending })
 	return nil
@@ -437,8 +413,7 @@ func siteSetupToSiteConfig(site config.SiteSetup) SiteConfig {
 		sc.Description = site.Description
 	}
 	sc.Logo = site.Logo
-	sc.FrontendURL = site.FrontendURL
-	sc.BackendURL = site.BackendURL
+	sc.SiteURL = site.SiteURL
 	return sc.normalized()
 }
 

@@ -134,7 +134,7 @@ func (s *Server) webauthnFor(r *http.Request) (*webauthn.WebAuthn, error) {
 	rpID := u.Hostname()
 	origins := []string{origin}
 	sc, _ := s.siteSettings()
-	for _, raw := range []string{sc.FrontendURL, sc.BackendURL} {
+	for _, raw := range []string{sc.SiteURL} {
 		raw = strings.TrimSpace(raw)
 		if raw == "" {
 			continue

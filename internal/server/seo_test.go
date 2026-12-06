@@ -16,7 +16,7 @@ func configuredInstance(t *testing.T) (*server.Server, *client) {
 	c := &client{t: t, srv: srv}
 	if code, resp, _ := c.call(http.MethodPost, "/api/setup/site", "http://blog.example.com", map[string]string{
 		"name": "Mote Test", "description": "A tiny test site",
-		"frontend_url": "https://mote.example.com", "backend_url": "https://api.mote.example.com",
+		"site_url": "https://blog.example.com",
 	}); code != 200 {
 		t.Fatalf("setup site: %d %+v", code, resp.Error)
 	}
@@ -27,9 +27,6 @@ func configuredInstance(t *testing.T) (*server.Server, *client) {
 		"username": "tester", "password": "very-secret-123",
 	}); code != 201 {
 		t.Fatalf("setup admin: %d %+v", code, resp.Error)
-	}
-	if code, resp, _ := c.call(http.MethodPost, "/api/setup/finish", "http://blog.example.com", nil); code != 200 {
-		t.Fatalf("finish: %d %+v", code, resp.Error)
 	}
 	if code, resp, _ := c.call(http.MethodPost, "/api/admin/posts", "http://blog.example.com", map[string]any{
 		"title": "Hello Mote", "slug": "hello-mote",
@@ -56,7 +53,7 @@ func TestSEOMetadataAndSitemap(t *testing.T) {
 	html := string(body)
 	for _, want := range []string{
 		"<title>Mote Test</title>",
-		`<link rel="canonical" href="https://mote.example.com/">`,
+		`<link rel="canonical" href="https://blog.example.com/">`,
 		`<meta name="robots" content="index,follow`,
 		`<meta property="og:type" content="website">`,
 		`"@type":"WebSite"`,
@@ -77,7 +74,7 @@ func TestSEOMetadataAndSitemap(t *testing.T) {
 	html = string(body)
 	for _, want := range []string{
 		"<title>Hello Mote · Mote Test</title>",
-		`<link rel="canonical" href="https://mote.example.com/post/hello-mote">`,
+		`<link rel="canonical" href="https://blog.example.com/post/hello-mote">`,
 		`<meta property="og:type" content="article">`,
 		`<meta name="description" content="A hand-written excerpt.">`,
 		`"@type":"BlogPosting"`,
@@ -103,8 +100,8 @@ func TestSEOMetadataAndSitemap(t *testing.T) {
 	}
 	sitemap := string(body)
 	for _, want := range []string{
-		"<loc>https://mote.example.com/post/hello-mote</loc>",
-		"<loc>https://mote.example.com/</loc>",
+		"<loc>https://blog.example.com/post/hello-mote</loc>",
+		"<loc>https://blog.example.com/</loc>",
 	} {
 		if !strings.Contains(sitemap, want) {
 			t.Errorf("sitemap missing %q\n%s", want, sitemap)
@@ -121,7 +118,7 @@ func TestSEOMetadataAndSitemap(t *testing.T) {
 		t.Fatalf("robots status = %d", code)
 	}
 	robots := string(body)
-	for _, want := range []string{"Allow: /", "Disallow: /admin/", "Disallow: /api/", "Sitemap: https://mote.example.com/sitemap.xml"} {
+	for _, want := range []string{"Allow: /", "Disallow: /admin/", "Disallow: /api/", "Sitemap: https://blog.example.com/sitemap.xml"} {
 		if !strings.Contains(robots, want) {
 			t.Errorf("robots missing %q\n%s", want, robots)
 		}
@@ -182,7 +179,7 @@ func TestSEOIndexingCanBeDisabled(t *testing.T) {
 }
 
 func TestServerRenderedContentIsCrawlable(t *testing.T) {
-	srv, c := configuredInstance(t)
+	_, c := configuredInstance(t)
 
 	code, _, body := c.call(http.MethodGet, "/", "", nil)
 	if code != 200 {
@@ -193,7 +190,7 @@ func TestServerRenderedContentIsCrawlable(t *testing.T) {
 		`<h1 class="page-title">Mote Test</h1>`,
 		`href="/post/hello-mote"`,
 		`<link rel="alternate" type="application/rss+xml"`,
-		`href="https://mote.example.com/feed.xml"`,
+		`href="https://blog.example.com/feed.xml"`,
 	} {
 		if !strings.Contains(html, want) {
 			t.Errorf("home HTML missing %q\n%s", want, html)
@@ -224,21 +221,6 @@ func TestServerRenderedContentIsCrawlable(t *testing.T) {
 		t.Error("missing page should include the server-rendered 404 state")
 	}
 
-	// The public frontend proxy opts out of the API-host noindex rule.
-	req := httptest.NewRequest(http.MethodGet, "http://api.mote.example.com/post/hello-mote", nil)
-	req.Host = "api.mote.example.com"
-	req.Header.Set("X-Mote-Public-Frontend", "1")
-	rec := httptest.NewRecorder()
-	srv.ServeHTTP(rec, req)
-	if rec.Code != 200 {
-		t.Fatalf("proxied api status = %d", rec.Code)
-	}
-	if got := rec.Header().Get("X-Robots-Tag"); got != "" {
-		t.Errorf("proxied api X-Robots-Tag = %q, want empty", got)
-	}
-	if strings.Contains(rec.Body.String(), `content="noindex,nofollow"`) {
-		t.Error("proxied api page should stay indexable")
-	}
 }
 
 func TestPostSlugWithDotIsServed(t *testing.T) {
@@ -268,11 +250,11 @@ func TestPostSlugWithDotIsServed(t *testing.T) {
 	}
 }
 
-func TestBackendHostIsNoIndex(t *testing.T) {
+func TestNonPublicHostIsNoIndex(t *testing.T) {
 	srv, _ := configuredInstance(t)
 
-	req := httptest.NewRequest(http.MethodGet, "http://api.mote.example.com/", nil)
-	req.Host = "api.mote.example.com"
+	req := httptest.NewRequest(http.MethodGet, "http://api.blog.example.com/", nil)
+	req.Host = "api.blog.example.com"
 	rec := httptest.NewRecorder()
 	srv.ServeHTTP(rec, req)
 	if rec.Code != 200 {
@@ -285,8 +267,8 @@ func TestBackendHostIsNoIndex(t *testing.T) {
 		t.Error("api home should carry a noindex meta tag")
 	}
 
-	req = httptest.NewRequest(http.MethodGet, "http://api.mote.example.com/robots.txt", nil)
-	req.Host = "api.mote.example.com"
+	req = httptest.NewRequest(http.MethodGet, "http://api.blog.example.com/robots.txt", nil)
+	req.Host = "api.blog.example.com"
 	rec = httptest.NewRecorder()
 	srv.ServeHTTP(rec, req)
 	if rec.Code != 200 {
@@ -300,15 +282,14 @@ func TestBackendHostIsNoIndex(t *testing.T) {
 		t.Errorf("api robots should not advertise a sitemap\n%s", robots)
 	}
 
-	req = httptest.NewRequest(http.MethodGet, "http://api.mote.example.com/robots.txt", nil)
-	req.Host = "api.mote.example.com"
-	req.Header.Set("X-Mote-Public-Frontend", "1")
+	req = httptest.NewRequest(http.MethodGet, "http://blog.example.com/robots.txt", nil)
+	req.Host = "blog.example.com"
 	rec = httptest.NewRecorder()
 	srv.ServeHTTP(rec, req)
 	if rec.Code != 200 {
-		t.Fatalf("proxied robots status = %d", rec.Code)
+		t.Fatalf("public robots status = %d", rec.Code)
 	}
 	if !strings.Contains(rec.Body.String(), "Allow: /") {
-		t.Errorf("proxied robots should allow crawling\n%s", rec.Body.String())
+		t.Errorf("public robots should allow crawling\n%s", rec.Body.String())
 	}
 }

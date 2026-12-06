@@ -18,7 +18,6 @@ const (
 	StageSite     = "site"
 	StageDatabase = "database"
 	StageAdmin    = "admin"
-	StageFrontend = "frontend"
 	StageDone     = "done"
 )
 
@@ -106,8 +105,7 @@ type SiteSetup struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
 	Logo        string `json:"logo"`
-	FrontendURL string `json:"frontend_url"`
-	BackendURL  string `json:"backend_url"`
+	SiteURL     string `json:"site_url,omitempty"`
 }
 
 // Config is stored as JSON in DataDir/config.json.
@@ -192,6 +190,13 @@ func Load() (*Config, error) {
 		return nil, fmt.Errorf("unsupported database driver %q (want sqlite or mysql)", cfg.Database.Driver)
 	}
 	if cfg.Initialized {
+		cfg.SetupStage = StageDone
+	}
+	// Older releases had a separate "frontend" step after the administrator was
+	// created. It only downloaded a static frontend bundle; the instance is
+	// already usable, so finish the wizard during the upgrade.
+	if cfg.SetupStage == "frontend" {
+		cfg.Initialized = true
 		cfg.SetupStage = StageDone
 	}
 	if cfg.SetupStage == "" {

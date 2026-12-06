@@ -106,17 +106,22 @@ func TestSystemSettingsGrid(t *testing.T) {
 	}
 }
 
-func TestSecuritySettingsBackendCard(t *testing.T) {
+func TestSingleDomainSettings(t *testing.T) {
 	system := readStatic(t, "assets/js/system.js")
 	for _, fragment := range []string{
-		`siteFormCard('后端域名'`,
-		`settings-current-label`,
-		`isHttpOrigin(backendValue)`,
-		`className: 'card-span-2'`,
-		`confirmDialog({`,
+		`field('站点域名'`,
+		`site.site_url`,
+		`site_url: siteURLInput.value.trim()`,
+		`isHttpOrigin(siteURL)`,
+		`const siteURL = siteURLInput.value.trim();`,
 	} {
 		if !strings.Contains(system, fragment) {
 			t.Errorf("system.js missing %q", fragment)
+		}
+	}
+	for _, legacy := range []string{"后端域名", "前端域名", "mote-frontend.zip", "Cloudflare Pages"} {
+		if strings.Contains(system, legacy) {
+			t.Errorf("system.js still contains legacy split-deployment text %q", legacy)
 		}
 	}
 	core := readStatic(t, "assets/js/core.js")
@@ -124,7 +129,10 @@ func TestSecuritySettingsBackendCard(t *testing.T) {
 		t.Error("core.js missing isHttpOrigin")
 	}
 	setup := readStatic(t, "assets/admin.js")
-	if !strings.Contains(setup, "isHttpOrigin(backendValue)") {
-		t.Error("setup wizard does not validate backend origin")
+	if strings.Contains(setup, "buildFrontendStep") || strings.Contains(setup, "前端部署") {
+		t.Error("setup wizard still contains the frontend deployment step")
+	}
+	if !strings.Contains(setup, "站点将使用当前访问地址") {
+		t.Error("setup wizard does not explain the single-domain origin")
 	}
 }
