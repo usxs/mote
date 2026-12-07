@@ -62,7 +62,7 @@ if [ -z "$DIR" ]; then
 fi
 echo "Compose 目录：$DIR"
 
-echo "等待镜像 $IMAGE（最多 ${WAIT}s）"
+echo "等待镜像 ${IMAGE}（最多 ${WAIT}s）"
 deadline=$(( $(date +%s) + WAIT ))
 while :; do
   if remote "docker pull '$IMAGE'"; then
