@@ -132,6 +132,36 @@ paths:
         '200': {description: OK}
   /v1/archive:
     get: {summary: 按年月归档计数, responses: {'200': {description: OK}}}
+  /v1/links:
+    get:
+      summary: 已审核友链
+      description: 仅返回 status=approved 的友链，不包含站长邮箱；meta 含验证码开关。
+      responses:
+        '200': {description: OK}
+        '404': {description: 友链模块已关闭}
+  /v1/links/apply:
+    post:
+      summary: 提交友链申请
+      description: 强制写入 pending 状态，并执行限流、蜜罐与验证码校验。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, url]
+              properties:
+                name: {type: string, maxLength: 80}
+                url: {type: string, maxLength: 500}
+                icon: {type: string, maxLength: 500}
+                email: {type: string, maxLength: 160}
+                description: {type: string, maxLength: 500}
+                website: {type: string, description: 蜜罐字段，必须留空}
+                captcha_id: {type: string}
+                captcha_answer: {type: string}
+      responses:
+        '201': {description: 已提交，等待审核}
+        '409': {description: 该 URL 已存在}
   /v1/version:
     get: {summary: 版本信息, responses: {'200': {description: OK}}}
   /v1/ai-prompt.md:
@@ -171,6 +201,68 @@ paths:
         '200': {description: OK}
   /admin/stats:
     get: {summary: 仪表盘统计, responses: {'200': {description: OK}}}
+  /admin/modules:
+    get: {summary: 内置模块状态与目录, responses: {'200': {description: OK}}}
+    put: {summary: 保存模块开关（关闭后相关路由返回 404）, responses: {'200': {description: OK}}}
+  /admin/themes:
+    get: {summary: 已安装主题与当前激活主题, responses: {'200': {description: OK}}}
+  /admin/themes/{id}/activate:
+    post:
+      summary: 热切换激活主题
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses: {'200': {description: OK}}
+  /admin/themes/{id}:
+    delete:
+      summary: 删除外部主题（内置默认主题不可删除）
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses: {'200': {description: OK}, '400': {description: 不能删除内置主题}}
+  /admin/themes/install:
+    post:
+      summary: 上传 .zip 安装外部主题
+      description: multipart/form-data 字段名 file；执行 Zip Slip、符号链接、数量与体积校验。
+      responses: {'201': {description: OK}, '409': {description: 主题已存在}}
+  /admin/links:
+    get:
+      summary: 后台友链列表（含邮箱和状态筛选）
+      parameters:
+        - {name: status, in: query, schema: {type: string, enum: [pending, approved, rejected]}}
+      responses: {'200': {description: OK}}
+    post: {summary: 新增友链（默认 approved）, responses: {'201': {description: OK}}}
+  /admin/links/{id}:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: integer}}
+    put: {summary: 编辑、排序或审核友链, responses: {'200': {description: OK}}}
+    delete: {summary: 删除友链, responses: {'200': {description: OK}}}
+  /admin/monitors:
+    get: {summary: 站点监测目标与可用率, responses: {'200': {description: OK}}}
+    post: {summary: 新增监测目标, responses: {'201': {description: OK}}}
+  /admin/monitors/{id}:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: integer}}
+    put: {summary: 更新监测目标, responses: {'200': {description: OK}}}
+    delete: {summary: 删除监测目标及日志, responses: {'200': {description: OK}}}
+  /admin/monitors/{id}/check:
+    post:
+      summary: 手动立即检测
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: integer}}
+      responses: {'200': {description: OK}}
+  /admin/monitors/{id}/logs:
+    get:
+      summary: 最近检测日志
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: integer}}
+        - {name: limit, in: query, schema: {type: integer, default: 100, maximum: 500}}
+      responses: {'200': {description: OK}}
+  /admin/probe:
+    get: {summary: 读取探针配置, responses: {'200': {description: OK}}}
+    put: {summary: 保存探针配置, responses: {'200': {description: OK}}}
+  /admin/analytics:
+    get: {summary: Umami 流量看板（后端代理并缓存）, responses: {'200': {description: OK}}}
+  /admin/insights:
+    get: {summary: 站内数据聚合与可用性概览, responses: {'200': {description: OK}}}
   /admin/posts:
     get: {summary: 后台文章列表, responses: {'200': {description: OK}}}
     post:

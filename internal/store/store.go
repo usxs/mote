@@ -199,6 +199,113 @@ func (s *Store) Migrate(ctx context.Context) error {
 		if _, err := s.db.ExecContext(ctx, `INSERT INTO schema_migrations (version, applied_at) VALUES (4, ?)`, time.Now().Unix()); err != nil {
 			return fmt.Errorf("record schema version 4: %w", err)
 		}
+		current = 4
+	}
+	if current < 5 {
+		if err := s.migrateV5(ctx); err != nil {
+			return err
+		}
+		if _, err := s.db.ExecContext(ctx, `INSERT INTO schema_migrations (version, applied_at) VALUES (5, ?)`, time.Now().Unix()); err != nil {
+			return fmt.Errorf("record schema version 5: %w", err)
+		}
+	}
+	return nil
+}
+
+// migrateV5 adds the link exchange and site monitor modules.
+func (s *Store) migrateV5(ctx context.Context) error {
+	var statements []string
+	if s.dialect == "mysql" {
+		statements = []string{
+			`CREATE TABLE IF NOT EXISTS links (
+				id BIGINT PRIMARY KEY AUTO_INCREMENT,
+				name VARCHAR(191) NOT NULL,
+				url VARCHAR(500) NOT NULL UNIQUE,
+				icon VARCHAR(500) NULL,
+				email VARCHAR(191) NULL,
+				description TEXT NULL,
+				status VARCHAR(20) NOT NULL DEFAULT 'pending',
+				sort_order BIGINT NOT NULL DEFAULT 0,
+				created_at BIGINT NOT NULL DEFAULT 0,
+				updated_at BIGINT NOT NULL DEFAULT 0,
+				INDEX idx_links_status (status, sort_order)
+			) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+			`CREATE TABLE IF NOT EXISTS monitors (
+				id BIGINT PRIMARY KEY AUTO_INCREMENT,
+				name VARCHAR(191) NOT NULL,
+				url VARCHAR(500) NOT NULL,
+				interval_sec BIGINT NOT NULL DEFAULT 300,
+				timeout_sec BIGINT NOT NULL DEFAULT 10,
+				enabled TINYINT NOT NULL DEFAULT 1,
+				last_status BIGINT NOT NULL DEFAULT 0,
+				is_up TINYINT NOT NULL DEFAULT 0,
+				last_latency_ms BIGINT NOT NULL DEFAULT 0,
+				last_checked_at BIGINT NOT NULL DEFAULT 0,
+				created_at BIGINT NOT NULL DEFAULT 0,
+				updated_at BIGINT NOT NULL DEFAULT 0,
+				INDEX idx_monitors_enabled (enabled)
+			) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+			`CREATE TABLE IF NOT EXISTS monitor_logs (
+				id BIGINT PRIMARY KEY AUTO_INCREMENT,
+				monitor_id BIGINT NOT NULL,
+				status_code BIGINT NOT NULL DEFAULT 0,
+				is_up TINYINT NOT NULL DEFAULT 0,
+				latency_ms BIGINT NOT NULL DEFAULT 0,
+				error_msg TEXT NULL,
+				checked_at BIGINT NOT NULL DEFAULT 0,
+				INDEX idx_monitor_logs_monitor (monitor_id, checked_at),
+				INDEX idx_monitor_logs_checked (checked_at),
+				CONSTRAINT fk_monitor_logs_monitor FOREIGN KEY (monitor_id) REFERENCES monitors(id) ON DELETE CASCADE
+			) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+		}
+	} else {
+		statements = []string{
+			`CREATE TABLE IF NOT EXISTS links (
+				id INTEGER PRIMARY KEY AUTOINCREMENT,
+				name TEXT NOT NULL,
+				url TEXT NOT NULL UNIQUE,
+				icon TEXT NOT NULL DEFAULT '',
+				email TEXT NOT NULL DEFAULT '',
+				description TEXT NOT NULL DEFAULT '',
+				status TEXT NOT NULL DEFAULT 'pending',
+				sort_order INTEGER NOT NULL DEFAULT 0,
+				created_at INTEGER NOT NULL DEFAULT 0,
+				updated_at INTEGER NOT NULL DEFAULT 0
+			)`,
+			`CREATE INDEX IF NOT EXISTS idx_links_status ON links (status, sort_order)`,
+			`CREATE TABLE IF NOT EXISTS monitors (
+				id INTEGER PRIMARY KEY AUTOINCREMENT,
+				name TEXT NOT NULL,
+				url TEXT NOT NULL,
+				interval_sec INTEGER NOT NULL DEFAULT 300,
+				timeout_sec INTEGER NOT NULL DEFAULT 10,
+				enabled INTEGER NOT NULL DEFAULT 1,
+				last_status INTEGER NOT NULL DEFAULT 0,
+				is_up INTEGER NOT NULL DEFAULT 0,
+				last_latency_ms INTEGER NOT NULL DEFAULT 0,
+				last_checked_at INTEGER NOT NULL DEFAULT 0,
+				created_at INTEGER NOT NULL DEFAULT 0,
+				updated_at INTEGER NOT NULL DEFAULT 0
+			)`,
+			`CREATE INDEX IF NOT EXISTS idx_monitors_enabled ON monitors (enabled)`,
+			`CREATE TABLE IF NOT EXISTS monitor_logs (
+				id INTEGER PRIMARY KEY AUTOINCREMENT,
+				monitor_id INTEGER NOT NULL,
+				status_code INTEGER NOT NULL DEFAULT 0,
+				is_up INTEGER NOT NULL DEFAULT 0,
+				latency_ms INTEGER NOT NULL DEFAULT 0,
+				error_msg TEXT NOT NULL DEFAULT '',
+				checked_at INTEGER NOT NULL DEFAULT 0,
+				FOREIGN KEY (monitor_id) REFERENCES monitors(id) ON DELETE CASCADE
+			)`,
+			`CREATE INDEX IF NOT EXISTS idx_monitor_logs_monitor ON monitor_logs (monitor_id, checked_at)`,
+			`CREATE INDEX IF NOT EXISTS idx_monitor_logs_checked ON monitor_logs (checked_at)`,
+		}
+	}
+	for _, stmt := range statements {
+		if _, err := s.db.ExecContext(ctx, stmt); err != nil {
+			return fmt.Errorf("migrate v5: %w\nstatement: %s", err, firstLine(stmt))
+		}
 	}
 	return nil
 }

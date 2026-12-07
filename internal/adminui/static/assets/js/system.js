@@ -7,7 +7,7 @@ import {
   formatBytes, formatRelative, statusBadge, statusLabel, copyText, isHttpUrl, isHttpOrigin,
   safeHref, setButtonBusy, flashButtonSuccess, textInput, truncate,
   passkeySupported, passkeyErrorMessage, createPasskey, credentialToJSON, labelTable,
-} from './core.js?v=0.4.11';
+} from './core.js?v=0.5.0';
 
 /* ------------------------------------------------------------------ */
 /* Shared bits                                                         */
@@ -823,18 +823,32 @@ export async function settingsPage({ ctx }) {
   siteURLInput.addEventListener('input', refreshSeoPreview);
   seoIndexing.control.addEventListener('change', refreshSeoPreview);
 
+  /* Probe settings moved to the 检测 board. Keep the loaded values in the
+     payload so saving site settings never clears them. */
   const probe = site.probe || {};
-  const probeEnabled = checkboxField('启用探针页面', Boolean(probe.enabled), {
-    hint: '开启后前台导航会显示「探针」，数据由 Mote 代理读取。',
+
+  const stats = site.stats || {};
+  const umami = stats.umami || {};
+  const umamiBase = textInput(umami.base_url || '', {
+    type: 'url', placeholder: 'https://umami.example.com', autocomplete: 'off',
   });
-  const probeProvider = h('select', { class: 'input' },
-    option('cf', 'CF-Server-Monitor（/api/servers）', (probe.provider || 'cf') === 'cf'),
-    option('minimal', '极简探针 monitor（/api/nodes）', probe.provider === 'minimal'));
-  const probeLabel = textInput(probe.label || 'CF 探针', { maxlength: '40', placeholder: 'CF 探针' });
-  const probeURL = textInput(probe.url || '', { placeholder: 'https://ping.example.com', autocomplete: 'off' });
-  const probePanel = textInput(probe.panel_url || '', { placeholder: 'https://ping.example.com/#/', autocomplete: 'off' });
-  const probeURLField = field('探针地址', probeURL, { hint: '填监控面板首页即可；Mote 会自行拼接 /api/servers 或 /api/nodes。' });
-  const probePanelField = field('监控后台地址', probePanel, { hint: '可选，前台「打开监控后台」按钮使用。' });
+  const umamiWebsite = textInput(umami.website_id || '', {
+    placeholder: 'Umami 网站 ID', autocomplete: 'off',
+  });
+  const umamiToken = h('input', {
+    class: 'input', type: 'password', autocomplete: 'new-password',
+    value: umami.token || '',
+  });
+  const umamiUser = textInput(umami.username || '', {
+    placeholder: 'Umami 用户名（可选）', autocomplete: 'username',
+  });
+  const umamiPassword = h('input', {
+    class: 'input', type: 'password', autocomplete: 'new-password',
+    value: umami.password || '',
+  });
+  const uptimeKuma = textInput(stats.uptime_kuma_url || '', {
+    type: 'url', placeholder: 'https://status.example.com/api/status-page/...', autocomplete: 'off',
+  });
 
   function sitePayload() {
     return {
@@ -871,12 +885,22 @@ export async function settingsPage({ ctx }) {
         google_verification: seoGoogleInput.value.trim(),
         bing_verification: seoBingInput.value.trim(),
       },
+      stats: {
+        umami: {
+          base_url: umamiBase.value.trim(),
+          website_id: umamiWebsite.value.trim(),
+          token: umamiToken.value.trim(),
+          username: umamiUser.value.trim(),
+          password: umamiPassword.value,
+        },
+        uptime_kuma_url: uptimeKuma.value.trim(),
+      },
       probe: {
-        enabled: probeEnabled.control.checked,
-        provider: probeProvider.value,
-        label: probeLabel.value.trim(),
-        url: probeURL.value.trim(),
-        panel_url: probePanel.value.trim(),
+        enabled: Boolean(probe.enabled),
+        provider: probe.provider || 'cf',
+        label: probe.label || '',
+        url: probe.url || '',
+        panel_url: probe.panel_url || '',
       },
     };
   }
@@ -903,14 +927,20 @@ export async function settingsPage({ ctx }) {
       }
       setFieldError(wrapper, '');
     }
-    for (const [inputWrap, input, label] of [[probeURLField, probeURL, '探针地址'], [probePanelField, probePanel, '监控后台地址']]) {
+    const statsURLs = [
+      [umamiBase, 'Umami Base URL'],
+      [uptimeKuma, 'Uptime Kuma 状态页'],
+    ];
+    for (const [input, label] of statsURLs) {
       const value = input.value.trim();
       if (value && !isHttpUrl(value)) {
-        setFieldError(inputWrap, '请输入完整的 http(s) 地址。');
         input.focus();
-        return `${label}格式不正确。`;
+        return `${label}必须是完整的 http(s) 地址。`;
       }
-      setFieldError(inputWrap, '');
+    }
+    if ((umamiBase.value.trim() && !umamiWebsite.value.trim()) || (!umamiBase.value.trim() && umamiWebsite.value.trim())) {
+      (umamiBase.value.trim() ? umamiWebsite : umamiBase).focus();
+      return 'Umami Base URL 与 Website ID 需要同时填写。';
     }
     const siteURL = siteURLInput.value.trim();
     if (siteURL && !isHttpOrigin(siteURL)) {
@@ -1017,14 +1047,6 @@ export async function settingsPage({ ctx }) {
     timezone.wrap,
     field('CORS 允许来源', corsInput, { hint: '多个来源用逗号分隔；同源部署通常留空，仅跨域调用 API 时需要。' }),
     field('统计代码', analyticsInput, { hint: '原样注入到公开页面，请只粘贴可信代码。' }),
-    h('h3', { class: 'form-section-title' }, '探针设置'),
-    h('div', { class: 'form-grid' },
-      probeEnabled,
-      field('数据来源', probeProvider, { hint: '两种探针的数据结构不同，按实际使用的面板选择。' })),
-    h('div', { class: 'form-grid' },
-      field('探针名称', probeLabel, { hint: '显示在探针页脚注，最多 40 个字符。' }),
-      probePanelField),
-    probeURLField,
   ], '基本设置已保存');
 
   const postsForm = siteFormCard('文章设置', '列表分页与文章链接别名。', [
@@ -1040,6 +1062,23 @@ export async function settingsPage({ ctx }) {
     defaultCover,
     defaultCoverSection,
   ], '文章设置已保存');
+
+  const statsForm = siteFormCard('数据统计', '由后端代理 Umami API，凭证不会发送到公开前台。未配置时数据看板会优雅降级。', [
+    h('h3', { class: 'form-section-title' }, 'Umami 流量统计'),
+    h('div', { class: 'form-grid' },
+      field('Umami Base URL', umamiBase, { hint: '例如 https://analytics.example.com，可省略末尾 /api。' }),
+      field('Website ID', umamiWebsite, { hint: 'Umami 站点设置中的 Website ID。' })),
+    field('API Token 或 API Key', umamiToken, {
+      hint: '推荐方式。留空则使用下方账号密码登录换取并缓存令牌。',
+    }),
+    h('div', { class: 'form-grid' },
+      field('用户名', umamiUser, { hint: '仅在使用账号密码模式时填写。' }),
+      field('密码', umamiPassword, { hint: '密码只保存在服务端数据库，不会返回给公开页面。' })),
+    h('h3', { class: 'form-section-title' }, 'Uptime Kuma（可选）'),
+    field('状态页 JSON 地址', uptimeKuma, {
+      hint: '可选的外部状态页 API；留空时只展示 Mote 自身「监测」模块的数据。',
+    }),
+  ], '数据统计设置已保存');
 
   const commentsForm = siteFormCard('评论设置', '审核策略与访客验证。', [
     h('div', { class: 'form-grid' }, commentsEnabled, commentsModeration),
@@ -1083,6 +1122,7 @@ export async function settingsPage({ ctx }) {
   const commentsPanel = h('div', { class: 'settings-tab-panel', hidden: true }, commentsForm);
   const brandPanel = h('div', { class: 'settings-tab-panel', hidden: true }, brandForm);
   const seoPanel = h('div', { class: 'settings-tab-panel', hidden: true }, seoForm);
+  const statsPanel = h('div', { class: 'settings-tab-panel', hidden: true }, statsForm);
 
   /* Comment notifications */
   let notification = {};
@@ -2056,6 +2096,7 @@ export async function settingsPage({ ctx }) {
     { label: '评论设置', panel: commentsPanel },
     { label: '品牌信息', panel: brandPanel },
     { label: 'SEO 设置', panel: seoPanel },
+    { label: '数据统计', panel: statsPanel },
     { label: '安全设置', panel: securityPanel },
     { label: '通知设置', panel: notifyPanel },
     { label: '系统', panel: systemPanel },

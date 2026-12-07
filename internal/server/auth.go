@@ -188,6 +188,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	writeOK(w, map[string]any{
 		"admin":      map[string]any{"id": admin.ID, "username": admin.Username},
+		"modules":    s.modulesPayload(),
 		"expires_at": expires,
 	}, nil)
 }
@@ -279,6 +280,7 @@ func (s *Server) handleMFALogin(w http.ResponseWriter, r *http.Request) {
 	}
 	payload := map[string]any{
 		"admin":      map[string]any{"id": admin.ID, "username": admin.Username},
+		"modules":    s.modulesPayload(),
 		"expires_at": expires,
 		"method":     "totp",
 	}
@@ -314,6 +316,7 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 		"kind":          string(info.Kind),
 		"username":      info.Username,
 		"scope":         info.Scope,
+		"modules":       s.modulesPayload(),
 	}
 	if info.Kind == authCookie && info.AdminID > 0 {
 		if st := s.db(); st != nil {

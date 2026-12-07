@@ -224,6 +224,12 @@ func (s *Server) resolveSEO(r *http.Request) seoView {
 		view.Description = "按时间浏览全部文章。"
 		view.Canonical = base + "/archive"
 		return view
+	case "links":
+		view.Section = "links"
+		view.Title = "友链 · " + sc.Title
+		view.Description = "交换友链，发现更多有趣的站点。"
+		view.Canonical = base + "/links"
+		return view
 	case "probe":
 		view.Section = "probe"
 		view.Title = "探针 · " + sc.Title
@@ -724,6 +730,11 @@ func (s *Server) sitemapEntries(r *http.Request, sc SiteConfig) ([]sitemapEntry,
 
 	if latest <= 0 {
 		latest = time.Now().Unix()
+	}
+	if s.moduleEnabled("links") {
+		if links, err := st.PublicLinks(r.Context()); err == nil && len(links) > 0 {
+			appendURL(base+"/links", latest, "0.4")
+		}
 	}
 	appendURL(base+"/", latest, "1.0")
 

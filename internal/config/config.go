@@ -311,6 +311,30 @@ func (c *Config) Path() string { return c.path }
 // UploadsDir is where user media is stored.
 func (c *Config) UploadsDir() string { return filepath.Join(c.DataDir, "uploads") }
 
+// ThemesDir is where external themes live. By convention it sits next to the
+// executable so a downloaded theme can be dropped in beside the binary; when
+// that location is not writable the data directory is used instead. The
+// MOTE_THEMES_DIR environment variable always wins, which is useful for
+// containers and for tests.
+func (c *Config) ThemesDir() string {
+	if raw := strings.TrimSpace(os.Getenv("MOTE_THEMES_DIR")); raw != "" {
+		if abs, err := filepath.Abs(raw); err == nil {
+			return abs
+		}
+		return raw
+	}
+	if exe, err := os.Executable(); err == nil {
+		dir := filepath.Join(filepath.Dir(exe), "themes")
+		if info, err := os.Stat(dir); err == nil && info.IsDir() {
+			return dir
+		}
+		if err := os.MkdirAll(dir, 0o755); err == nil {
+			return dir
+		}
+	}
+	return filepath.Join(c.DataDir, "themes")
+}
+
 // SQLitePath is the default database file used when DSN is empty.
 func (c *Config) SQLitePath() string { return filepath.Join(c.DataDir, "mote.db") }
 

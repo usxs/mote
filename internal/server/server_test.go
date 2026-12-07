@@ -38,6 +38,7 @@ func newTestServer(t *testing.T) *server.Server {
 func newTestServerAt(t *testing.T, adminPath string) *server.Server {
 	t.Helper()
 	t.Setenv("MOTE_DATA_DIR", t.TempDir())
+	t.Setenv("MOTE_THEMES_DIR", t.TempDir())
 	t.Setenv("MOTE_LISTEN", "127.0.0.1:0")
 	t.Setenv("MOTE_ADMIN_PATH", adminPath)
 	cfg, err := config.Load()

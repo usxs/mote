@@ -44,6 +44,23 @@ type SiteConfig struct {
 	BlockedIPs          string      `json:"blocked_ips"`
 	Probe               ProbeConfig `json:"probe"`
 	SEO                 SEOConfig   `json:"seo"`
+	Stats               StatsConfig `json:"stats"`
+}
+
+// StatsConfig holds optional external analytics/status integrations. Secrets are
+// stripped from the public site payload.
+type StatsConfig struct {
+	Umami         UmamiConfig `json:"umami"`
+	UptimeKumaURL string      `json:"uptime_kuma_url"`
+}
+
+// UmamiConfig points the server-side statistics proxy at a Umami instance.
+type UmamiConfig struct {
+	BaseURL   string `json:"base_url"`
+	WebsiteID string `json:"website_id"`
+	Token     string `json:"token"`
+	Username  string `json:"username"`
+	Password  string `json:"password"`
 }
 
 // SEOConfig stores the site-wide search engine and social sharing defaults.
@@ -150,6 +167,12 @@ func (s *Server) siteSettings() (SiteConfig, error) {
 			sc.SEO = seo
 		}
 	}
+	if raw := st.Setting("site.stats", ""); raw != "" {
+		var stats StatsConfig
+		if err := json.Unmarshal([]byte(raw), &stats); err == nil {
+			sc.Stats = stats
+		}
+	}
 	return sc.normalized(), nil
 }
 
@@ -167,6 +190,8 @@ func (sc SiteConfig) normalized() SiteConfig {
 	sc.SiteURL = strings.TrimRight(strings.TrimSpace(sc.SiteURL), "/")
 	sc.Probe = sc.Probe.normalized()
 	sc.SEO = sc.SEO.normalized()
+	sc.Stats.Umami = sc.Stats.Umami.normalized()
+	sc.Stats.UptimeKumaURL = strings.TrimRight(strings.TrimSpace(sc.Stats.UptimeKumaURL), "/")
 	sc.BlockedIPs = strings.TrimSpace(sc.BlockedIPs)
 	if sc.Language == "" {
 		sc.Language = "zh-CN"
@@ -205,7 +230,39 @@ func (sc SiteConfig) normalized() SiteConfig {
 	return sc
 }
 
+func (u UmamiConfig) normalized() UmamiConfig {
+	u.BaseURL = strings.TrimRight(strings.TrimSpace(u.BaseURL), "/")
+	u.WebsiteID = strings.TrimSpace(u.WebsiteID)
+	u.Token = strings.TrimSpace(u.Token)
+	u.Username = strings.TrimSpace(u.Username)
+	// Keep the password verbatim apart from accidental surrounding whitespace.
+	u.Password = strings.TrimSpace(u.Password)
+	return u
+}
+
 func (sc SiteConfig) Validate() error {
+	if u := sc.Stats.Umami; u.BaseURL != "" || u.WebsiteID != "" || u.Token != "" || u.Username != "" || u.Password != "" {
+		if u.BaseURL == "" || u.WebsiteID == "" {
+			return fmt.Errorf("Umami 统计需同时填写 Base URL 与 Website ID")
+		}
+		parsed, err := url.Parse(u.BaseURL)
+		if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+			return fmt.Errorf("Umami Base URL 必须是完整的 http(s) 地址")
+		}
+		if len(u.Token) > 500 || len(u.Username) > 120 || len(u.Password) > 200 {
+			return fmt.Errorf("Umami 认证信息过长")
+		}
+	}
+	if sc.Stats.UptimeKumaURL != "" {
+		parsed, err := url.Parse(sc.Stats.UptimeKumaURL)
+		if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+			return fmt.Errorf("Uptime Kuma 状态页必须是完整的 http(s) 地址")
+		}
+	}
+	return sc.validateLegacy()
+}
+
+func (sc SiteConfig) validateLegacy() error {
 	if len([]rune(sc.Title)) == 0 {
 		return fmt.Errorf("网站名不能为空")
 	}
@@ -319,7 +376,16 @@ func siteSettingsMap(sc SiteConfig) map[string]string {
 		"site.timezone":              sc.Timezone,
 		"site.probe":                 probeSettingsJSON(sc.Probe),
 		"site.seo":                   seoSettingsJSON(sc.SEO),
+		"site.stats":                 statsSettingsJSON(sc.Stats),
 	}
+}
+
+func statsSettingsJSON(stats StatsConfig) string {
+	raw, err := json.Marshal(stats)
+	if err != nil {
+		return "{}"
+	}
+	return string(raw)
 }
 
 func (seo SEOConfig) normalized() SEOConfig {

@@ -131,6 +131,7 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("build server: %w", err)
 	}
+	defer srv.Close()
 
 	handler := http.Handler(srv)
 	if tlsConfig != nil {

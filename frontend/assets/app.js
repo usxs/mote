@@ -1240,7 +1240,7 @@
 
   function activeNavFor(routeName) {
     if (routeName === 'post' || routeName === 'category' || routeName === 'tag' || routeName === 'page') return 'home';
-    if (routeName === 'moments' || routeName === 'probe' || routeName === 'nav' || routeName === 'archive' || routeName === 'search') return routeName;
+    if (routeName === 'moments' || routeName === 'links' || routeName === 'probe' || routeName === 'nav' || routeName === 'archive' || routeName === 'search') return routeName;
     return 'home';
   }
 
@@ -1322,8 +1322,11 @@
       versionEl.textContent = version ? ' · ' + (String(version).charAt(0) === 'v' ? version : 'v' + version) : '';
     }
 
+    var modules = (data && data.modules) || {};
     var probeNav = primaryNav ? primaryNav.querySelector('a[data-nav="probe"]') : null;
-    if (probeNav) probeNav.hidden = !(site.probe && site.probe.enabled);
+    if (probeNav) probeNav.hidden = modules.probe === false || !(site.probe && site.probe.enabled);
+    var linksNav = primaryNav ? primaryNav.querySelector('a[data-nav="links"]') : null;
+    if (linksNav) linksNav.hidden = modules.links === false;
 
     refreshPageMeta();
   }
@@ -1449,6 +1452,7 @@
 
     if (path === '/') return { name: 'home', page: positivePage(params.get('page')), path: path };
     if (path === '/moments') return { name: 'moments', path: path };
+    if (path === '/links') return { name: 'links', path: path };
     if (path === '/probe') return { name: 'probe', path: path };
     if (path === '/nav') return { name: 'nav', path: path };
     if (path === '/archive') return { name: 'archive', path: path };
@@ -1868,6 +1872,18 @@
       '</div></div>';
   }
 
+  function linksSkeleton() {
+    return '<div class="container"><div class="links-page"><div class="sk-page-head">' +
+      '<div class="skeleton sk-line sk-line-sm"></div>' +
+      '<div class="skeleton sk-line sk-line-lg"></div>' +
+      '<div class="skeleton sk-line sk-line-md"></div></div>' +
+      '<div class="sk-grid" style="padding:0">' +
+      '<div class="skeleton sk-item" style="height:96px"></div>' +
+      '<div class="skeleton sk-item" style="height:96px"></div>' +
+      '<div class="skeleton sk-item" style="height:96px"></div>' +
+      '<div class="skeleton sk-item" style="height:96px"></div></div></div></div>';
+  }
+
   function searchSkeleton() {
     return '<div class="search-page"><div class="sk-page-head">' +
       '<div class="skeleton sk-line sk-line-sm"></div>' +
@@ -1900,6 +1916,8 @@
         return articleSkeleton();
       case 'moments':
         return momentsSkeleton();
+      case 'links':
+        return linksSkeleton();
       case 'probe':
         return probeSkeleton();
       case 'nav':
@@ -4309,6 +4327,336 @@
     });
   }
 
+  /* ---------- 友链页 ---------- */
+
+  function buildFriendCard(item) {
+    var url = sanitizeHttpUrl(item.url);
+    var card = el(url ? 'a' : 'div', 'friend-card');
+    if (url) {
+      card.href = url;
+      if (isExternalUrl(url)) {
+        card.target = '_blank';
+        card.rel = 'noopener noreferrer';
+      }
+    }
+
+    var avatar = el('span', 'friend-avatar tone-' + toneFor(item.name || url || ''));
+    avatar.setAttribute('aria-hidden', 'true');
+    avatar.append(el('span', 'friend-avatar-fallback', initialOf(item.name || url || '友')));
+    var iconUrl = assetUrl(item.icon);
+    if (iconUrl) {
+      avatar.classList.add('friend-avatar--has-image');
+      var img = document.createElement('img');
+      img.alt = '';
+      attachImageFallback(img, function () {
+        img.remove();
+        avatar.classList.remove('friend-avatar--has-image');
+      });
+      img.src = iconUrl;
+      avatar.append(img);
+    }
+
+    var body = el('span', 'friend-info');
+    var nameRow = el('span', 'friend-name', item.name || hostOf(url) || '未命名站点');
+    if (url && isExternalUrl(url)) nameRow.append(icon('external', 'external-mark', 12));
+    body.append(nameRow);
+    if (item.description) body.append(el('span', 'friend-desc', item.description));
+    var host = hostOf(url);
+    if (host) body.append(el('span', 'friend-host', host));
+    card.append(avatar, body);
+    return card;
+  }
+
+  function renderLinks(route, ctx) {
+    return apiFetch('/links', { signal: ctx.signal }).then(function (payload) {
+      if (!isCurrent(ctx)) return;
+      var links = Array.isArray(payload.data) ? payload.data : [];
+      var meta = payload.meta || {};
+      var container = el('div', 'container');
+      var page = el('div', 'links-page');
+
+      page.append(pageHead({
+        eyebrow: '朋友',
+        title: '友链',
+        lead: '一些长期关注、彼此欣赏的站点。',
+        count: links.length ? formatNumber(links.length) + ' 位朋友' : '期待第一位朋友'
+      }));
+
+      if (links.length) {
+        var grid = el('div', 'friend-grid');
+        links.forEach(function (item) {
+          grid.append(buildFriendCard(item));
+        });
+        page.append(grid);
+      } else {
+        page.append(el('div', 'friend-empty', '还没有公开的友链，欢迎成为第一位朋友。'));
+      }
+
+      var applySection = el('section', 'friend-apply');
+      var applyHead = el('div', 'friend-apply-head');
+      var applyCopy = el('div');
+      applyCopy.append(el('h2', 'friend-apply-title', '申请友链'));
+      applyCopy.append(el('p', 'friend-apply-lead', '欢迎交换友链。提交后会进入人工审核，通过后自动展示。'));
+      var openButton = el('button', 'button', '申请友链');
+      openButton.type = 'button';
+      openButton.setAttribute('aria-expanded', 'false');
+      applyHead.append(applyCopy, openButton);
+      applySection.append(applyHead);
+
+      var formWrap = el('div', 'friend-form-wrap');
+      setHidden(formWrap, true);
+      var form = el('form', 'friend-form');
+      form.noValidate = true;
+      form.setAttribute('novalidate', 'novalidate');
+
+      var honeypot = el('div', 'friend-honeypot');
+      var honeypotInput = el('input');
+      honeypotInput.type = 'text';
+      honeypotInput.name = 'website';
+      honeypotInput.tabIndex = -1;
+      honeypotInput.autocomplete = 'off';
+      honeypotInput.setAttribute('aria-hidden', 'true');
+      honeypot.append(honeypotInput);
+      form.append(honeypot);
+
+      var nameField = el('div', 'form-field');
+      var nameLabel = el('label', 'form-label', '网站名称');
+      nameLabel.append(el('span', 'optional', '（必填）'));
+      nameLabel.setAttribute('for', 'link-name');
+      var nameInput = el('input', 'form-input');
+      nameInput.id = 'link-name';
+      nameInput.name = 'name';
+      nameInput.type = 'text';
+      nameInput.maxLength = 80;
+      nameInput.autocomplete = 'organization';
+      nameInput.placeholder = '例如：山茶小站';
+      var nameError = el('p', 'form-error');
+      nameError.setAttribute('aria-live', 'polite');
+      nameField.append(nameLabel, nameInput, nameError);
+
+      var urlField = el('div', 'form-field');
+      var urlLabel = el('label', 'form-label', '网站 URL');
+      urlLabel.append(el('span', 'optional', '（必填）'));
+      urlLabel.setAttribute('for', 'link-url');
+      var urlInput = el('input', 'form-input');
+      urlInput.id = 'link-url';
+      urlInput.name = 'url';
+      urlInput.type = 'url';
+      urlInput.maxLength = 500;
+      urlInput.inputMode = 'url';
+      urlInput.autocomplete = 'url';
+      urlInput.placeholder = 'https://example.com';
+      var urlError = el('p', 'form-error');
+      urlError.setAttribute('aria-live', 'polite');
+      urlField.append(urlLabel, urlInput, urlError);
+
+      var iconField = el('div', 'form-field');
+      var iconLabel = el('label', 'form-label', '网站 Icon URL');
+      iconLabel.append(el('span', 'optional', '（选填）'));
+      iconLabel.setAttribute('for', 'link-icon');
+      var iconInput = el('input', 'form-input');
+      iconInput.id = 'link-icon';
+      iconInput.name = 'icon';
+      iconInput.type = 'url';
+      iconInput.maxLength = 500;
+      iconInput.inputMode = 'url';
+      iconInput.placeholder = 'https://example.com/avatar.png';
+      var iconHint = el('p', 'form-hint', '留空或图片加载失败时，将显示网站名称首字。');
+      var iconError = el('p', 'form-error');
+      iconError.setAttribute('aria-live', 'polite');
+      iconField.append(iconLabel, iconInput, iconHint, iconError);
+
+      var emailField = el('div', 'form-field');
+      var emailLabel = el('label', 'form-label', '站长邮箱');
+      emailLabel.append(el('span', 'optional', '（选填）'));
+      emailLabel.setAttribute('for', 'link-email');
+      var emailInput = el('input', 'form-input');
+      emailInput.id = 'link-email';
+      emailInput.name = 'email';
+      emailInput.type = 'email';
+      emailInput.maxLength = 160;
+      emailInput.autocomplete = 'email';
+      emailInput.placeholder = 'you@example.com';
+      var emailHint = el('p', 'form-hint', '仅用于联系，不会在前台展示。');
+      var emailError = el('p', 'form-error');
+      emailError.setAttribute('aria-live', 'polite');
+      emailField.append(emailLabel, emailInput, emailHint, emailError);
+
+      form.append(nameField, urlField, iconField, emailField);
+
+      var captchaEnabled = Boolean(meta.captcha_enabled);
+      var captchaId = '';
+      var captchaInput = null;
+      var captchaQuestion = null;
+      var captchaError = null;
+      var captchaRefresh = null;
+      function loadCaptcha() {
+        if (!captchaEnabled) return;
+        captchaId = '';
+        if (captchaQuestion) captchaQuestion.textContent = '正在加载验证…';
+        if (captchaError) captchaError.textContent = '';
+        apiFetch('/captcha', { cache: 'no-store' }).then(function (res) {
+          if (!isCurrent(ctx)) return;
+          var data = res.data || {};
+          captchaId = data.id || '';
+          if (captchaQuestion) captchaQuestion.textContent = data.question || '';
+        }).catch(function () {
+          if (captchaQuestion) captchaQuestion.textContent = '验证码加载失败';
+          if (captchaError) captchaError.textContent = '验证码加载失败，请点击刷新重试。';
+        });
+      }
+      if (captchaEnabled) {
+        var captchaField = el('div', 'form-field captcha-field');
+        var captchaLabel = el('label', 'form-label', '验证');
+        captchaLabel.append(el('span', 'optional', '（必填）'));
+        var captchaRow = el('div', 'captcha-row');
+        captchaQuestion = el('span', 'captcha-question', '正在加载验证…');
+        captchaInput = el('input', 'form-input captcha-input');
+        captchaInput.type = 'text';
+        captchaInput.autocomplete = 'off';
+        captchaInput.maxLength = 12;
+        captchaInput.placeholder = '答案';
+        captchaInput.setAttribute('aria-label', '验证码答案');
+        captchaRefresh = el('button', 'captcha-refresh', '刷新');
+        captchaRefresh.type = 'button';
+        captchaRefresh.addEventListener('click', loadCaptcha);
+        captchaRow.append(captchaQuestion, captchaInput, captchaRefresh);
+        captchaError = el('p', 'form-error');
+        captchaError.setAttribute('aria-live', 'polite');
+        captchaField.append(captchaLabel, captchaRow, captchaError);
+        form.append(captchaField);
+      }
+
+      var formFooter = el('div', 'form-footer');
+      var submit = el('button', 'button', '提交申请');
+      submit.type = 'submit';
+      var status = el('p', 'form-status');
+      status.setAttribute('role', 'status');
+      status.setAttribute('aria-live', 'polite');
+      formFooter.append(submit, status);
+      form.append(formFooter);
+
+      function clearErrors() {
+        nameError.textContent = '';
+        urlError.textContent = '';
+        iconError.textContent = '';
+        emailError.textContent = '';
+        if (captchaError) captchaError.textContent = '';
+        [nameInput, urlInput, iconInput, emailInput].forEach(function (input) {
+          input.removeAttribute('aria-invalid');
+        });
+      }
+
+      function fail(input, errorEl, message) {
+        errorEl.textContent = message;
+        input.setAttribute('aria-invalid', 'true');
+      }
+
+      form.addEventListener('submit', function (event) {
+        event.preventDefault();
+        clearErrors();
+        status.textContent = '';
+        var name = nameInput.value.trim();
+        var url = urlInput.value.trim();
+        var icon = iconInput.value.trim();
+        var email = emailInput.value.trim();
+        var firstInvalid = null;
+
+        if (!name) {
+          fail(nameInput, nameError, '请填写网站名称。');
+          firstInvalid = firstInvalid || nameInput;
+        } else if (name.length > 80) {
+          fail(nameInput, nameError, '网站名称不能超过 80 个字符。');
+          firstInvalid = firstInvalid || nameInput;
+        }
+        var parsedUrl = null;
+        try { parsedUrl = new URL(url, location.href); } catch (err) { parsedUrl = null; }
+        if (!url) {
+          fail(urlInput, urlError, '请填写网站 URL。');
+          firstInvalid = firstInvalid || urlInput;
+        } else if (!parsedUrl || (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:')) {
+          fail(urlInput, urlError, '请输入有效的 http:// 或 https:// 地址。');
+          firstInvalid = firstInvalid || urlInput;
+        }
+        if (icon) {
+          var parsedIcon = null;
+          try { parsedIcon = new URL(icon, location.href); } catch (err) { parsedIcon = null; }
+          if (!parsedIcon || (parsedIcon.protocol !== 'http:' && parsedIcon.protocol !== 'https:')) {
+            fail(iconInput, iconError, 'Icon 需为有效的 http:// 或 https:// 地址。');
+            firstInvalid = firstInvalid || iconInput;
+          }
+        }
+        if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+          fail(emailInput, emailError, '请输入有效的邮箱地址。');
+          firstInvalid = firstInvalid || emailInput;
+        }
+        if (captchaEnabled) {
+          if (!captchaId || !captchaInput || !captchaInput.value.trim()) {
+            if (captchaError) captchaError.textContent = captchaId ? '请输入验证码。' : '验证码尚未加载，请点击刷新。';
+            firstInvalid = firstInvalid || captchaInput;
+          }
+        }
+        if (firstInvalid) {
+          firstInvalid.focus();
+          return;
+        }
+
+        var body = { name: name, url: url };
+        if (icon) body.icon = icon;
+        if (email) body.email = email;
+        if (honeypotInput.value) body.website = honeypotInput.value;
+        if (captchaEnabled) {
+          body.captcha_id = captchaId;
+          body.captcha_answer = captchaInput.value.trim();
+        }
+
+        submit.disabled = true;
+        var originalLabel = submit.textContent;
+        submit.textContent = '提交中…';
+        status.textContent = '';
+        apiFetch('/links/apply', { method: 'POST', body: body }).then(function () {
+          if (!isCurrent(ctx)) return;
+          form.reset();
+          if (captchaEnabled) loadCaptcha();
+          status.textContent = '已提交，等待站长审核。';
+          status.className = 'form-status form-status--success';
+          formWrap.hidden = true;
+          openButton.hidden = true;
+          var done = el('p', 'friend-form-done', '已提交，等待站长审核。审核通过后会展示在这里。');
+          applySection.append(done);
+        }).catch(function (err) {
+          var message = (err && err.message) || '提交失败，请稍后重试。';
+          status.textContent = message;
+          status.className = 'form-status form-status--error';
+          if (err && err.code === 'invalid_captcha' && captchaEnabled) {
+            loadCaptcha();
+            if (captchaError) captchaError.textContent = message;
+          }
+        }).finally(function () {
+          submit.disabled = false;
+          submit.textContent = originalLabel;
+        });
+      });
+
+      formWrap.append(form);
+      applySection.append(formWrap);
+      openButton.addEventListener('click', function () {
+        var open = formWrap.hidden;
+        formWrap.hidden = !open;
+        openButton.setAttribute('aria-expanded', String(open));
+        openButton.textContent = open ? '收起表单' : '申请友链';
+        if (open) {
+          if (captchaEnabled) loadCaptcha();
+          nameInput.focus();
+        }
+      });
+      page.append(applySection);
+      container.append(page);
+      mainEl.replaceChildren(container);
+      setPageMeta('友链', '朋友们的站点与友链申请。');
+    });
+  }
+
   /* ---------- 搜索页 ---------- */
 
   function searchHrefForItem(item) {
@@ -4645,6 +4993,9 @@
           break;
         case 'moments':
           await renderMoments(ctx);
+          break;
+        case 'links':
+          await renderLinks(route, ctx);
           break;
         case 'probe':
           await renderProbe(ctx);

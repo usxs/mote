@@ -297,6 +297,151 @@ type Stats struct {
 	Media           int64 `json:"media"`
 }
 
+// Link is a friendly-link application or published entry. Email is only ever
+// returned to administrators.
+type Link struct {
+	ID          int64  `json:"id"`
+	Name        string `json:"name"`
+	URL         string `json:"url"`
+	Icon        string `json:"icon"`
+	Email       string `json:"email,omitempty"`
+	Description string `json:"description"`
+	Status      string `json:"status"`
+	SortOrder   int    `json:"sort_order"`
+	CreatedAt   int64  `json:"created_at"`
+	UpdatedAt   int64  `json:"updated_at"`
+}
+
+// PublicLink is the redacted shape served on the public site.
+type PublicLink struct {
+	ID          int64  `json:"id"`
+	Name        string `json:"name"`
+	URL         string `json:"url"`
+	Icon        string `json:"icon"`
+	Description string `json:"description"`
+	SortOrder   int    `json:"sort_order"`
+	CreatedAt   int64  `json:"created_at"`
+}
+
+// LinkInput is the writable link shape.
+type LinkInput struct {
+	Name        string `json:"name"`
+	URL         string `json:"url"`
+	Icon        string `json:"icon"`
+	Email       string `json:"email"`
+	Description string `json:"description"`
+	Status      string `json:"status"`
+	SortOrder   int    `json:"sort_order"`
+}
+
+// Monitor is one HTTP availability check target.
+type Monitor struct {
+	ID            int64   `json:"id"`
+	Name          string  `json:"name"`
+	URL           string  `json:"url"`
+	IntervalSec   int     `json:"interval_sec"`
+	TimeoutSec    int     `json:"timeout_sec"`
+	Enabled       bool    `json:"enabled"`
+	LastStatus    int     `json:"last_status"`
+	IsUp          bool    `json:"is_up"`
+	LastLatencyMS int64   `json:"last_latency_ms"`
+	LastCheckedAt int64   `json:"last_checked_at"`
+	CreatedAt     int64   `json:"created_at"`
+	UpdatedAt     int64   `json:"updated_at"`
+	Uptime24h     float64 `json:"uptime_24h"`
+	Uptime7d      float64 `json:"uptime_7d"`
+	Recent        []int   `json:"recent,omitempty"`
+}
+
+// MonitorInput is the writable monitor shape.
+type MonitorInput struct {
+	Name        string `json:"name"`
+	URL         string `json:"url"`
+	IntervalSec int    `json:"interval_sec"`
+	TimeoutSec  int    `json:"timeout_sec"`
+	Enabled     bool   `json:"enabled"`
+}
+
+// MonitorLog is one check result.
+type MonitorLog struct {
+	ID         int64  `json:"id"`
+	MonitorID  int64  `json:"monitor_id"`
+	StatusCode int    `json:"status_code"`
+	IsUp       bool   `json:"is_up"`
+	LatencyMS  int64  `json:"latency_ms"`
+	ErrorMsg   string `json:"error_msg"`
+	CheckedAt  int64  `json:"checked_at"`
+}
+
+// MonitorUptime aggregates availability for the statistics dashboard.
+type MonitorUptime struct {
+	TotalChecks int64   `json:"total_checks"`
+	UpChecks    int64   `json:"up_checks"`
+	Uptime      float64 `json:"uptime"`
+	AvgLatency  float64 `json:"avg_latency_ms"`
+}
+
+// InsightTotals are the headline numbers of the local statistics dashboard.
+type InsightTotals struct {
+	Posts       int64 `json:"posts"`
+	Words       int64 `json:"words"`
+	Categories  int64 `json:"categories"`
+	Tags        int64 `json:"tags"`
+	Comments    int64 `json:"comments"`
+	Links       int64 `json:"links"`
+	Views       int64 `json:"views"`
+	Drafts      int64 `json:"drafts"`
+	Media       int64 `json:"media"`
+	MonitorUp   int64 `json:"monitor_up"`
+	MonitorDown int64 `json:"monitor_down"`
+}
+
+// MonthCount is a monthly post count bucket.
+type MonthCount struct {
+	Month string `json:"month"`
+	Count int64  `json:"count"`
+}
+
+// YearCount is a yearly post count bucket.
+type YearCount struct {
+	Year  int   `json:"year"`
+	Count int64 `json:"count"`
+}
+
+// NameCount is a generic label/count row used by distributions and rankings.
+type NameCount struct {
+	Name  string `json:"name"`
+	Count int64  `json:"count"`
+}
+
+// TopPost is an article ranking row.
+type TopPost struct {
+	ID       int64  `json:"id"`
+	Title    string `json:"title"`
+	Slug     string `json:"slug"`
+	Views    int64  `json:"views"`
+	Comments int64  `json:"comments"`
+}
+
+// TopCommenter is an active commenter ranking row.
+type TopCommenter struct {
+	Name  string `json:"name"`
+	Count int64  `json:"count"`
+}
+
+// Insights aggregates all local statistics for the admin dashboard.
+type Insights struct {
+	Totals        InsightTotals  `json:"totals"`
+	Monthly       []MonthCount   `json:"monthly"`
+	Yearly        []YearCount    `json:"yearly"`
+	Categories    []NameCount    `json:"categories"`
+	Tags          []NameCount    `json:"tags"`
+	TopPosts      []TopPost      `json:"top_posts"`
+	TopCommented  []TopPost      `json:"top_commented"`
+	TopCommenters []TopCommenter `json:"top_commenters"`
+	Monitor       MonitorUptime  `json:"monitor"`
+}
+
 // SearchResult is a mixed search hit for the public site.
 type SearchResult struct {
 	Type      string `json:"type"` // post | page | moment | nav

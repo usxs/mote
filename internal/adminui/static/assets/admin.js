@@ -6,10 +6,11 @@ import {
   formatNumber, formatDateTime, formatRelative, safeHref, isHttpUrl,
   setButtonBusy, statusBadge, initialOf, passkeySupported, passkeyErrorMessage,
   getPasskeyAssertion, credentialToJSON, setupFloatingLabels,
-} from './js/core.js?v=0.4.11';
-import { contentRoutes } from './js/content.js?v=0.4.11';
-import { navRoutes } from './js/nav.js?v=0.4.11';
-import { systemRoutes } from './js/system.js?v=0.4.11';
+} from './js/core.js?v=0.5.0';
+import { contentRoutes } from './js/content.js?v=0.5.0';
+import { navRoutes } from './js/nav.js?v=0.5.0';
+import { systemRoutes } from './js/system.js?v=0.5.0';
+import { insightRoutes } from './js/insight.js?v=0.5.0';
 
 /* ------------------------------------------------------------------ */
 /* Helpers                                                             */
@@ -223,6 +224,7 @@ function authBrandPanel(subtitle) {
 function completeLogin(res, fallbackUsername = '') {
   const data = res.data || {};
   state.me = data.admin || { username: fallbackUsername || '管理员' };
+  state.me.modules = data.modules || {};
   if (!location.hash || location.hash === '#') {
     history.replaceState(null, '', `${loginPath()}#/dashboard`);
   }
@@ -978,17 +980,55 @@ const NAV_SECTIONS = [
   },
   {
     label: '互动',
-    items: [{ key: 'comments', label: '评论', icon: 'message', href: '#/comments' }],
+    items: [
+      { key: 'comments', label: '评论', icon: 'message', href: '#/comments' },
+      { key: 'links', label: '友链', icon: 'link', href: '#/links', module: 'links' },
+    ],
   },
   {
     label: '媒体',
     items: [{ key: 'media', label: '媒体库', icon: 'image', href: '#/media' }],
   },
   {
+    label: '检测',
+    items: [{
+      key: 'detection',
+      label: '检测',
+      icon: 'monitor',
+      href: '#/detection',
+      modules: ['probe', 'monitor'],
+    }],
+  },
+  {
+    label: '数据',
+    items: [{ key: 'stats', label: '数据统计', icon: 'spark', href: '#/stats', module: 'stats' }],
+  },
+  {
     label: '系统',
-    items: [{ key: 'settings', label: '设置', icon: 'sliders', href: '#/settings' }],
+    items: [
+      { key: 'modules', label: '模块管理', icon: 'grid', href: '#/modules' },
+      { key: 'themes', label: '主题管理', icon: 'sun', href: '#/themes' },
+      { key: 'settings', label: '设置', icon: 'sliders', href: '#/settings' },
+    ],
   },
 ];
+
+function moduleEnabled(id) {
+  if (!id) return true;
+  const modules = state.me && state.me.modules;
+  return !modules || modules[id] !== false;
+}
+
+function navItemVisible(item) {
+  if (Array.isArray(item.modules)) return item.modules.some(moduleEnabled);
+  return moduleEnabled(item.module);
+}
+
+function visibleNavSections() {
+  return NAV_SECTIONS
+    .map((section) => ({ ...section, items: section.items.filter(navItemVisible) }))
+    .filter((section) => section.items.length > 0);
+}
 
 let shell = null;
 let routeToken = 0;
@@ -1007,7 +1047,7 @@ function renderShell() {
           h('strong', { class: 'brand-name' }, brandLabel()),
           h('span', { class: 'brand-sub' }, '管理后台')))),
     h('nav', { class: 'sidebar-nav' },
-      NAV_SECTIONS.map((section) => h('div', { class: 'nav-section' },
+      visibleNavSections().map((section) => h('div', { class: 'nav-section' },
         h('p', { class: 'nav-section-label' }, section.label),
         section.items.map((item) => h('a', {
           class: 'nav-link',
@@ -1147,7 +1187,8 @@ async function renderRoute() {
   const token = ++routeToken;
   const parsed = parseHash();
   const match = matchRoute(parsed.segments);
-  const route = match ? match.route : null;
+  let route = match ? match.route : null;
+  if (route && !navItemVisible(route)) route = null;
 
   const navItem = route ? routeForNav(route.nav) : null;
   shell.titleEl.textContent = route ? route.title : '页面不存在';
@@ -1358,6 +1399,7 @@ const ROUTES = [
   ...contentRoutes,
   ...navRoutes,
   ...systemRoutes,
+  ...insightRoutes,
 ];
 
 let booted = false;
@@ -1390,6 +1432,9 @@ async function boot() {
   booted = true;
   window.addEventListener('mote:unauthorized', onUnauthorized);
   window.addEventListener('hashchange', onHashChange);
+  window.addEventListener('mote:modules-changed', () => {
+    if (state.me && shell) renderShell();
+  });
   document.addEventListener('click', onSkipLinkClick);
   setupFloatingLabels();
 
@@ -1411,6 +1456,7 @@ async function boot() {
       return;
     }
     state.me = data.admin || { username: data.username || '管理员' };
+    state.me.modules = data.modules || {};
     if (!location.hash || location.hash === '#') {
       history.replaceState(null, '', `${location.pathname}${location.search}#/dashboard`);
     }

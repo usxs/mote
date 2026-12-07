@@ -29,6 +29,20 @@ Mote 是一个 **单二进制、零构建前端、开箱即用** 的内容系统
 - 自动生成分页 sitemap、RSS 和 robots.txt；后台可配置搜索引擎验证与索引开关。
 - 支持减少动态效果（`prefers-reduced-motion`），Hero 会以静态版本呈现。
 
+### 模块、主题与友链
+
+- **内置模块开关**：友链、探针、站点监测、数据统计默认开启，可在 **后台 → 系统 → 模块管理** 单独关闭。关闭后侧边栏与前台导航入口同步隐藏，相关页面和 API 返回 404；站点监测的后台调度器会取消并等待退出，重新开启时自动恢复，不会空转。
+- **可换主题**：内置默认主题始终作为兜底；放在 `themes/<theme-id>/` 的外部主题会被自动识别。后台 **主题管理** 支持一键热切换、上传 `.zip` 安装和删除外部主题，切换无需重启。
+- **友链系统**：前台 `/links` 展示已审核友链，提供带验证码/限流/蜜罐的申请表单；后台支持按状态筛选、通过、拒绝、编辑、排序和主动新增。公开接口只返回已通过数据且不包含站长邮箱。
+- **头像降级**：友链图标为空或加载失败时，自动显示与主题一致的首字色块，支持中英文和 Emoji。
+
+### 检测与数据统计
+
+- **检测板块**：后台侧边栏的 **检测** 包含探针与站点监测。站点监测按自定义间隔发起带超时和 User-Agent 的请求，仅 HTTP 200 判定为正常，记录状态码、延迟和错误；支持手动立即检测、24 小时/7 天可用率与状态条。日志只保留最近 7 天。
+- **Umami 流量看板**：后端代理 Umami API 并做 5 分钟内存缓存，支持 API Token 或用户名密码换取 Token；凭证只保存在服务端，前台和公开接口都不会返回。未配置或请求失败时显示友好提示，失败时优先展示缓存数据。
+- **站内数据图表**：文章、字数、分类、标签、评论、友链、浏览量等指标，以及发文趋势、分类占比、热门标签、热门文章、评论排行和活跃评论者，均由本地数据库聚合；图表使用内联 SVG，无第三方 CDN。
+- **可用性概览**：复用站点监测数据展示整体在线率、平均延迟与状态条，也可选填外部 Uptime Kuma 状态页 JSON 地址。
+
 ### 安全与运维
 
 - 单域名同源部署：页面、后台、API、媒体和 RSS 不需要 CORS 或第二个域名。
@@ -87,6 +101,18 @@ docker run -d --name mote \
 
 打开 <http://localhost:8787/>，首次访问会进入初始化向导。
 
+容器内 `/usr/local/bin` 只读，外部主题默认写入 `/data/themes`；也可以显式挂载并设置 `MOTE_THEMES_DIR`：
+
+```bash
+docker run -d --name mote \
+  -p 8787:8787 \
+  -v mote-data:/data \
+  -v mote-themes:/themes \
+  -e MOTE_THEMES_DIR=/themes \
+  -e TZ=Asia/Shanghai \
+  ghcr.io/usxs/mote:latest
+```
+
 也可以使用仓库内的 Compose 配置：
 
 ```bash
@@ -133,6 +159,7 @@ make run          # 开发模式运行，数据写入 ./data
 | `MOTE_DB_DSN` | 空 | MySQL DSN |
 | `MOTE_UPDATE_TOKEN` | 空 | 可选的 GitHub Token，提高 API 限额 |
 | `MOTE_SETUP_TOKEN` | 空 | 可选的初始化向导访问令牌 |
+| `MOTE_THEMES_DIR` | 见下文 | 外部主题目录；未设置时优先使用程序同级的 `themes/`，不可写则回退到数据目录下的 `themes/` |
 | `TZ` | 系统时区 | 站点时区，影响发布时间和瞬间日期分组 |
 
 也可以使用命令行参数 `-data-dir` 和 `-listen`，或直接编辑 `data/config.json`。配置写入采用临时文件 + rename，权限为 `0600`。
@@ -168,10 +195,70 @@ make run          # 开发模式运行，数据写入 ./data
 - 管理 API 仍固定在 `/api/admin/*`，继续执行独立的会话、CSRF、权限和速率限制检查。
 - 如果使用 `MOTE_ADMIN_PATH` 环境变量，后台 UI 会显示为不可修改；需要先移除环境变量再使用页面修改。
 
+## 模块与主题
+
+### 模块管理
+
+内置模块默认开启，可在 **后台 → 系统 → 模块管理** 随时切换：
+
+| 模块 ID | 功能 | 关闭后的行为 |
+| --- | --- | --- |
+| `links` | 友链展示与申请 | 隐藏前台和后台入口，页面及 API 返回 404 |
+| `probe` | 探针页面与数据代理 | 隐藏探针入口，探针页面及 API 返回 404 |
+| `monitor` | HTTP 站点监测 | 隐藏检测入口，停止后台调度器并取消在途检测，API 返回 404 |
+| `stats` | 数据统计看板 | 隐藏统计入口，统计与 Umami 代理 API 返回 404 |
+
+模块状态保存在数据库中，不依赖修改配置文件。关闭模块不会删除已有数据；重新开启后原数据继续可用。
+
+### 主题目录与规范
+
+Mote 始终内置一套默认主题作为兜底。外部主题按以下顺序查找：
+
+1. 环境变量 `MOTE_THEMES_DIR` 指定的目录；
+2. 程序同级的 `themes/`（存在或可创建时）；
+3. 数据目录下的 `themes/`（Docker 或程序目录只读时的回退）。
+
+每个主题一个目录，目录名就是主题 ID：
+
+```text
+themes/
+└── paper/
+    ├── theme.json
+    ├── index.html
+    ├── preview.png
+    └── assets/
+        ├── app.js
+        └── style.css
+```
+
+`theme.json` 示例：
+
+```json
+{
+  "id": "paper",
+  "name": "Paper",
+  "version": "1.0.0",
+  "author": "your-name",
+  "description": "一个米色纸张质感的极简主题",
+  "preview": "preview.png"
+}
+```
+
+规则：
+
+- `id` 必须与目录名一致，只能包含小写字母、数字、点、下划线和短横线，且不能是 `default`。
+- 根目录必须包含 `theme.json` 和 `index.html`；`name` 为空时显示 ID，`version` 为空时视为 `1.0.0`。
+- 主题是纯静态站点，直接从同一域名加载；API 使用同源相对路径（如 `/api/v1/posts`），不要写死域名。
+- `/assets/config.js` 由后端按当前站点动态生成；主题可以引入它读取站点名称、版本和超时配置。
+- 如果 `index.html` 包含 `<main id="main">`，后端会像默认主题一样注入 SSR 正文与 SEO 标签；没有该标记时按普通静态页返回。
+- 外部主题的静态资源使用 `no-cache`，切换主题或更新文件后刷新即可生效；默认主题继续使用长缓存。
+
+在 **后台 → 系统 → 主题管理** 中可以查看、激活和删除外部主题，也可以上传 `.zip` 安装。上传包可以是主题根目录，或只包含一个主题目录的外层目录。安装会校验 Zip Slip 路径穿越、绝对路径、符号链接、文件数量和解压体积；默认限制为压缩包 30MB、单文件 10MB、解压总量 80MB、最多 1000 个文件。删除当前激活主题后自动回退到内置默认主题。
+
 ## 版本与更新
 
-- **当前正式版**：[v0.4.11](https://github.com/usxs/mote/releases/tag/v0.4.11)（2026-12-07）。
-- **发布说明**：见 [CHANGELOG](CHANGELOG.md) 的 `0.4.11` 小节。
+- **最新正式版**：以 [Releases](https://github.com/usxs/mote/releases) 页面为准。
+- **发布说明**：见 [CHANGELOG](CHANGELOG.md)。
 - **Releases**：<https://github.com/usxs/mote/releases>
 - **更新日志**：[CHANGELOG.md](CHANGELOG.md)
 
@@ -195,14 +282,18 @@ make run          # 开发模式运行，数据写入 ./data
 data/
 ├── config.json     # 初始化状态、数据库、管理员入口与退役入口
 ├── mote.db         # SQLite（MySQL 模式下不存在）
-└── uploads/        # 媒体文件，映射到 /media/
+├── uploads/        # 媒体文件，映射到 /media/
+└── themes/         # 外部主题回退目录（未使用 MOTE_THEMES_DIR 或程序同级目录时）
 ```
+
+外部主题不一定在数据目录内：如果使用了 `MOTE_THEMES_DIR` 或程序同级的 `themes/`，请把主题目录一起纳入备份。模块开关、当前激活主题等配置保存在数据库中。
 
 备份：
 
 1. 停止 Mote，或对 SQLite 使用 `sqlite3 mote.db ".backup 'mote-backup.db'"`。
-2. 复制整个 `data/` 目录（包括 `config.json`、数据库和上传文件）。
-3. Docker 用户备份 `mote-data` 卷。
+2. 复制整个 `data/` 目录（包括 `config.json`、数据库、上传文件和可能存在的 `themes/`）。
+3. 复制 `MOTE_THEMES_DIR` 或程序同级的 `themes/`（如果使用）。
+4. Docker 用户备份 `mote-data` 卷以及单独挂载的主题目录。
 
 恢复：停止服务，将备份目录放回 `MOTE_DATA_DIR`，重新启动即可。数据库结构迁移会在启动时自动执行；从旧版本升级前仍建议先做完整备份。
 
@@ -227,8 +318,8 @@ data/
 3. 创建并推送 tag：
 
    ```bash
-   git tag -a v0.4.11 -m "Mote v0.4.11"
-   git push origin v0.4.11
+   git tag -a vX.Y.Z -m "Mote vX.Y.Z"
+   git push origin vX.Y.Z
    ```
 
 4. GitHub Actions 的 `release` 工作流会：
@@ -250,7 +341,7 @@ make build          # ./bin/mote
 make docker         # 构建镜像
 ```
 
-前端与后台没有 Node 构建步骤。修改 `frontend/` 或 `internal/adminui/static/` 后重新编译即可。
+前端与后台没有 Node 构建步骤。修改默认主题 `frontend/` 或后台 `internal/adminui/static/` 后重新编译；只调整站点外观时，可直接在 `themes/` 中开发外部主题并在后台热切换，无需重新编译。新增 Go 代码后请运行 `go test ./...`；修改原生 JS 可用 `node --check` 做语法检查。
 
 ## 项目结构
 
@@ -258,12 +349,14 @@ make docker         # 构建镜像
 cmd/mote/               入口与启动参数
 internal/config/        配置读写、初始化状态、管理员入口校验
 internal/store/         SQLite/MySQL 数据层、迁移与 CRUD
-internal/server/        HTTP API、会话、上传、RSS、向导、版本与入口路由
+internal/server/        HTTP API、模块开关、主题切换、调度器、RSS、向导与入口路由
+internal/theme/         外部主题发现、Zip 安装校验与安全路径检查
 internal/notify/        SMTP 与 Bark 通知
 internal/adminui/       内嵌管理后台（零构建）
 internal/markdown/      Markdown 渲染
 internal/update/        GitHub Release 更新检查
-frontend/               官方公开前端模板（零构建，后端嵌入托管）
+frontend/               内置默认主题（零构建，后端嵌入托管）
+themes/                 可选的外部主题目录（运行时读取，不参与编译）
 api/openapi.yaml        OpenAPI 3.1 契约
 docs/                   文档与演示截图
 scripts/                部署、发布、快照与 Release Notes 工具
@@ -274,7 +367,7 @@ scripts/                部署、发布、快照与 Release Notes 工具
 - `GET /api/v1/openapi.yaml`：完整接口定义。
 - `GET /api/v1/ai-prompt` / `.md`：可直接交给 AI 的前端实现提示词，包含页面与接口约定。
 - 管理端使用 `/api/admin/*`，认证使用 `/api/auth/*`；统一 `{ok,data,meta}` 信封和稳定错误码。
-- 你可以保留官方前端，也可以替换 `frontend/` 后重新构建二进制；后端接口不需要修改。
+- 公开页面、后台、API、媒体和 RSS 全部由同一个进程、同一个域名提供。默认主题内嵌在二进制中；需要自定义外观时，优先通过 `themes/` 外部主题热切换，无需重新编译。若仍要替换默认主题源码，修改 `frontend/` 后重新构建即可，后端接口不需要改动。
 
 ## 贡献与问题反馈
 

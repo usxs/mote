@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/usxs/mote/internal/store"
+	"github.com/usxs/mote/internal/textutil"
 )
 
 // injectMain replaces the boot screen inside the SPA shell with crawler-visible
@@ -55,6 +56,8 @@ func (s *Server) renderMain(r *http.Request, view seoView, sc SiteConfig) string
 		return s.renderArchive(r, sc, view)
 	case "search":
 		return s.renderSearch(r, sc, view)
+	case "links":
+		return s.renderLinks(r, sc)
 	case "probe":
 		return ssrStatePage("探针", "探针", "站点与访问环境的技术信息仅用于诊断，不参与搜索收录。", "/", "返回首页")
 	case "category", "tag":
@@ -262,6 +265,37 @@ func (s *Server) renderNav(r *http.Request, sc SiteConfig) string {
 		body += `</ul></section>`
 	}
 	body += `</div>`
+	return ssrContainer(body)
+}
+
+func (s *Server) renderLinks(r *http.Request, sc SiteConfig) string {
+	st := s.db()
+	if st == nil {
+		return ssrContainer(ssrPageHead("友链", "友链", "交换友链，发现更多有趣的站点。", "") + ssrErrorState())
+	}
+	links, err := st.PublicLinks(r.Context())
+	if err != nil {
+		return ssrContainer(ssrPageHead("友链", "友链", "交换友链，发现更多有趣的站点。", "") + ssrErrorState())
+	}
+	body := ssrPageHead("友链", "友链", "交换友链，发现更多有趣的站点。", fmt.Sprintf("共 %d 个站点", len(links)))
+	if len(links) == 0 {
+		return ssrContainer(body + `<div class="empty-state"><p>这里还没有友链，欢迎申请成为第一个。</p></div>`)
+	}
+	body += `<div class="links-page"><div class="friend-grid">`
+	for i, link := range links {
+		initial := textutil.Initial(link.Name)
+		body += `<a class="friend-card" href="` + ssrEscape(link.URL) + `"` + ssrExternalAttrs(link.URL) + `>`
+		body += `<span class="friend-avatar tone-` + strconv.Itoa(i%6) + `"><span class="friend-avatar-fallback">` + ssrEscape(initial) + `</span>`
+		if link.Icon != "" {
+			body += `<img src="` + ssrEscape(link.Icon) + `" alt="" loading="lazy" referrerpolicy="no-referrer">`
+		}
+		body += `</span><span class="friend-info"><strong class="friend-name">` + ssrEscape(link.Name) + `</strong>`
+		if link.Description != "" {
+			body += `<span class="friend-desc">` + ssrEscape(link.Description) + `</span>`
+		}
+		body += `</span></a>`
+	}
+	body += `</div></div>`
 	return ssrContainer(body)
 }
 

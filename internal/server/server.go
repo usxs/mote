@@ -19,6 +19,7 @@ import (
 
 	"github.com/usxs/mote/internal/config"
 	"github.com/usxs/mote/internal/store"
+	"github.com/usxs/mote/internal/theme"
 	"github.com/usxs/mote/internal/update"
 	"github.com/usxs/mote/internal/version"
 )
@@ -59,11 +60,22 @@ type Server struct {
 	snapshotAt       time.Time
 	loginLimiter     *rateLimiter
 	commentLimiter   *rateLimiter
+	linkLimiter      *rateLimiter
 	unlockLimiter    *rateLimiter
 	setupLimiter     *rateLimiter
 	adminPathLimiter *rateLimiter
 	setupMu          sync.Mutex
 	startedAt        time.Time
+
+	themes *theme.Manager
+
+	monitorSyncMu sync.Mutex
+	monitorCancel context.CancelFunc
+	monitorWG     sync.WaitGroup
+
+	umamiMu    sync.Mutex
+	umamiCache *umamiCacheEntry
+	umamiToken *umamiTokenEntry
 
 	handler http.Handler
 }
@@ -101,16 +113,26 @@ func New(opt Options) (*Server, error) {
 		captchas:         make(map[string]captchaEntry),
 		loginLimiter:     newRateLimiter(10, 10),
 		commentLimiter:   newRateLimiter(20, 5),
+		linkLimiter:      newRateLimiter(10, 5),
 		unlockLimiter:    newRateLimiter(8, 4),
 		setupLimiter:     newRateLimiter(30, 10),
 		adminPathLimiter: newRateLimiter(20, 20),
 		startedAt:        time.Now(),
+		themes:           theme.NewManager(opt.Config.ThemesDir()),
 	}
 	if err := os.MkdirAll(s.uploads, 0o755); err != nil {
 		return nil, fmt.Errorf("create uploads dir: %w", err)
 	}
 	s.handler = s.buildHandler(adminPath)
+	if opt.Store != nil {
+		s.syncMonitorScheduler()
+	}
 	return s, nil
+}
+
+// Close stops background workers. It is safe to call more than once.
+func (s *Server) Close() {
+	s.stopMonitorScheduler()
 }
 
 // ServeHTTP implements http.Handler.
@@ -178,7 +200,9 @@ func (s *Server) buildHandler(adminPath string) http.Handler {
 	mux.HandleFunc("GET /api/v1/site", s.handlePublicSite)
 	mux.HandleFunc("GET /api/v1/snapshot", s.handlePublicSnapshot)
 	mux.HandleFunc("GET /api/v1/captcha", s.handlePublicCaptcha)
-	mux.HandleFunc("GET /api/v1/probe", s.handlePublicProbe)
+	mux.HandleFunc("GET /api/v1/probe", s.requireModule("probe", s.handlePublicProbe))
+	mux.HandleFunc("GET /api/v1/links", s.requireModule("links", s.handlePublicLinks))
+	mux.HandleFunc("POST /api/v1/links/apply", s.requireModule("links", s.handlePublicLinkApply))
 	mux.HandleFunc("GET /api/v1/posts", s.handlePublicPosts)
 	mux.HandleFunc("GET /api/v1/posts/{slug}", s.handlePublicPost)
 	mux.HandleFunc("POST /api/v1/posts/{slug}/unlock", s.handlePublicPostUnlock)
@@ -241,6 +265,11 @@ func (s *Server) buildHandler(adminPath string) http.Handler {
 	mux.HandleFunc("DELETE /api/admin/nav/items/{id}", s.requireAuth(s.handleAdminDeleteNavItem, true))
 	mux.HandleFunc("POST /api/admin/nav/reorder", s.requireAuth(s.handleAdminReorderNav, true))
 
+	mux.HandleFunc("GET /api/admin/links", s.requireAuth(s.requireModule("links", s.handleAdminLinks), false))
+	mux.HandleFunc("POST /api/admin/links", s.requireAuth(s.requireModule("links", s.handleAdminLinks), true))
+	mux.HandleFunc("PUT /api/admin/links/{id}", s.requireAuth(s.requireModule("links", s.handleAdminLink), true))
+	mux.HandleFunc("DELETE /api/admin/links/{id}", s.requireAuth(s.requireModule("links", s.handleAdminLink), true))
+
 	mux.HandleFunc("GET /api/admin/comments", s.requireAuth(s.handleAdminListComments, false))
 	mux.HandleFunc("PUT /api/admin/comments/{id}", s.requireAuth(s.handleAdminUpdateComment, true))
 	mux.HandleFunc("DELETE /api/admin/comments/{id}", s.requireAuth(s.handleAdminDeleteComment, true))
@@ -251,6 +280,27 @@ func (s *Server) buildHandler(adminPath string) http.Handler {
 
 	mux.HandleFunc("GET /api/admin/settings", s.requireAuth(s.handleAdminGetSettings, false))
 	mux.HandleFunc("PUT /api/admin/settings", s.requireAuth(s.handleAdminSaveSettings, true))
+
+	mux.HandleFunc("GET /api/admin/modules", s.requireAuth(s.handleAdminModules, false))
+	mux.HandleFunc("PUT /api/admin/modules", s.requireAuth(s.handleAdminModules, true))
+
+	mux.HandleFunc("GET /api/admin/themes", s.requireAuth(s.handleAdminThemes, false))
+	mux.HandleFunc("POST /api/admin/themes/install", s.requireAuth(s.handleAdminThemeInstall, true))
+	mux.HandleFunc("POST /api/admin/themes/{id}/activate", s.requireAuth(s.handleAdminThemeActivate, true))
+	mux.HandleFunc("DELETE /api/admin/themes/{id}", s.requireAuth(s.handleAdminTheme, true))
+	mux.HandleFunc("GET /api/admin/themes/{id}/preview", s.requireAuth(s.handleAdminThemePreview, false))
+
+	mux.HandleFunc("GET /api/admin/probe", s.requireAuth(s.requireModule("probe", s.handleAdminProbeSettings), false))
+	mux.HandleFunc("PUT /api/admin/probe", s.requireAuth(s.requireModule("probe", s.handleAdminProbeSettings), true))
+	mux.HandleFunc("GET /api/admin/monitors", s.requireAuth(s.requireModule("monitor", s.handleAdminMonitors), false))
+	mux.HandleFunc("POST /api/admin/monitors", s.requireAuth(s.requireModule("monitor", s.handleAdminMonitors), true))
+	mux.HandleFunc("PUT /api/admin/monitors/{id}", s.requireAuth(s.requireModule("monitor", s.handleAdminMonitor), true))
+	mux.HandleFunc("DELETE /api/admin/monitors/{id}", s.requireAuth(s.requireModule("monitor", s.handleAdminMonitor), true))
+	mux.HandleFunc("POST /api/admin/monitors/{id}/check", s.requireAuth(s.requireModule("monitor", s.handleAdminMonitorCheck), true))
+	mux.HandleFunc("GET /api/admin/monitors/{id}/logs", s.requireAuth(s.requireModule("monitor", s.handleAdminMonitorLogs), false))
+
+	mux.HandleFunc("GET /api/admin/insights", s.requireAuth(s.requireModule("stats", s.handleAdminInsights), false))
+	mux.HandleFunc("GET /api/admin/analytics", s.requireAuth(s.requireModule("stats", s.handleAdminAnalytics), false))
 	mux.HandleFunc("GET /api/admin/notify", s.requireAuth(s.handleAdminGetNotify, false))
 	mux.HandleFunc("PUT /api/admin/notify", s.requireAuth(s.handleAdminSaveNotify, true))
 	mux.HandleFunc("POST /api/admin/notify/test", s.requireAuth(s.handleAdminTestNotify, true))
@@ -416,12 +466,18 @@ func (s *Server) configSnapshot() config.Config {
 }
 
 func (s *Server) setStore(st *store.Store) {
+	// Stop checks against the old database before it is closed, then restart
+	// against the new one when the module is enabled.
+	s.stopMonitorScheduler()
 	s.mu.Lock()
 	old := s.st
 	s.st = st
 	s.mu.Unlock()
 	if old != nil && old != st {
 		_ = old.Close()
+	}
+	if st != nil {
+		s.syncMonitorScheduler()
 	}
 }
 
@@ -535,7 +591,7 @@ func renderAdminIndex(data []byte, adminPath string) []byte {
 // extension check must not turn those pages into 404s.
 func isFrontendDocumentPath(p string) bool {
 	switch p {
-	case "/", "/moments", "/nav", "/archive", "/search", "/probe":
+	case "/", "/moments", "/nav", "/archive", "/search", "/probe", "/links":
 		return true
 	}
 	for _, prefix := range []string{"/post/", "/page/", "/tag/", "/category/"} {
@@ -553,7 +609,16 @@ func (s *Server) handleFrontend(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, adminPath+"/setup", http.StatusFound)
 		return
 	}
-	if s.frontend == nil {
+	switch {
+	case r.URL.Path == "/links" && !s.moduleEnabled("links"):
+		http.NotFound(w, r)
+		return
+	case r.URL.Path == "/probe" && !s.moduleEnabled("probe"):
+		http.NotFound(w, r)
+		return
+	}
+	root := s.activeFrontendRoot()
+	if root == nil {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_, _ = fmt.Fprintf(w, `<!doctype html><meta charset="utf-8"><title>Mote</title>
 <body style="font-family:system-ui;max-width:640px;margin:80px auto;padding:0 20px">
@@ -579,7 +644,7 @@ func (s *Server) handleFrontend(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte("window.MOTE_CONFIG = " + mustJSON(s.frontendConfig(r)) + ";\n"))
 		return
 	}
-	data, err := fs.ReadFile(s.frontend, rel)
+	data, err := fs.ReadFile(root, rel)
 	if err != nil {
 		if strings.Contains(path.Base(rel), ".") && !isFrontendDocumentPath("/"+rel) {
 			w.Header().Set("Cache-Control", "no-store")
@@ -587,14 +652,14 @@ func (s *Server) handleFrontend(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		rel = "index.html"
-		data, err = fs.ReadFile(s.frontend, rel)
+		data, err = fs.ReadFile(root, rel)
 		if err != nil {
 			http.NotFound(w, r)
 			return
 		}
 	}
 	w.Header().Set("Content-Type", contentTypeFor(rel))
-	if strings.HasPrefix(rel, "assets/") {
+	if strings.HasPrefix(rel, "assets/") && !s.activeThemeIsExternal() {
 		w.Header().Set("Cache-Control", "public, max-age=3600")
 	} else {
 		w.Header().Set("Cache-Control", "no-cache")

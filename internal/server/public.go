@@ -32,11 +32,14 @@ func (s *Server) publicSitePayload(ctx context.Context) (map[string]any, error) 
 	if err != nil {
 		return nil, err
 	}
-	// Never expose security lists through the public site payload.
+	// Never expose security lists or integration credentials through the public
+	// site payload.
 	publicSite := sc
 	publicSite.BlockedIPs = ""
+	publicSite.Stats = StatsConfig{}
 	payload := map[string]any{
 		"site":        publicSite,
+		"modules":     s.modulesPayload(),
 		"version":     versionPayload(),
 		"initialized": s.configSnapshot().Initialized,
 	}
