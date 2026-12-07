@@ -67,13 +67,21 @@ func (s *Server) handleAdminTestNotify(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
 	defer cancel()
-	values := templateSampleValues()
+	english := s.notificationLanguage() == "en"
+	values := s.templateSampleValues()
 	values["comment_name"] = "Mote"
 	values["recipient_name"] = "Mote"
 	values["comment_content"] = "这是一条通知测试。如果你收到它，说明通知模板与发送配置都已生效。"
 	values["post_title"] = "通知测试"
+	if english {
+		values["comment_content"] = "This is a notification test. If you received it, your templates and delivery settings are working."
+		values["post_title"] = "Notification test"
+	}
 	rendered := s.renderNotification(s.notificationTemplate(sceneCommentNew), values)
 	subject := "【测试】" + rendered.Subject
+	if english {
+		subject = "[Test] " + rendered.Subject
+	}
 	var sent []string
 	if cfg.AdminEmail != "" && cfg.SMTPHost != "" {
 		if err := cfg.SendMail(ctx, notify.Message{
@@ -87,7 +95,11 @@ func (s *Server) handleAdminTestNotify(w http.ResponseWriter, r *http.Request) {
 		sent = append(sent, "email")
 	}
 	if cfg.BarkEnabled {
-		if err := cfg.SendBarkWith(ctx, "【测试】"+rendered.BarkTitle, rendered.BarkBody, rendered.BarkGroup, rendered.BarkIcon, rendered.BarkSound, ""); err != nil {
+		barkTitle := "【测试】" + rendered.BarkTitle
+		if english {
+			barkTitle = "[Test] " + rendered.BarkTitle
+		}
+		if err := cfg.SendBarkWith(ctx, barkTitle, rendered.BarkBody, rendered.BarkGroup, rendered.BarkIcon, rendered.BarkSound, ""); err != nil {
 			s.badRequest(w, "Bark 推送失败："+err.Error())
 			return
 		}
@@ -150,18 +162,29 @@ func (s *Server) notifyNewComment(comment *store.Comment, post *store.Post) {
 	}
 	c := *comment
 	url := s.postURL(post.Slug)
+	english := s.notificationLanguage() == "en"
 	status := "新评论待审核"
+	recipient := "站长"
+	actionLabel := "查看文章与评论"
+	if english {
+		status = "New comment pending"
+		recipient = "Site owner"
+		actionLabel = "Read the post and comment"
+	}
 	if c.Status == "approved" {
 		status = "新评论已发布"
+		if english {
+			status = "New comment published"
+		}
 	}
 	values := map[string]string{
 		"comment_name":    c.Name,
-		"recipient_name":  "站长",
+		"recipient_name":  recipient,
 		"comment_content": c.Content,
 		"post_title":      post.Title,
 		"post_url":        url,
 		"action_url":      url,
-		"action_label":    "查看文章与评论",
+		"action_label":    actionLabel,
 		"status_label":    status,
 	}
 	rendered := s.renderNotification(s.notificationTemplate(sceneCommentNew), values)
@@ -199,6 +222,15 @@ func (s *Server) notifyCommentApproved(comment *store.Comment, post *store.Post)
 		}
 	}
 	url := s.postURL(post.Slug)
+	english := s.notificationLanguage() == "en"
+	actionLabel := "查看文章与评论"
+	statusLabel := "评论已通过"
+	replyLabel := "收到回复"
+	if english {
+		actionLabel = "Read the post and comment"
+		statusLabel = "Comment approved"
+		replyLabel = "New reply"
+	}
 	base := map[string]string{
 		"comment_name":    c.Name,
 		"recipient_name":  c.Name,
@@ -206,8 +238,8 @@ func (s *Server) notifyCommentApproved(comment *store.Comment, post *store.Post)
 		"post_title":      post.Title,
 		"post_url":        url,
 		"action_url":      url,
-		"action_label":    "查看文章与评论",
-		"status_label":    "评论已通过",
+		"action_label":    actionLabel,
+		"status_label":    statusLabel,
 	}
 	go func() {
 		if c.Email != "" {
@@ -219,7 +251,7 @@ func (s *Server) notifyCommentApproved(comment *store.Comment, post *store.Post)
 				values[k] = v
 			}
 			values["recipient_name"] = parent.Name
-			values["status_label"] = "收到回复"
+			values["status_label"] = replyLabel
 			s.sendTemplateMail(cfg, parent.Email, sceneCommentReply, values)
 		}
 	}()
@@ -238,16 +270,28 @@ func (s *Server) notifyLinkReview(link *store.Link, previousStatus, status, reas
 	if !cfg.Enabled || cfg.SMTPHost == "" {
 		return
 	}
+	english := s.notificationLanguage() == "en"
 	scene := sceneLinkApproved
 	statusLabel := "已通过审核"
 	actionLabel := "查看友链页面"
+	if english {
+		statusLabel = "Approved"
+		actionLabel = "View the links page"
+	}
 	if status == "rejected" {
 		scene = sceneLinkRejected
 		statusLabel = "未通过审核"
 		actionLabel = "了解友链规则"
+		if english {
+			statusLabel = "Not approved"
+			actionLabel = "Read the link guidelines"
+		}
 		reason = strings.TrimSpace(reason)
 		if reason == "" {
 			reason = "感谢你的申请。本次暂未通过审核，欢迎在网站内容完善后再次提交。"
+			if english {
+				reason = "Thank you for your application. It was not approved this time; feel free to apply again once the site is more complete."
+			}
 		}
 	}
 	sc, _ := s.siteSettings()

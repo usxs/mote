@@ -64,8 +64,16 @@ func sceneDefinition(scene string) notificationScene {
 }
 
 func emailShell(content string) string {
+	return emailShellFor("zh-CN", content)
+}
+
+func emailShellFor(lang, content string) string {
+	footer := "此邮件由 {{site_name}} 自动发送，请勿直接回复。"
+	if strings.HasPrefix(lang, "en") {
+		footer = "This message was sent automatically by {{site_name}}. Please do not reply."
+	}
 	return `<!doctype html>
-<html lang="zh-CN">
+<html lang="` + lang + `">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{{subject}}</title></head>
 <body style="margin:0;padding:32px 14px;background:#f4efe6;color:#2b2520;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif;line-height:1.7;-webkit-text-size-adjust:100%">
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border-collapse:collapse"><tr><td align="center">
@@ -78,11 +86,18 @@ func emailShell(content string) string {
 <tr><td style="padding:28px 30px 8px">` + content + `</td></tr>
 <tr><td style="padding:18px 30px;background:#faf6ee;border-top:1px solid #eee4d5;color:#a29483;font-size:12px">{{copyright}} · <a href="{{site_url}}" style="color:#8a7c6c;text-decoration:none">{{site_name}}</a></td></tr>
 </table>
-<p style="margin:16px 0 0;color:#a29483;font-size:11px">此邮件由 {{site_name}} 自动发送，请勿直接回复。</p>
+<p style="margin:16px 0 0;color:#a29483;font-size:11px">` + footer + `</p>
 </td></tr></table></body></html>`
 }
 
-func defaultEmailHTML(scene string) string {
+func defaultEmailHTML(lang, scene string) string {
+	if strings.HasPrefix(lang, "en") {
+		return defaultEmailEnglish(scene)
+	}
+	return defaultEmailChinese(scene)
+}
+
+func defaultEmailChinese(scene string) string {
 	eyebrow := `<p style="margin:0 0 16px;color:#b0492d;font-size:12px;font-weight:700;letter-spacing:.12em;text-transform:uppercase">{{status_label}}</p>`
 	button := `<p style="margin:22px 0 4px"><a href="{{action_url}}" style="display:inline-block;padding:11px 20px;border-radius:999px;background:#b0492d;color:#fff8ef;text-decoration:none;font-size:13px;font-weight:600">{{action_label}} →</a></p>`
 	cardOpen := `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:18px 0 0;border-collapse:collapse;background:#f8f3e9;border:1px solid #eee2d1;border-radius:12px"><tr><td style="padding:16px 18px">`
@@ -135,7 +150,75 @@ func defaultEmailHTML(scene string) string {
 	return emailShell(eyebrow + `<h1 style="margin:0 0 12px;font-size:24px">{{subject}}</h1><p style="margin:0;color:#6f6255;font-size:14px">{{site_description}}</p>`)
 }
 
-func defaultBarkTitle(scene string) string {
+func defaultEmailEnglish(scene string) string {
+	eyebrow := `<p style="margin:0 0 16px;color:#b0492d;font-size:12px;font-weight:700;letter-spacing:.12em;text-transform:uppercase">{{status_label}}</p>`
+	button := `<p style="margin:22px 0 4px"><a href="{{action_url}}" style="display:inline-block;padding:11px 20px;border-radius:999px;background:#b0492d;color:#fff8ef;text-decoration:none;font-size:13px;font-weight:600">{{action_label}} →</a></p>`
+	cardOpen := `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:18px 0 0;border-collapse:collapse;background:#f8f3e9;border:1px solid #eee2d1;border-radius:12px"><tr><td style="padding:16px 18px">`
+	cardClose := `</td></tr></table>`
+	label := `style="color:#9b8d7d;font-size:12px;padding:3px 12px 3px 0;white-space:nowrap;vertical-align:top"`
+	value := `style="color:#4a4036;font-size:14px;padding:3px 0;word-break:break-word"`
+	switch scene {
+	case sceneLinkApproved:
+		return emailShellFor("en", eyebrow+`
+<h1 style="margin:0 0 12px;font-size:24px;line-height:1.35;letter-spacing:-.02em">Link approved</h1>
+<p style="margin:0;color:#6f6255;font-size:14px">Hi {{link_name}},</p>
+<p style="margin:10px 0 0;color:#6f6255;font-size:14px">Your link has been approved and is now listed on {{site_name}}. Thank you for your trust and support.</p>`+cardOpen+`
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border-collapse:collapse">
+<tr><td `+label+`>Site</td><td `+value+`><strong>{{link_name}}</strong></td></tr>
+<tr><td `+label+`>URL</td><td `+value+`><a href="{{link_url}}" style="color:#b0492d;text-decoration:none">{{link_url}}</a></td></tr>
+<tr><td `+label+`>Description</td><td `+value+`>{{link_description}}</td></tr>
+</table>`+cardClose+button)
+
+	case sceneLinkRejected:
+		return emailShellFor("en", eyebrow+`
+<h1 style="margin:0 0 12px;font-size:24px;line-height:1.35;letter-spacing:-.02em">Link not approved</h1>
+<p style="margin:0;color:#6f6255;font-size:14px">Hi {{link_name}},</p>
+<p style="margin:10px 0 0;color:#6f6255;font-size:14px">Thank you for applying to exchange links with {{site_name}}. This application was not approved this time. We hope to have another chance in the future.</p>`+cardOpen+`
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border-collapse:collapse">
+<tr><td `+label+`>Site</td><td `+value+`><strong>{{link_name}}</strong></td></tr>
+<tr><td `+label+`>URL</td><td `+value+`><a href="{{link_url}}" style="color:#b0492d;text-decoration:none">{{link_url}}</a></td></tr>
+<tr><td `+label+`>Details</td><td `+value+`>{{reason}}</td></tr>
+</table>`+cardClose+button)
+
+	case sceneCommentNew:
+		return emailShellFor("en", eyebrow+`
+<h1 style="margin:0 0 12px;font-size:24px;line-height:1.35;letter-spacing:-.02em">New comment received</h1>
+<p style="margin:0;color:#6f6255;font-size:14px"><strong style="color:#2b2520">{{comment_name}}</strong> commented on “{{post_title}}”:</p>
+<blockquote style="margin:16px 0 0;padding:16px 18px;background:#f8f3e9;border-left:3px solid #b0492d;border-radius:0 10px 10px 0;color:#4a4036;white-space:pre-wrap;font-size:14px">{{comment_content}}</blockquote>`+button)
+
+	case sceneCommentApproved:
+		return emailShellFor("en", eyebrow+`
+<h1 style="margin:0 0 12px;font-size:24px;line-height:1.35;letter-spacing:-.02em">Your comment is approved</h1>
+<p style="margin:0;color:#6f6255;font-size:14px">Hi {{recipient_name}},</p>
+<p style="margin:10px 0 0;color:#6f6255;font-size:14px">Your comment on “{{post_title}}” has been approved and is now public.</p>
+<blockquote style="margin:16px 0 0;padding:16px 18px;background:#f8f3e9;border-left:3px solid #b0492d;border-radius:0 10px 10px 0;color:#4a4036;white-space:pre-wrap;font-size:14px">{{comment_content}}</blockquote>`+button)
+
+	case sceneCommentReply:
+		return emailShellFor("en", eyebrow+`
+<h1 style="margin:0 0 12px;font-size:24px;line-height:1.35;letter-spacing:-.02em">Someone replied to your comment</h1>
+<p style="margin:0;color:#6f6255;font-size:14px">Hi {{recipient_name}},</p>
+<p style="margin:10px 0 0;color:#6f6255;font-size:14px">There is a new reply in “{{post_title}}”:</p>
+<blockquote style="margin:16px 0 0;padding:16px 18px;background:#f8f3e9;border-left:3px solid #b0492d;border-radius:0 10px 10px 0;color:#4a4036;white-space:pre-wrap;font-size:14px">{{comment_content}}</blockquote>`+button)
+	}
+	return emailShellFor("en", eyebrow+`<h1 style="margin:0 0 12px;font-size:24px">{{subject}}</h1><p style="margin:0;color:#6f6255;font-size:14px">{{site_description}}</p>`)
+}
+
+func defaultBarkTitle(lang, scene string) string {
+	if strings.HasPrefix(lang, "en") {
+		switch scene {
+		case sceneLinkApproved:
+			return "Link approved · {{link_name}}"
+		case sceneLinkRejected:
+			return "Link not approved · {{link_name}}"
+		case sceneCommentNew:
+			return "New comment · {{comment_name}}"
+		case sceneCommentApproved:
+			return "Comment approved · {{post_title}}"
+		case sceneCommentReply:
+			return "New reply · {{post_title}}"
+		}
+		return "{{site_name}} notification"
+	}
 	switch scene {
 	case sceneLinkApproved:
 		return "友链已通过 · {{link_name}}"
@@ -151,7 +234,20 @@ func defaultBarkTitle(scene string) string {
 	return "{{site_name}} 通知"
 }
 
-func defaultBarkBody(scene string) string {
+func defaultBarkBody(lang, scene string) string {
+	if strings.HasPrefix(lang, "en") {
+		switch scene {
+		case sceneLinkApproved:
+			return "{{link_name}} is now listed on {{site_name}}."
+		case sceneLinkRejected:
+			return "{{link_name}}'s link application was not approved: {{reason}}"
+		case sceneCommentNew, sceneCommentReply:
+			return "{{comment_content}}"
+		case sceneCommentApproved:
+			return "{{comment_name}}, your comment on “{{post_title}}” has been approved."
+		}
+		return "{{site_description}}"
+	}
 	switch scene {
 	case sceneLinkApproved:
 		return "{{link_name}} 已加入 {{site_name}} 的友链。"
@@ -167,7 +263,28 @@ func defaultBarkBody(scene string) string {
 	return "{{site_description}}"
 }
 
-func defaultNotificationTemplates() []store.NotificationTemplate {
+func defaultNotificationTemplates(lang string) []store.NotificationTemplate {
+	if strings.HasPrefix(lang, "en") {
+		subjects := map[string]string{
+			sceneLinkApproved:    "Link approved · {{site_name}}",
+			sceneLinkRejected:    "Link not approved · {{site_name}}",
+			sceneCommentNew:      "New comment: {{post_title}}",
+			sceneCommentApproved: "Your comment is approved · {{post_title}}",
+			sceneCommentReply:    "Someone replied to your comment · {{post_title}}",
+		}
+		out := make([]store.NotificationTemplate, 0, len(notificationScenes))
+		for _, def := range notificationScenes {
+			out = append(out, store.NotificationTemplate{
+				Scene:     def.Scene,
+				Subject:   subjects[def.Scene],
+				HTML:      defaultEmailEnglish(def.Scene),
+				BarkTitle: defaultBarkTitle(lang, def.Scene),
+				BarkBody:  defaultBarkBody(lang, def.Scene),
+				BarkGroup: "{{site_name}}",
+			})
+		}
+		return out
+	}
 	subjects := map[string]string{
 		sceneLinkApproved:    "友链审核通过 · {{site_name}}",
 		sceneLinkRejected:    "友链审核未通过 · {{site_name}}",
@@ -180,13 +297,23 @@ func defaultNotificationTemplates() []store.NotificationTemplate {
 		out = append(out, store.NotificationTemplate{
 			Scene:     def.Scene,
 			Subject:   subjects[def.Scene],
-			HTML:      defaultEmailHTML(def.Scene),
-			BarkTitle: defaultBarkTitle(def.Scene),
-			BarkBody:  defaultBarkBody(def.Scene),
+			HTML:      defaultEmailChinese(def.Scene),
+			BarkTitle: defaultBarkTitle(lang, def.Scene),
+			BarkBody:  defaultBarkBody(lang, def.Scene),
 			BarkGroup: "{{site_name}}",
 		})
 	}
 	return out
+}
+
+// notificationLanguage returns the site's configured language, falling back
+// to Chinese while the instance is still being set up.
+func (s *Server) notificationLanguage() string {
+	sc, err := s.siteSettings()
+	if err == nil && strings.HasPrefix(strings.ToLower(sc.Language), "en") {
+		return "en"
+	}
+	return "zh-CN"
 }
 
 func (s *Server) ensureNotificationTemplates(ctx context.Context) {
@@ -194,7 +321,12 @@ func (s *Server) ensureNotificationTemplates(ctx context.Context) {
 	if st == nil {
 		return
 	}
-	for _, tpl := range defaultNotificationTemplates() {
+	// New installs only know their language after the setup wizard. Seeding
+	// before that would permanently store Chinese defaults for an English site.
+	if s.cfg == nil || !s.cfg.Initialized {
+		return
+	}
+	for _, tpl := range defaultNotificationTemplates(s.notificationLanguage()) {
 		if _, err := st.GetNotificationTemplate(ctx, tpl.Scene); err == nil {
 			continue
 		} else if !errors.Is(err, store.ErrNotFound) {
@@ -259,7 +391,30 @@ func (s *Server) baseTemplateValues() map[string]string {
 	}
 }
 
-func templateSampleValues() map[string]string {
+func templateSampleValues(lang string) map[string]string {
+	if strings.HasPrefix(lang, "en") {
+		return map[string]string{
+			"site_name":        "Mote",
+			"site_url":         "https://example.com",
+			"site_description": "A quiet corner of the web",
+			"site_logo_html":   `<span style="display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;border-radius:12px;background:#b0492d;color:#fff8ef;font-size:22px;font-weight:700">M</span>`,
+			"year":             time.Now().Format("2006"),
+			"copyright":        "© " + time.Now().Format("2006") + " Mote",
+			"link_name":        "Camellia Notes",
+			"link_url":         "https://camellia.example",
+			"link_description": "A quiet space for writing.",
+			"reason":           "The site was not consistently reachable. Feel free to apply again once it is stable.",
+			"comment_name":     "Lin",
+			"recipient_name":   "Lin",
+			"comment_content":  "This post answered a question I have had for a long time. Thanks for sharing!",
+			"post_title":       "A life of my own",
+			"post_url":         "https://example.com/post/quiet-life",
+			"action_url":       "https://example.com/links",
+			"action_label":     "View details",
+			"status_label":     "Mote notification",
+			"subject":          "A message from Mote",
+		}
+	}
 	return map[string]string{
 		"site_name":        "Mote",
 		"site_url":         "https://example.com",
@@ -281,6 +436,10 @@ func templateSampleValues() map[string]string {
 		"status_label":     "Mote 通知",
 		"subject":          "来自 Mote 的一封邮件",
 	}
+}
+
+func (s *Server) templateSampleValues() map[string]string {
+	return templateSampleValues(s.notificationLanguage())
 }
 
 type notificationRender struct {
@@ -319,7 +478,7 @@ func (s *Server) notificationTemplate(scene string) store.NotificationTemplate {
 			return *tpl
 		}
 	}
-	for _, tpl := range defaultNotificationTemplates() {
+	for _, tpl := range defaultNotificationTemplates(s.notificationLanguage()) {
 		if tpl.Scene == scene {
 			return tpl
 		}
@@ -346,7 +505,7 @@ func (s *Server) handleAdminNotificationTemplates(w http.ResponseWriter, r *http
 		return
 	}
 	defaults := map[string]store.NotificationTemplate{}
-	for _, tpl := range defaultNotificationTemplates() {
+	for _, tpl := range defaultNotificationTemplates(s.notificationLanguage()) {
 		defaults[tpl.Scene] = tpl
 	}
 	writeOK(w, map[string]any{
@@ -426,7 +585,7 @@ func (s *Server) handleAdminNotificationTemplate(w http.ResponseWriter, r *http.
 	case http.MethodPost:
 		// Reset to the built-in template for this scene.
 		var reset store.NotificationTemplate
-		for _, tpl := range defaultNotificationTemplates() {
+		for _, tpl := range defaultNotificationTemplates(s.notificationLanguage()) {
 			if tpl.Scene == scene {
 				reset = tpl
 			}
@@ -457,7 +616,7 @@ func (s *Server) handleAdminPreviewNotificationTemplate(w http.ResponseWriter, r
 		scene = sceneCommentNew
 	}
 	tpl := req.template(scene)
-	rendered := s.renderNotification(tpl, templateSampleValues())
+	rendered := s.renderNotification(tpl, s.templateSampleValues())
 	writeOK(w, map[string]any{
 		"subject":    rendered.Subject,
 		"html":       rendered.HTML,
