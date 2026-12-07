@@ -207,9 +207,31 @@ function linkPayload(link, patch = {}) {
   };
 }
 
-async function linkStatus(link, status) {
-  await api(`/api/admin/links/${link.id}`, { method: 'PUT', body: linkPayload(link, { status }) });
+async function linkStatus(link, status, reason = '') {
+  const body = linkPayload(link, { status });
+  if (reason) body.reason = reason;
+  await api(`/api/admin/links/${link.id}`, { method: 'PUT', body });
   toast(status === 'approved' ? '友链已通过' : '友链已拒绝', 'success');
+}
+
+function rejectLink(link, onDone) {
+  const reason = h('textarea', {
+    class: 'input', rows: 3, maxlength: '500',
+    placeholder: '可选。会写入拒绝通知邮件，留空则使用默认说明。',
+  });
+  formModal({
+    title: `拒绝「${link.name}」`,
+    submitLabel: '拒绝并通知',
+    danger: true,
+    content: [
+      field('拒绝原因', reason, { hint: '仅当友链填写了站长邮箱且系统已启用邮件通知时发送。' }),
+      h('p', { class: 'field-hint' }, '站长邮箱不会在公开接口中展示。'),
+    ],
+    onSubmit: async () => {
+      await linkStatus(link, 'rejected', reason.value.trim());
+      await onDone();
+    },
+  });
 }
 
 function linkEditor(link = null, onSaved) {
@@ -314,7 +336,7 @@ export async function linksPage({ query }) {
             }) : null,
             link.status !== 'rejected' ? button('', {
               icon: 'x', size: 'sm', variant: 'ghost', title: '拒绝',
-              onClick: async () => { try { await linkStatus(link, 'rejected'); await load(); } catch (err) { toast(err.message, 'error'); } },
+              onClick: () => rejectLink(link, load),
             }) : null,
             button('', {
               icon: 'edit', size: 'sm', variant: 'ghost', title: '编辑',

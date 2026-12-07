@@ -3472,6 +3472,184 @@ a.tag:hover {
   }
 }
 
+/* ---------- 检测页 ---------- */
+
+.detection-tabs {
+  display: flex;
+  gap: 6px;
+  margin: 4px 0 18px;
+  padding: 4px;
+  width: fit-content;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-soft, rgba(127, 127, 127, .05));
+}
+
+.detection-tab {
+  appearance: none;
+  border: 0;
+  border-radius: 999px;
+  padding: 8px 16px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  transition: background .18s ease, color .18s ease;
+}
+
+.detection-tab:hover {
+  color: var(--text);
+}
+
+.detection-tab.is-active {
+  background: var(--surface, var(--bg));
+  color: var(--text);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .08);
+}
+
+.detection-monitor-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.detection-monitor-card {
+  padding: 22px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.detection-monitor-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+.detection-monitor-identity {
+  min-width: 0;
+}
+
+.detection-monitor-identity h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.detection-monitor-url {
+  display: inline-block;
+  margin-top: 4px;
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-decoration: none;
+}
+
+.detection-monitor-url:hover {
+  color: var(--text);
+}
+
+.detection-monitor-state {
+  flex: 0 0 auto;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: color-mix(in srgb, #2f7d4f 12%, transparent);
+  color: #2f7d4f;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.detection-monitor-state i {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.detection-monitor-state[data-state="down"] {
+  background: color-mix(in srgb, #b91c1c 12%, transparent);
+  color: #b91c1c;
+}
+
+.detection-monitor-state[data-state="idle"] {
+  background: color-mix(in srgb, #9a6a24 12%, transparent);
+  color: #9a6a24;
+}
+
+.detection-monitor-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 18px;
+}
+
+.detection-monitor-metrics small,
+.detection-monitor-metrics strong {
+  display: block;
+}
+
+.detection-monitor-metrics small {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.detection-monitor-metrics strong {
+  margin-top: 3px;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.detection-monitor-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 26px;
+  margin-top: 18px;
+}
+
+.detection-monitor-bars i {
+  flex: 1 1 0;
+  min-width: 2px;
+  height: 100%;
+  border-radius: 2px;
+  background: #2f7d4f;
+  opacity: .85;
+}
+
+.detection-monitor-bars i[data-up="false"] {
+  background: #b91c1c;
+  opacity: .75;
+}
+
+.detection-monitor-nodata {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.detection-monitor-foot {
+  margin-top: 10px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+@media (max-width: 640px) {
+  .detection-monitor-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .detection-monitor-heading {
+    flex-direction: column;
+    gap: 8px;
+  }
+}
+
 /* ---------- 离线缓存提示 ---------- */
 
 .offline-notice {

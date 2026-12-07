@@ -208,6 +208,47 @@ func (s *Store) Migrate(ctx context.Context) error {
 		if _, err := s.db.ExecContext(ctx, `INSERT INTO schema_migrations (version, applied_at) VALUES (5, ?)`, time.Now().Unix()); err != nil {
 			return fmt.Errorf("record schema version 5: %w", err)
 		}
+		current = 5
+	}
+	if current < 6 {
+		if err := s.migrateV6(ctx); err != nil {
+			return err
+		}
+		if _, err := s.db.ExecContext(ctx, `INSERT INTO schema_migrations (version, applied_at) VALUES (6, ?)`, time.Now().Unix()); err != nil {
+			return fmt.Errorf("record schema version 6: %w", err)
+		}
+	}
+	return nil
+}
+
+// migrateV6 adds editable notification templates for email and Bark.
+func (s *Store) migrateV6(ctx context.Context) error {
+	table := `CREATE TABLE IF NOT EXISTS notification_templates (
+		scene TEXT PRIMARY KEY,
+		subject TEXT NOT NULL DEFAULT '',
+		html TEXT NOT NULL DEFAULT '',
+		bark_title TEXT NOT NULL DEFAULT '',
+		bark_body TEXT NOT NULL DEFAULT '',
+		bark_group TEXT NOT NULL DEFAULT '',
+		bark_icon TEXT NOT NULL DEFAULT '',
+		bark_sound TEXT NOT NULL DEFAULT '',
+		updated_at INTEGER NOT NULL DEFAULT 0
+	)`
+	if s.dialect == "mysql" {
+		table = `CREATE TABLE IF NOT EXISTS notification_templates (
+			scene VARCHAR(80) PRIMARY KEY,
+			subject TEXT NULL,
+			html LONGTEXT NULL,
+			bark_title TEXT NULL,
+			bark_body TEXT NULL,
+			bark_group VARCHAR(191) NOT NULL DEFAULT '',
+			bark_icon VARCHAR(500) NOT NULL DEFAULT '',
+			bark_sound VARCHAR(191) NOT NULL DEFAULT '',
+			updated_at BIGINT NOT NULL DEFAULT 0
+		) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`
+	}
+	if _, err := s.db.ExecContext(ctx, table); err != nil {
+		return fmt.Errorf("create notification_templates: %w", err)
 	}
 	return nil
 }

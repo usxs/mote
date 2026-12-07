@@ -230,11 +230,11 @@ func (s *Server) resolveSEO(r *http.Request) seoView {
 		view.Description = "交换友链，发现更多有趣的站点。"
 		view.Canonical = base + "/links"
 		return view
-	case "probe":
-		view.Section = "probe"
-		view.Title = "探针 · " + sc.Title
-		view.Description = "站点与访问环境的技术信息。"
-		view.Canonical = base + "/probe"
+	case "detection", "probe":
+		view.Section = "detection"
+		view.Title = "检测 · " + sc.Title
+		view.Description = "服务器运行状况与站点 HTTP 可用性一览。"
+		view.Canonical = base + "/detection"
 		view.NoIndex = true
 		return view
 	case "search":

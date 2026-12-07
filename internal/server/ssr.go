@@ -58,8 +58,8 @@ func (s *Server) renderMain(r *http.Request, view seoView, sc SiteConfig) string
 		return s.renderSearch(r, sc, view)
 	case "links":
 		return s.renderLinks(r, sc)
-	case "probe":
-		return ssrStatePage("探针", "探针", "站点与访问环境的技术信息仅用于诊断，不参与搜索收录。", "/", "返回首页")
+	case "detection":
+		return ssrStatePage("检测", "检测", "服务器运行状况与站点 HTTP 200 可用性一览，数据每 30 秒刷新。", "/", "返回首页")
 	case "category", "tag":
 		return s.renderPostListPage(r, view, sc)
 	default:

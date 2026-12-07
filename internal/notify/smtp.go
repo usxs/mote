@@ -199,22 +199,35 @@ type BarkMessage struct {
 	Group     string `json:"group,omitempty"`
 	Level     string `json:"level,omitempty"`
 	URL       string `json:"url,omitempty"`
+	Icon      string `json:"icon,omitempty"`
+	Sound     string `json:"sound,omitempty"`
 	IsArchive int    `json:"isArchive,omitempty"`
 }
 
 // SendBark pushes a notification through a Bark-compatible server.
 func (c Config) SendBark(ctx context.Context, title, body, url string) error {
+	return c.SendBarkWith(ctx, title, body, url, "", "", "")
+}
+
+// SendBarkWith pushes a notification with optional per-message parameters. An
+// empty group falls back to the configured default group.
+func (c Config) SendBarkWith(ctx context.Context, title, body, url, group, icon, sound string) error {
 	c = c.Normalized()
 	if !c.Enabled || !c.BarkEnabled || c.BarkDeviceKey == "" {
 		return nil
+	}
+	if strings.TrimSpace(group) == "" {
+		group = c.BarkGroup
 	}
 	payload := BarkMessage{
 		DeviceKey: c.BarkDeviceKey,
 		Title:     title,
 		Body:      body,
-		Group:     c.BarkGroup,
+		Group:     group,
 		Level:     "active",
 		URL:       url,
+		Icon:      strings.TrimSpace(icon),
+		Sound:     strings.TrimSpace(sound),
 		IsArchive: 1,
 	}
 	raw, err := json.Marshal(payload)

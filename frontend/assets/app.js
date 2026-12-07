@@ -1240,7 +1240,7 @@
 
   function activeNavFor(routeName) {
     if (routeName === 'post' || routeName === 'category' || routeName === 'tag' || routeName === 'page') return 'home';
-    if (routeName === 'moments' || routeName === 'links' || routeName === 'probe' || routeName === 'nav' || routeName === 'archive' || routeName === 'search') return routeName;
+    if (routeName === 'moments' || routeName === 'links' || routeName === 'detection' || routeName === 'nav' || routeName === 'archive' || routeName === 'search') return routeName;
     return 'home';
   }
 
@@ -1323,8 +1323,8 @@
     }
 
     var modules = (data && data.modules) || {};
-    var probeNav = primaryNav ? primaryNav.querySelector('a[data-nav="probe"]') : null;
-    if (probeNav) probeNav.hidden = modules.probe === false || !(site.probe && site.probe.enabled);
+    var detectionNav = primaryNav ? primaryNav.querySelector('a[data-nav="detection"]') : null;
+    if (detectionNav) detectionNav.hidden = !detectionModules(site, modules).any;
     var linksNav = primaryNav ? primaryNav.querySelector('a[data-nav="links"]') : null;
     if (linksNav) linksNav.hidden = modules.links === false;
 
@@ -1393,7 +1393,7 @@
     var seo = site.seo || {};
     var canonical = canonicalHref();
     var noindex = Boolean(site.private) || seo.allow_indexing === false
-      || route.name === 'notfound' || route.name === 'search' || route.name === 'probe';
+      || route.name === 'notfound' || route.name === 'search' || route.name === 'detection';
 
     if (canonical) {
       var link = document.head.querySelector('link[rel="canonical"]');
@@ -1453,7 +1453,7 @@
     if (path === '/') return { name: 'home', page: positivePage(params.get('page')), path: path };
     if (path === '/moments') return { name: 'moments', path: path };
     if (path === '/links') return { name: 'links', path: path };
-    if (path === '/probe') return { name: 'probe', path: path };
+    if (path === '/detection' || path === '/probe') return { name: 'detection', path: path };
     if (path === '/nav') return { name: 'nav', path: path };
     if (path === '/archive') return { name: 'archive', path: path };
     if (path === '/search') return { name: 'search', q: (params.get('q') || '').trim(), path: path };
@@ -1918,7 +1918,7 @@
         return momentsSkeleton();
       case 'links':
         return linksSkeleton();
-      case 'probe':
+      case 'detection':
         return probeSkeleton();
       case 'nav':
         return navSkeleton();
@@ -3991,9 +3991,7 @@
   }
 
   async function loadProbe(ctx, content, panelLink, refreshBtn) {
-    clearProbeTimer();
-    if (!isCurrent(ctx) || !state.route || state.route.name !== 'probe') return;
-    refreshBtn.disabled = true;
+    if (!isCurrent(ctx) || !state.route || state.route.name !== 'detection') return;
     try {
       var payload = await apiFetch('/probe?t=' + Date.now(), { cache: 'no-store', signal: ctx.signal });
       if (!isCurrent(ctx)) return;
@@ -4026,42 +4024,207 @@
       if (err && err.name === 'AbortError') return;
       if (!isCurrent(ctx)) return;
       probeMessage(content, '暂时无法读取服务器状态，请稍后重试。');
-    } finally {
-      if (isCurrent(ctx) && state.route && state.route.name === 'probe') {
-        refreshBtn.disabled = false;
-        probeTimer = setTimeout(function () {
-          loadProbe(ctx, content, panelLink, refreshBtn);
-        }, 30000);
-      }
     }
   }
 
-  async function renderProbe(ctx) {
+  function detectionModules(site, modules) {
+    modules = modules || {};
+    var probe = modules.probe !== false && Boolean(site && site.probe && site.probe.enabled);
+    var monitor = modules.monitor !== false;
+    return { probe: probe, monitor: monitor, any: probe || monitor };
+  }
+
+  function monitorStatus(monitor) {
+    if (monitor.is_up === true) return { key: 'up', text: '在线' };
+    if (Number(monitor.last_checked_at) > 0) return { key: 'down', text: '离线' };
+    return { key: 'idle', text: '等待检测' };
+  }
+
+  function formatMonitorLatency(value) {
+    var ms = Number(value);
+    return Number.isFinite(ms) && ms >= 0 ? Math.round(ms) + ' ms' : '--';
+  }
+
+  function formatUptime(value) {
+    var n = Number(value);
+    if (!Number.isFinite(n) || n <= 0) return '--';
+    return (Math.round(n * 100) / 100).toString().replace(/\.0+$/, '') + '%';
+  }
+
+  function buildMonitorCard(monitor) {
+    var card = el('article', 'detection-monitor-card');
+    var status = monitorStatus(monitor);
+    var heading = el('div', 'detection-monitor-heading');
+    var identity = el('div', 'detection-monitor-identity');
+    identity.append(el('h2', null, monitor.name || '未命名监测'));
+    var url = el('a', 'detection-monitor-url', monitor.url || '');
+    if (monitor.url) {
+      url.href = monitor.url;
+      url.target = '_blank';
+      url.rel = 'noopener noreferrer nofollow';
+    }
+    identity.append(url);
+    var pill = el('span', 'detection-monitor-state');
+    pill.setAttribute('data-state', status.key);
+    pill.append(el('i'));
+    pill.append(document.createTextNode(status.text));
+    heading.append(identity, pill);
+    card.append(heading);
+
+    var metrics = el('div', 'detection-monitor-metrics');
+    [
+      ['最近延迟', formatMonitorLatency(monitor.last_latency_ms)],
+      ['24 小时可用率', formatUptime(monitor.uptime_24h)],
+      ['7 天可用率', formatUptime(monitor.uptime_7d)],
+      ['最近检测', Number(monitor.last_checked_at) > 0 ? formatDateTime(Number(monitor.last_checked_at)) : '尚未检测']
+    ].forEach(function (item) {
+      var cell = el('div');
+      cell.append(el('small', null, item[0]));
+      cell.append(el('strong', null, item[1]));
+      metrics.append(cell);
+    });
+    card.append(metrics);
+
+    var recent = Array.isArray(monitor.recent) ? monitor.recent : [];
+    var bars = el('div', 'detection-monitor-bars');
+    if (!recent.length) {
+      bars.append(el('span', 'detection-monitor-nodata', '暂无检测记录'));
+    } else {
+      recent.slice(-30).forEach(function (value) {
+        var bar = el('i');
+        bar.setAttribute('data-up', value === 1 ? 'true' : 'false');
+        bar.title = value === 1 ? '正常' : '异常';
+        bars.append(bar);
+      });
+    }
+    card.append(bars);
+    card.append(el('div', 'detection-monitor-foot', '仅展示 HTTP 200 视为在线的检测结果 · 数据每 30 秒刷新'));
+    return card;
+  }
+
+  function renderMonitorOverview(content, monitors) {
+    var up = monitors.filter(function (m) { return m.is_up === true; }).length;
+    var overview = el('div', 'probe-overview');
+    var summary = el('strong');
+    var dot = el('i');
+    dot.setAttribute('data-state', monitors.length && up === monitors.length ? 'true' : (up ? 'warn' : 'false'));
+    summary.append(dot, document.createTextNode(up + ' / ' + monitors.length + ' 个站点在线'));
+    overview.append(summary, el('span', null, 'HTTP 200 可用性监测 · 每 30 秒自动更新'));
+    var list = el('div', 'detection-monitor-list');
+    monitors.forEach(function (monitor) { list.append(buildMonitorCard(monitor || {})); });
+    content.replaceChildren(overview, list);
+  }
+
+  async function loadMonitorPanel(ctx, content) {
+    try {
+      var payload = await apiFetch('/monitors?t=' + Date.now(), { cache: 'no-store', signal: ctx.signal });
+      if (!isCurrent(ctx)) return;
+      var monitors = Array.isArray(payload.data && payload.data.monitors) ? payload.data.monitors : [];
+      if (!monitors.length) {
+        probeMessage(content, '还没有添加站点监测。可在后台「检测」中添加需要监测的网址。');
+        return;
+      }
+      renderMonitorOverview(content, monitors);
+    } catch (err) {
+      if (err && err.name === 'AbortError') return;
+      if (!isCurrent(ctx)) return;
+      probeMessage(content, '暂时无法读取站点监测数据，请稍后重试。');
+    }
+  }
+
+  async function loadDetection(ctx, ui) {
     clearProbeTimer();
-    var container = el('div', 'container probe-page');
-    var content = el('div', 'probe-content');
+    if (!isCurrent(ctx) || !state.route || state.route.name !== 'detection') return;
+    ui.refreshBtn.disabled = true;
+    var tasks = [];
+    if (ui.showProbe) tasks.push(loadProbe(ctx, ui.probeContent, ui.panelLink, ui.refreshBtn));
+    if (ui.showMonitor) tasks.push(loadMonitorPanel(ctx, ui.monitorContent));
+    await Promise.allSettled(tasks);
+    if (isCurrent(ctx) && state.route && state.route.name === 'detection') {
+      ui.refreshBtn.disabled = false;
+      probeTimer = setTimeout(function () {
+        loadDetection(ctx, ui);
+      }, 30000);
+    }
+  }
+
+  async function renderDetection(ctx) {
+    clearProbeTimer();
+    var site = (state.site && state.site.site) || {};
+    var modules = (state.site && state.site.modules) || {};
+    var visible = detectionModules(site, modules);
+    var container = el('div', 'container probe-page detection-page');
     var panelLink = el('a', 'probe-panel-link', '打开监控后台 ↗');
     panelLink.target = '_blank';
     panelLink.rel = 'noopener noreferrer';
     panelLink.hidden = true;
     var refreshBtn = actionButton('刷新', function () {
-      loadProbe(ctx, content, panelLink, refreshBtn);
+      loadDetection(ctx, ui);
     }, true, true);
-    refreshBtn.setAttribute('aria-label', '刷新服务器状态');
+    refreshBtn.setAttribute('aria-label', '刷新检测数据');
 
     container.append(pageHead({
       eyebrow: '状态',
-      title: '探针',
-      lead: '服务器运行状况一览。',
+      title: '检测',
+      lead: '服务器运行状况与站点 HTTP 可用性一览。',
       actions: [panelLink, refreshBtn]
-    }), content);
+    }));
     mainEl.replaceChildren(container);
-    setPageMeta('探针', '服务器运行状况一览。');
+    setPageMeta('检测', '服务器运行状况与站点 HTTP 可用性一览。');
+
+    if (!visible.any) {
+      var disabled = el('div', 'empty-state');
+      disabled.append(el('p', null, '检测功能未启用。可在后台模块设置中开启探针或站点监测。'));
+      container.append(disabled);
+      return;
+    }
+
+    var probeContent = el('div', 'probe-content');
+    var monitorContent = el('div', 'probe-content');
+    var ui = {
+      showProbe: visible.probe,
+      showMonitor: visible.monitor,
+      probeContent: probeContent,
+      monitorContent: monitorContent,
+      panelLink: panelLink,
+      refreshBtn: refreshBtn
+    };
+
+    if (visible.probe && visible.monitor) {
+      var tabs = el('div', 'detection-tabs');
+      tabs.setAttribute('role', 'tablist');
+      var probeTab = el('button', 'detection-tab', '服务器探针');
+      var monitorTab = el('button', 'detection-tab', '站点监测');
+      probeTab.type = 'button';
+      monitorTab.type = 'button';
+      probeTab.setAttribute('role', 'tab');
+      monitorTab.setAttribute('role', 'tab');
+      function selectTab(name) {
+        var probeActive = name === 'probe';
+        probeTab.setAttribute('aria-selected', probeActive ? 'true' : 'false');
+        monitorTab.setAttribute('aria-selected', probeActive ? 'false' : 'true');
+        probeTab.classList.toggle('is-active', probeActive);
+        monitorTab.classList.toggle('is-active', !probeActive);
+        probeContent.hidden = !probeActive;
+        monitorContent.hidden = probeActive;
+      }
+      probeTab.addEventListener('click', function () { selectTab('probe'); });
+      monitorTab.addEventListener('click', function () { selectTab('monitor'); });
+      tabs.append(probeTab, monitorTab);
+      container.append(tabs);
+      selectTab(state.route.path === '/probe' ? 'probe' : 'probe');
+      container.append(probeContent, monitorContent);
+    } else if (visible.probe) {
+      container.append(probeContent);
+    } else {
+      container.append(monitorContent);
+    }
 
     var loading = el('div', 'empty-state');
-    loading.append(el('p', null, '正在读取服务器状态…'));
-    content.append(loading);
-    loadProbe(ctx, content, panelLink, refreshBtn);
+    loading.append(el('p', null, '正在读取检测数据…'));
+    if (visible.probe) probeContent.append(loading.cloneNode(true));
+    if (visible.monitor) monitorContent.append(loading.cloneNode(true));
+    loadDetection(ctx, ui);
   }
 
   /* ---------- 导航页 ---------- */
@@ -4997,8 +5160,8 @@
         case 'links':
           await renderLinks(route, ctx);
           break;
-        case 'probe':
-          await renderProbe(ctx);
+        case 'detection':
+          await renderDetection(ctx);
           break;
         case 'nav':
           await renderNav(route, ctx);

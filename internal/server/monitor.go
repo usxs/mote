@@ -376,3 +376,34 @@ func (s *Server) handleAdminProbeSettings(w http.ResponseWriter, r *http.Request
 		writeFail(w, http.StatusMethodNotAllowed, "method_not_allowed", "方法不允许")
 	}
 }
+
+// ---------------- Public read-only API ----------------
+
+// handlePublicMonitors exposes the same decorated monitor rows the admin UI
+// uses, but only for enabled monitors and without any write capability.
+func (s *Server) handlePublicMonitors(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", "GET")
+		writeFail(w, http.StatusMethodNotAllowed, "method_not_allowed", "方法不允许")
+		return
+	}
+	st := s.requireStore(w)
+	if st == nil {
+		return
+	}
+	all, err := st.ListMonitors(r.Context())
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	monitors := make([]store.Monitor, 0, len(all))
+	for _, m := range all {
+		if m.Enabled {
+			monitors = append(monitors, m)
+		}
+	}
+	writeOK(w, map[string]any{
+		"monitors":   monitors,
+		"updated_at": time.Now().Unix(),
+	}, nil)
+}

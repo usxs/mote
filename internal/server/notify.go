@@ -2,8 +2,6 @@ package server
 
 import (
 	"context"
-	"fmt"
-	"html"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -69,12 +67,19 @@ func (s *Server) handleAdminTestNotify(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
 	defer cancel()
+	values := templateSampleValues()
+	values["comment_name"] = "Mote"
+	values["recipient_name"] = "Mote"
+	values["comment_content"] = "这是一条通知测试。如果你收到它，说明通知模板与发送配置都已生效。"
+	values["post_title"] = "通知测试"
+	rendered := s.renderNotification(s.notificationTemplate(sceneCommentNew), values)
+	subject := "【测试】" + rendered.Subject
 	var sent []string
 	if cfg.AdminEmail != "" && cfg.SMTPHost != "" {
 		if err := cfg.SendMail(ctx, notify.Message{
 			To:      cfg.AdminEmail,
-			Subject: "Mote 通知测试",
-			HTML:    `<p>这是一封来自 Mote 的测试邮件。</p><p>如果你收到它，SMTP 配置是正确的。</p>`,
+			Subject: subject,
+			HTML:    rendered.HTML,
 		}); err != nil {
 			s.badRequest(w, "邮件发送失败："+err.Error())
 			return
@@ -82,7 +87,7 @@ func (s *Server) handleAdminTestNotify(w http.ResponseWriter, r *http.Request) {
 		sent = append(sent, "email")
 	}
 	if cfg.BarkEnabled {
-		if err := cfg.SendBark(ctx, "Mote 通知测试", "Bark 推送配置正确。", ""); err != nil {
+		if err := cfg.SendBarkWith(ctx, "【测试】"+rendered.BarkTitle, rendered.BarkBody, rendered.BarkGroup, rendered.BarkIcon, rendered.BarkSound, ""); err != nil {
 			s.badRequest(w, "Bark 推送失败："+err.Error())
 			return
 		}
@@ -93,6 +98,45 @@ func (s *Server) handleAdminTestNotify(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeOK(w, map[string]any{"sent": sent}, nil)
+}
+
+func (s *Server) postURL(slug string) string {
+	sc, _ := s.siteSettings()
+	base := strings.TrimRight(sc.SiteURL, "/")
+	if base == "" {
+		return "/post/" + slug
+	}
+	return base + "/post/" + slug
+}
+
+func initialRune(value string) string {
+	for _, r := range value {
+		return string(r)
+	}
+	return "M"
+}
+
+func truncateRunes(s string, limit int) string {
+	runes := []rune(strings.TrimSpace(s))
+	if len(runes) <= limit {
+		return string(runes)
+	}
+	return string(runes[:limit]) + "…"
+}
+
+func (s *Server) sendTemplateMail(cfg notify.Config, to, scene string, values map[string]string) {
+	if !cfg.Enabled || cfg.SMTPHost == "" || strings.TrimSpace(to) == "" {
+		return
+	}
+	rendered := s.renderNotification(s.notificationTemplate(scene), values)
+	if rendered.Subject == "" || strings.TrimSpace(rendered.HTML) == "" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+	defer cancel()
+	if err := cfg.SendMail(ctx, notify.Message{To: to, Subject: rendered.Subject, HTML: rendered.HTML}); err != nil {
+		slog.Warn("send notification email failed", "scene", scene, "error", err)
+	}
 }
 
 // notifyNewComment informs the site owner about every new submission.
@@ -106,23 +150,33 @@ func (s *Server) notifyNewComment(comment *store.Comment, post *store.Post) {
 	}
 	c := *comment
 	url := s.postURL(post.Slug)
-	subject := "新评论：" + post.Title
-	heading := "新评论待处理"
+	status := "新评论待审核"
 	if c.Status == "approved" {
-		heading = "新评论已发布"
+		status = "新评论已发布"
 	}
-	body := s.commentHTML(heading, c.Name, c.Content, url, c.Status)
-	barkBody := truncateRunes(c.Content, 120)
+	values := map[string]string{
+		"comment_name":    c.Name,
+		"recipient_name":  "站长",
+		"comment_content": c.Content,
+		"post_title":      post.Title,
+		"post_url":        url,
+		"action_url":      url,
+		"action_label":    "查看文章与评论",
+		"status_label":    status,
+	}
+	rendered := s.renderNotification(s.notificationTemplate(sceneCommentNew), values)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 		defer cancel()
-		if cfg.AdminEmail != "" {
-			if err := cfg.SendMail(ctx, notify.Message{To: cfg.AdminEmail, Subject: subject, HTML: body}); err != nil {
+		if cfg.AdminEmail != "" && cfg.SMTPHost != "" {
+			if err := cfg.SendMail(ctx, notify.Message{To: cfg.AdminEmail, Subject: rendered.Subject, HTML: rendered.HTML}); err != nil {
 				slog.Warn("send new-comment email failed", "error", err)
 			}
 		}
-		if err := cfg.SendBark(ctx, "新评论 · "+c.Name, barkBody, url); err != nil {
-			slog.Warn("send new-comment bark failed", "error", err)
+		if cfg.BarkEnabled && strings.TrimSpace(rendered.BarkTitle) != "" {
+			if err := cfg.SendBarkWith(ctx, rendered.BarkTitle, rendered.BarkBody, url, rendered.BarkGroup, rendered.BarkIcon, rendered.BarkSound); err != nil {
+				slog.Warn("send new-comment bark failed", "error", err)
+			}
 		}
 	}()
 }
@@ -145,130 +199,68 @@ func (s *Server) notifyCommentApproved(comment *store.Comment, post *store.Post)
 		}
 	}
 	url := s.postURL(post.Slug)
+	base := map[string]string{
+		"comment_name":    c.Name,
+		"recipient_name":  c.Name,
+		"comment_content": c.Content,
+		"post_title":      post.Title,
+		"post_url":        url,
+		"action_url":      url,
+		"action_label":    "查看文章与评论",
+		"status_label":    "评论已通过",
+	}
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
-		defer cancel()
 		if c.Email != "" {
-			body := s.commentHTML("你的评论已通过审核", c.Name, c.Content, url, "approved")
-			if err := cfg.SendMail(ctx, notify.Message{To: c.Email, Subject: "你的评论已通过审核 · " + post.Title, HTML: body}); err != nil {
-				slog.Warn("send approval email failed", "error", err)
-			}
+			s.sendTemplateMail(cfg, c.Email, sceneCommentApproved, base)
 		}
 		if parent != nil && parent.Email != "" && !strings.EqualFold(parent.Email, c.Email) {
-			body := s.commentHTML("有人回复了你的评论", c.Name, c.Content, url, "reply")
-			if err := cfg.SendMail(ctx, notify.Message{To: parent.Email, Subject: "有人回复了你的评论 · " + post.Title, HTML: body}); err != nil {
-				slog.Warn("send reply email failed", "error", err)
+			values := map[string]string{}
+			for k, v := range base {
+				values[k] = v
 			}
+			values["recipient_name"] = parent.Name
+			values["status_label"] = "收到回复"
+			s.sendTemplateMail(cfg, parent.Email, sceneCommentReply, values)
 		}
 	}()
 }
 
-func (s *Server) postURL(slug string) string {
-	sc, _ := s.siteSettings()
-	base := strings.TrimRight(sc.SiteURL, "/")
-	if base == "" {
-		return "/post/" + slug
+// notifyLinkReview sends an approval or rejection email after an admin changes
+// a link's status. Failures are logged and never block the admin request.
+func (s *Server) notifyLinkReview(link *store.Link, previousStatus, status, reason string) {
+	if link == nil || strings.TrimSpace(link.Email) == "" {
+		return
 	}
-	return base + "/post/" + slug
-}
-
-func (s *Server) commentHTML(title, name, content, url, status string) string {
-	sc, _ := s.siteSettings()
-	siteName := strings.TrimSpace(sc.Title)
-	if siteName == "" {
-		siteName = "Mote"
+	if status == previousStatus || (status != "approved" && status != "rejected") {
+		return
 	}
-	accent := "#b0492d"
-	tagline := strings.TrimSpace(sc.Description)
-	if tagline == "" {
-		tagline = "日常折腾记录"
+	cfg := s.notifyConfig()
+	if !cfg.Enabled || cfg.SMTPHost == "" {
+		return
 	}
-	pageURL := url
-	logoURL := strings.TrimSpace(sc.Logo)
-	if logoURL != "" && !strings.HasPrefix(logoURL, "http://") && !strings.HasPrefix(logoURL, "https://") {
-		base := strings.TrimRight(sc.SiteURL, "/")
-		if base != "" {
-			logoURL = base + "/" + strings.TrimLeft(logoURL, "/")
+	scene := sceneLinkApproved
+	statusLabel := "已通过审核"
+	actionLabel := "查看友链页面"
+	if status == "rejected" {
+		scene = sceneLinkRejected
+		statusLabel = "未通过审核"
+		actionLabel = "了解友链规则"
+		reason = strings.TrimSpace(reason)
+		if reason == "" {
+			reason = "感谢你的申请。本次暂未通过审核，欢迎在网站内容完善后再次提交。"
 		}
 	}
-	avatar := fmt.Sprintf(`<span style="display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;border-radius:12px;background:%s;color:#fff8ef;font-size:22px;font-weight:700;text-decoration:none">%s</span>`,
-		accent, html.EscapeString(initialRune(siteName)))
-	if logoURL != "" {
-		avatar = fmt.Sprintf(`<img src="%s" alt="%s" width="44" height="44" style="display:block;width:44px;height:44px;border-radius:12px;object-fit:cover;border:1px solid #eadfd0">`,
-			html.EscapeString(logoURL), html.EscapeString(siteName))
+	sc, _ := s.siteSettings()
+	actionURL := strings.TrimRight(sc.SiteURL, "/") + "/links"
+	values := map[string]string{
+		"link_name":        link.Name,
+		"link_url":         link.URL,
+		"link_description": link.Description,
+		"reason":           reason,
+		"recipient_name":   link.Name,
+		"action_url":       actionURL,
+		"action_label":     actionLabel,
+		"status_label":     statusLabel,
 	}
-	statusLine := ""
-	switch status {
-	case "pending":
-		statusLine = `<p style="margin:0 0 4px;color:#9a6a24;font-size:13px">状态：等待审核</p>`
-	case "approved", "reply":
-		statusLine = `<p style="margin:0 0 4px;color:#4d7c4a;font-size:13px">状态：已通过</p>`
-	}
-	copyright := strings.TrimSpace(sc.Copyright)
-	if copyright == "" {
-		copyright = "© " + time.Now().Format("2006") + " " + siteName
-	}
-	return fmt.Sprintf(`<!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
-<body style="margin:0;padding:32px 16px;background:#f4efe6;color:#2b2520;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB',sans-serif;line-height:1.7">
-<table role="presentation" width="100%%" cellspacing="0" cellpadding="0" border="0"><tr><td align="center">
-<table role="presentation" width="100%%" cellspacing="0" cellpadding="0" border="0" style="max-width:600px;background:#fffdf8;border:1px solid #e7ddcd;border-radius:18px;overflow:hidden;box-shadow:0 16px 40px rgba(72,52,32,.08)">
-<tr><td style="padding:26px 30px 18px;border-bottom:1px solid #eee4d5">
-<table role="presentation" cellspacing="0" cellpadding="0" border="0"><tr>
-<td style="padding-right:12px">%s</td>
-<td><a href="%s" style="color:#2b2520;text-decoration:none;font-size:17px;font-weight:700;letter-spacing:-.01em">%s</a>
-<div style="color:#9b8d7d;font-size:12px;letter-spacing:.04em">%s</div></td>
-</tr></table></td></tr>
-<tr><td style="padding:28px 30px 10px">
-<p style="margin:0 0 18px;color:%s;font-size:13px;font-weight:700;letter-spacing:.08em;text-transform:uppercase">%s</p>
-<h1 style="margin:0 0 10px;font-size:23px;line-height:1.35;letter-spacing:-.02em">%s</h1>
-%s
-<p style="margin:0 0 4px;color:#8a7c6c;font-size:13px">来自 <strong style="color:#2b2520">%s</strong></p>
-<blockquote style="margin:16px 0 0;padding:16px 18px;background:#f8f3e9;border-left:3px solid %s;border-radius:0 10px 10px 0;color:#4a4036;white-space:pre-wrap;font-size:14px">%s</blockquote>
-</td></tr>
-<tr><td style="padding:8px 30px 28px">
-<a href="%s" style="display:inline-block;margin-top:14px;padding:11px 18px;border-radius:999px;background:%s;color:#fff8ef;text-decoration:none;font-size:13px;font-weight:600">查看文章与评论 →</a>
-</td></tr>
-<tr><td style="padding:18px 30px;background:#faf6ee;border-top:1px solid #eee4d5;color:#a29483;font-size:12px">
-%s · <a href="%s" style="color:#8a7c6c;text-decoration:none">%s</a>
-</td></tr>
-</table>
-<p style="margin:16px 0 0;color:#a29483;font-size:11px">此邮件由 %s 自动发送，请勿直接回复。</p>
-</td></tr></table></body></html>`,
-		avatar, html.EscapeString(pageURL), html.EscapeString(siteName), html.EscapeString(tagline),
-		accent, html.EscapeString(statusLabel(status)),
-		html.EscapeString(title), statusLine,
-		html.EscapeString(name),
-		accent, html.EscapeString(content),
-		html.EscapeString(pageURL), accent,
-		html.EscapeString(copyright), html.EscapeString(pageURL), html.EscapeString(siteName),
-		html.EscapeString(siteName))
-}
-
-func statusLabel(status string) string {
-	switch status {
-	case "pending":
-		return "评论通知"
-	case "approved":
-		return "评论已通过"
-	case "reply":
-		return "收到回复"
-	default:
-		return "评论通知"
-	}
-}
-
-func initialRune(value string) string {
-	for _, r := range value {
-		return string(r)
-	}
-	return "M"
-}
-
-func truncateRunes(s string, limit int) string {
-	runes := []rune(strings.TrimSpace(s))
-	if len(runes) <= limit {
-		return string(runes)
-	}
-	return string(runes[:limit]) + "…"
+	go s.sendTemplateMail(cfg, link.Email, scene, values)
 }

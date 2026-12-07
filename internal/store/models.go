@@ -459,3 +459,16 @@ type ArchiveBucket struct {
 	Month int `json:"month"`
 	Count int `json:"count"`
 }
+
+// NotificationTemplate stores one editable email and Bark notification scene.
+type NotificationTemplate struct {
+	Scene     string `json:"scene"`
+	Subject   string `json:"subject"`
+	HTML      string `json:"html"`
+	BarkTitle string `json:"bark_title"`
+	BarkBody  string `json:"bark_body"`
+	BarkGroup string `json:"bark_group"`
+	BarkIcon  string `json:"bark_icon"`
+	BarkSound string `json:"bark_sound"`
+	UpdatedAt int64  `json:"updated_at"`
+}

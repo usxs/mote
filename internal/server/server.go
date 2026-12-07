@@ -123,6 +123,7 @@ func New(opt Options) (*Server, error) {
 	if err := os.MkdirAll(s.uploads, 0o755); err != nil {
 		return nil, fmt.Errorf("create uploads dir: %w", err)
 	}
+	s.ensureNotificationTemplates(context.Background())
 	s.handler = s.buildHandler(adminPath)
 	if opt.Store != nil {
 		s.syncMonitorScheduler()
@@ -201,6 +202,7 @@ func (s *Server) buildHandler(adminPath string) http.Handler {
 	mux.HandleFunc("GET /api/v1/snapshot", s.handlePublicSnapshot)
 	mux.HandleFunc("GET /api/v1/captcha", s.handlePublicCaptcha)
 	mux.HandleFunc("GET /api/v1/probe", s.requireModule("probe", s.handlePublicProbe))
+	mux.HandleFunc("GET /api/v1/monitors", s.requireModule("monitor", s.handlePublicMonitors))
 	mux.HandleFunc("GET /api/v1/links", s.requireModule("links", s.handlePublicLinks))
 	mux.HandleFunc("POST /api/v1/links/apply", s.requireModule("links", s.handlePublicLinkApply))
 	mux.HandleFunc("GET /api/v1/posts", s.handlePublicPosts)
@@ -304,6 +306,10 @@ func (s *Server) buildHandler(adminPath string) http.Handler {
 	mux.HandleFunc("GET /api/admin/notify", s.requireAuth(s.handleAdminGetNotify, false))
 	mux.HandleFunc("PUT /api/admin/notify", s.requireAuth(s.handleAdminSaveNotify, true))
 	mux.HandleFunc("POST /api/admin/notify/test", s.requireAuth(s.handleAdminTestNotify, true))
+	mux.HandleFunc("GET /api/admin/notification-templates", s.requireAuth(s.handleAdminNotificationTemplates, false))
+	mux.HandleFunc("POST /api/admin/notification-templates/preview", s.requireAuth(s.handleAdminPreviewNotificationTemplate, true))
+	mux.HandleFunc("PUT /api/admin/notification-templates/{scene}", s.requireAuth(s.handleAdminNotificationTemplate, true))
+	mux.HandleFunc("POST /api/admin/notification-templates/{scene}", s.requireAuth(s.handleAdminNotificationTemplate, true))
 
 	mux.HandleFunc("GET /api/admin/update", s.requireAuth(s.handleAdminUpdateState, false))
 	mux.HandleFunc("POST /api/admin/update/check", s.requireAuth(s.handleAdminUpdateCheck, true))
@@ -591,7 +597,7 @@ func renderAdminIndex(data []byte, adminPath string) []byte {
 // extension check must not turn those pages into 404s.
 func isFrontendDocumentPath(p string) bool {
 	switch p {
-	case "/", "/moments", "/nav", "/archive", "/search", "/probe", "/links":
+	case "/", "/moments", "/nav", "/archive", "/search", "/probe", "/detection", "/links":
 		return true
 	}
 	for _, prefix := range []string{"/post/", "/page/", "/tag/", "/category/"} {
@@ -613,7 +619,7 @@ func (s *Server) handleFrontend(w http.ResponseWriter, r *http.Request) {
 	case r.URL.Path == "/links" && !s.moduleEnabled("links"):
 		http.NotFound(w, r)
 		return
-	case r.URL.Path == "/probe" && !s.moduleEnabled("probe"):
+	case (r.URL.Path == "/probe" || r.URL.Path == "/detection") && !s.moduleEnabled("probe") && !s.moduleEnabled("monitor"):
 		http.NotFound(w, r)
 		return
 	}

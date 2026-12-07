@@ -208,11 +208,19 @@ func (s *Server) handleAdminLink(w http.ResponseWriter, r *http.Request) {
 	}
 	switch r.Method {
 	case http.MethodPut:
-		var req store.LinkInput
+		previous, err := st.GetLink(r.Context(), id)
+		if err != nil {
+			writeStoreError(w, err)
+			return
+		}
+		var req struct {
+			store.LinkInput
+			Reason string `json:"reason"`
+		}
 		if !decodeJSON(w, r, &req, 16<<10) {
 			return
 		}
-		in, err := s.linkInput(req, true)
+		in, err := s.linkInput(req.LinkInput, true)
 		if err != nil {
 			s.badRequest(w, err.Error())
 			return
@@ -226,6 +234,7 @@ func (s *Server) handleAdminLink(w http.ResponseWriter, r *http.Request) {
 			writeStoreError(w, err)
 			return
 		}
+		s.notifyLinkReview(link, previous.Status, link.Status, req.Reason)
 		writeOK(w, link, nil)
 	case http.MethodDelete:
 		if err := st.DeleteLink(r.Context(), id); err != nil {
