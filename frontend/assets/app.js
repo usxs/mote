@@ -285,6 +285,15 @@
     return isNaN(date.getTime()) ? null : date;
   }
 
+  function interfaceLocale() {
+    var lang = (window.MoteI18n && window.MoteI18n.language) || document.documentElement.lang || '';
+    return String(lang).toLowerCase().indexOf('en') === 0 ? 'en-US' : 'zh-CN';
+  }
+
+  function interfaceText(zh, en) {
+    return interfaceLocale() === 'en-US' ? en : zh;
+  }
+
   function formatWithOptions(timestamp, options) {
     var date = toDate(timestamp);
     if (!date) return '';
@@ -292,12 +301,13 @@
     Object.keys(options || {}).forEach(function (key) { opts[key] = options[key]; });
     var tz = siteTimezone();
     if (tz) opts.timeZone = tz;
+    var locale = interfaceLocale();
     try {
-      return new Intl.DateTimeFormat('zh-CN', opts).format(date);
+      return new Intl.DateTimeFormat(locale, opts).format(date);
     } catch (err) {
       delete opts.timeZone;
       try {
-        return new Intl.DateTimeFormat('zh-CN', opts).format(date);
+        return new Intl.DateTimeFormat(locale, opts).format(date);
       } catch (err2) {
         return date.toLocaleString();
       }
@@ -346,11 +356,12 @@
     var tz = siteTimezone();
     if (tz) opts.timeZone = tz;
     try {
-      var parts = new Intl.DateTimeFormat('zh-CN', opts).formatToParts(date);
-      return parts
-        .filter(function (part) { return part.type !== 'literal'; })
-        .map(function (part) { return part.value; })
-        .join('.');
+      var parts = new Intl.DateTimeFormat(interfaceLocale(), opts).formatToParts(date);
+      var values = {};
+      parts.forEach(function (part) {
+        if (part.type !== 'literal') values[part.type] = part.value;
+      });
+      return [values.year, values.month, values.day].filter(Boolean).join('.');
     } catch (err) {
       return formatDate(timestamp);
     }
@@ -364,7 +375,7 @@
   function formatNumber(value) {
     var number = Number(value || 0);
     try {
-      return new Intl.NumberFormat('zh-CN').format(number);
+      return new Intl.NumberFormat(interfaceLocale()).format(number);
     } catch (err) {
       return String(number);
     }
@@ -484,6 +495,7 @@
   var apiMemoryCache = {};
   var offlineNotice = null;
   var offlineNoticeText = null;
+  var offlineNoticeData = null;
   var offlineUntil = 0;
   var offlineRetryTimer = 0;
   var offlineRetryController = null;
@@ -879,14 +891,36 @@
       offlineNotice.append(offlineNoticeText, retry);
       document.body.append(offlineNotice);
     }
-    var when = cachedAt ? formatDateTime(cachedAt) : '';
-    var label = source === 'snapshot' ? '站点快照' : '本地缓存';
-    offlineNoticeText.textContent = when
-      ? '当前离线，显示 ' + when + ' 的' + label
-      : '当前离线，显示' + label + '内容';
+    offlineNoticeData = { cachedAt: cachedAt, source: source };
+    paintOfflineNotice();
     offlineNotice.hidden = false;
     scheduleOfflineRetry();
   }
+
+  function paintOfflineNotice() {
+    if (!offlineNoticeText || !offlineNoticeData) return;
+    var when = offlineNoticeData.cachedAt ? formatDateTime(offlineNoticeData.cachedAt) : '';
+    var label = offlineNoticeData.source === 'snapshot'
+      ? interfaceText('站点快照', 'site snapshot')
+      : interfaceText('本地缓存', 'local cache');
+    offlineNoticeText.textContent = when
+      ? interfaceText(
+        '当前离线，显示 ' + when + ' 的' + label,
+        'You are offline. Showing cached content from ' + when + '.'
+      )
+      : interfaceText(
+        '当前离线，显示' + label + '内容',
+        'You are offline. Showing cached content.'
+      );
+  }
+
+  var observedInterfaceLocale = interfaceLocale();
+  new MutationObserver(function () {
+    var next = interfaceLocale();
+    if (next === observedInterfaceLocale) return;
+    observedInterfaceLocale = next;
+    if (offlineNotice && !offlineNotice.hidden) paintOfflineNotice();
+  }).observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });
 
   function hideOfflineNotice() {
     if (offlineNotice) offlineNotice.hidden = true;
