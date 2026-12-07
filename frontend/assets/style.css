@@ -415,26 +415,112 @@ ol {
   background: var(--surface-2);
 }
 
-.theme-icon-sun {
+.theme-control {
+  position: relative;
+  display: inline-flex;
+}
+
+.theme-icon {
+  width: 20px;
+  height: 20px;
+}
+
+.theme-icon-auto,
+.theme-icon-sun,
+.theme-icon-moon {
   display: none;
 }
 
-[data-theme="dark"] .theme-icon-sun {
+html:not([data-theme-mode]) .theme-icon-auto,
+[data-theme-mode="auto"] .theme-icon-auto {
   display: block;
 }
 
-[data-theme="dark"] .theme-icon-moon {
-  display: none;
+[data-theme-mode="light"] .theme-icon-sun {
+  display: block;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme]) .theme-icon-sun {
-    display: block;
-  }
+[data-theme-mode="dark"] .theme-icon-moon {
+  display: block;
+}
 
-  :root:not([data-theme]) .theme-icon-moon {
-    display: none;
+.theme-menu {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  z-index: 70;
+  width: 194px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  background: var(--surface);
+  box-shadow: var(--shadow-pop);
+  animation: theme-menu-in 0.14s ease-out;
+}
+
+@keyframes theme-menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
   }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.theme-option {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 38px;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-soft);
+  font-size: 13.5px;
+  text-align: left;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.theme-option:hover,
+.theme-option:focus-visible {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.theme-option:focus-visible {
+  outline-offset: -2px;
+}
+
+.theme-option[aria-checked="true"] {
+  color: var(--accent-strong);
+}
+
+.theme-option-icon {
+  width: 17px;
+  height: 17px;
+  flex: none;
+}
+
+.theme-option-label {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.theme-option-check {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  color: var(--accent);
+  opacity: 0;
+}
+
+.theme-option[aria-checked="true"] .theme-option-check {
+  opacity: 1;
 }
 
 .menu-toggle {

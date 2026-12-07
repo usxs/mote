@@ -240,7 +240,7 @@ const ICONS = {
 
 export function svgIcon(name, className = '') {
   const span = document.createElement('span');
-  span.innerHTML = `<svg class="icon${className ? ` ${className}` : ''}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${ICONS[name] || ICONS.info}</svg>`;
+  span.innerHTML = `<svg class="icon${className ? ` ${className}` : ''}" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${ICONS[name] || ICONS.info}</svg>`;
   return span.firstElementChild;
 }
 

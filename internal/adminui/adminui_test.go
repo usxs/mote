@@ -136,3 +136,47 @@ func TestSingleDomainSettings(t *testing.T) {
 		t.Error("setup wizard does not explain the single-domain origin")
 	}
 }
+
+func TestIconsHaveIntrinsicSize(t *testing.T) {
+	core := readStatic(t, "assets/js/core.js")
+	if !strings.Contains(core, `width="16" height="16" viewBox="0 0 24 24"`) {
+		t.Error("svgIcon does not set intrinsic width/height; icons without a CSS rule render oversized")
+	}
+	css := readStatic(t, "assets/admin.css")
+	if !strings.Contains(css, `.media-thumb-file svg {
+  width: 34px;
+  height: 34px;`) {
+		t.Error("media file placeholder has no explicit SVG size")
+	}
+}
+
+func TestSetupThemeUsesCurrentPalette(t *testing.T) {
+	css := readStatic(t, "assets/admin.css")
+	for _, fragment := range []string{
+		`color-mix(in srgb, var(--accent) 11%, transparent)`,
+		`border-color: var(--accent-ring);`,
+		`.setup-layout {
+  display: flex;
+  flex-direction: column;
+  gap: var(--panel-gap);
+  min-width: 0;
+}`,
+		`grid-template-columns: repeat(3, minmax(0, 1fr));`,
+		`.setup-page .notice-info {
+  border-color: var(--accent-ring);
+  background: color-mix(in srgb, var(--accent) 7%, var(--surface));`,
+	} {
+		if !strings.Contains(css, fragment) {
+			t.Errorf("setup theme CSS fragment missing:\n%s", fragment)
+		}
+	}
+	if strings.Contains(css, `radial-gradient(800px 420px at 90% -10%, rgba(15, 118, 110, 0.08)`) {
+		t.Error("setup page still uses the legacy teal background")
+	}
+	index := readStatic(t, "index.html")
+	for _, fragment := range []string{`content="#f3eee4"`, `content="#191713"`} {
+		if !strings.Contains(index, fragment) {
+			t.Errorf("admin index theme-color missing %q", fragment)
+		}
+	}
+}

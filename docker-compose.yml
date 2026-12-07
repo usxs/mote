@@ -18,6 +18,10 @@ services:
       # MOTE_SETUP_TOKEN: "change-me"
       # Optional GitHub token, only used for release checks (avoids rate limits):
       # MOTE_UPDATE_TOKEN: "ghp_..."
+      # Optional HTTPS on the same port; HTTP requests are redirected to HTTPS.
+      # Mount a certificate and key into /data/tls first (see docs/deployment.md).
+      # MOTE_TLS_CERT: /data/tls/cert.pem
+      # MOTE_TLS_KEY: /data/tls/key.pem
       TZ: Asia/Shanghai
 
 volumes:

@@ -4,7 +4,36 @@ All notable changes to Mote are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project aims
 to use [Semantic Versioning](https://semver.org/).
 
-The latest release is **v0.4.10**.
+The latest release is **v0.4.11**.
+
+## [0.4.11] - 2026-12-07
+
+### Added
+
+- 可选的内网 HTTPS：设置 `MOTE_TLS_CERT` 与 `MOTE_TLS_KEY` 后，Mote 在同一端口
+  自动识别 TLS 握手，普通 HTTP 请求返回 308 跳转到 HTTPS；Cloudflare Tunnel
+  回源与 `/healthz` 健康检查保持 HTTP 可用。新增 `scripts/gen-lan-cert.sh`
+  和部署文档，便于生成局域网 CA 与服务器证书。
+- 公开前端主题切换升级为「自动（跟随系统）/ 白天 / 黑夜」三态菜单；
+  自动模式使用小电脑图标，并实时响应系统深浅色变化。
+
+### Changed
+
+- 初始化向导与后台加载页改用当前 paper / terracotta 主题色，
+  修正三步进度条列数、提示框配色与 token 面板间距。
+- 前端与后台资源版本号更新为 `0.4.11`。
+
+### Fixed
+
+- 后台图标生成的 SVG 缺少固有尺寸，导致媒体库文件占位等场景图标过大；
+  `svgIcon()` 现在默认输出 `width="16" height="16"`，文件占位图标单独设为 34px。
+- 部署脚本在备份数据目录时使用 `umask 077`，避免备份文件权限过宽。
+
+### Upgrade notes
+
+- 无需数据库结构迁移。
+- 不启用内网 HTTPS 时无需新增配置；启用时请只挂载证书目录，不要提交
+  证书私钥或 CA 私钥。
 
 ## [0.4.10] - 2026-12-07
 

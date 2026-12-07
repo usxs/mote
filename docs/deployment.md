@@ -60,6 +60,85 @@ Mote 会为首页、文章、页面和列表页直接注入 title、description�
 
 非公开主机名（例如仍保留的旧 API 域名或临时预览域名）会自动返回 `X-Robots-Tag: noindex, nofollow`，`robots.txt` 输出 `Disallow: /`，不会和主站争收录。
 
+## 内网 HTTPS（可选）
+
+Mote 可以在同一个端口同时接受 HTTPS 和 HTTP：TLS 握手直接由 Mote 处理，普通 HTTP 请求返回 308 跳转到 HTTPS。这样局域网可以访问 `https://192.168.100.1:8787/admin/`，Cloudflare Tunnel 仍可继续回源到 `http://127.0.0.1:8787`。
+
+实现上有两个例外：
+
+- `/healthz` 不跳转，避免 Docker healthcheck 因 308 失败。
+- 带 `CF-Ray` 或 `CF-Connecting-IP` 的请求不跳转，保持 Tunnel 的 HTTP 回源不变。
+
+> HTTP 跳转只是使用便利，不是访问控制。真正的访问控制靠端口绑定、防火墙和登录鉴权。
+
+### 1. 生成局域网证书
+
+在宿主机上执行（把 `192.168.100.1` 换成实际的内网地址）。下面的 `data/tls` 是相对路径；如果 `/data` 已经绑定到宿主机目录（例如 `/mnt/nvme0n1-4/mote/data`），直接在该目录下创建 `tls/`：
+
+```bash
+umask 077
+mkdir -p data/tls && cd data/tls
+
+# 本地 CA；已有 CA 可跳过
+openssl genrsa -out ca-key.pem 4096
+openssl req -x509 -new -nodes -key ca-key.pem -sha256 -days 3650 \
+  -subj "/CN=Mote Local CA" \
+  -addext "basicConstraints=critical,CA:TRUE" \
+  -addext "keyUsage=critical,keyCertSign,cRLSign" \
+  -out ca.pem
+
+# 服务器证书
+openssl genrsa -out key.pem 2048
+openssl req -new -key key.pem -subj "/CN=192.168.100.1" -out server.csr
+cat > server.ext <<'EOF'
+subjectAltName=IP:192.168.100.1,IP:127.0.0.1,DNS:localhost
+basicConstraints=critical,CA:FALSE
+extendedKeyUsage=serverAuth
+keyUsage=critical,digitalSignature,keyEncipherment
+EOF
+openssl x509 -req -in server.csr -CA ca.pem -CAkey ca-key.pem -CAcreateserial \
+  -out cert.pem -days 825 -sha256 -extfile server.ext
+rm server.csr server.ext
+
+chown 10001:10001 . cert.pem key.pem
+chmod 700 .
+chmod 600 key.pem ca-key.pem
+chmod 644 cert.pem ca.pem
+
+# CA 私钥不要留在 Mote 数据目录里；续签时再移回来
+if [ -f ca-key.pem ]; then mv ca-key.pem /root/mote-ca-key.pem; fi
+```
+
+`ca.pem` 需要安装到访问设备的信任列表（macOS：钥匙串访问 → 导入 → 始终信任），否则浏览器会提示自签名证书。`ca-key.pem` 是本地 CA 的根私钥，已移到 `/root`，不要放进 `/data`。
+
+### 2. 挂载证书并启用
+
+```yaml
+services:
+  mote:
+    ports:
+      - "127.0.0.1:8787:8787"       # Cloudflare Tunnel 回源
+      - "192.168.100.1:8787:8787"   # 局域网 HTTPS
+    volumes:
+      - mote-data:/data
+      - ./data/tls:/data/tls:ro
+    environment:
+      MOTE_TLS_CERT: /data/tls/cert.pem
+      MOTE_TLS_KEY: /data/tls/key.pem
+```
+
+不要用 `"8787:8787"`，否则可能把 8787 暴露到 WAN。分别绑定 loopback 和局域网地址即可，Tunnel 仍走 `127.0.0.1`。
+
+重启后验证：
+
+```bash
+curl -I http://192.168.100.1:8787/admin/    # 308，Location: https://...
+curl -kI https://192.168.100.1:8787/admin/  # 200
+curl -I http://127.0.0.1:8787/healthz       # 200
+```
+
+Cloudflare Tunnel 的 ingress 不需要改，继续指向 `http://127.0.0.1:8787`。
+
 ## Nginx 反代 + Cloudflare
 
 ```

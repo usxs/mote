@@ -166,8 +166,8 @@ Rules:
 
 ## Versions and updates
 
-- **Current stable release**: [v0.4.10](https://github.com/usxs/mote/releases/tag/v0.4.10) (2026-12-07).
-- **Release notes**: see the `0.4.10` section of [CHANGELOG](CHANGELOG.md).
+- **Current stable release**: [v0.4.11](https://github.com/usxs/mote/releases/tag/v0.4.11) (2026-12-07).
+- **Release notes**: see the `0.4.11` section of [CHANGELOG](CHANGELOG.md).
 - **Releases**: <https://github.com/usxs/mote/releases>
 - **Changelog**: [CHANGELOG.md](CHANGELOG.md)
 
@@ -215,8 +215,8 @@ Formal releases are driven only by Git tags; ordinary commits do not create a re
 3. Create and push the tag:
 
    ```bash
-   git tag -a v0.4.10 -m "Mote v0.4.10"
-   git push origin v0.4.10
+   git tag -a v0.4.11 -m "Mote v0.4.11"
+   git push origin v0.4.11
    ```
 
 4. The `release` GitHub Actions workflow will:

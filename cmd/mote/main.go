@@ -3,13 +3,16 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"flag"
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -63,6 +66,24 @@ func run() error {
 		return fmt.Errorf("create data dir: %w", err)
 	}
 
+	tlsCertFile := strings.TrimSpace(os.Getenv("MOTE_TLS_CERT"))
+	tlsKeyFile := strings.TrimSpace(os.Getenv("MOTE_TLS_KEY"))
+	if (tlsCertFile == "") != (tlsKeyFile == "") {
+		return fmt.Errorf("MOTE_TLS_CERT and MOTE_TLS_KEY must be set together")
+	}
+	var tlsConfig *tls.Config
+	if tlsCertFile != "" {
+		cert, err := tls.LoadX509KeyPair(tlsCertFile, tlsKeyFile)
+		if err != nil {
+			return fmt.Errorf("load TLS certificate: %w", err)
+		}
+		tlsConfig = &tls.Config{
+			Certificates: []tls.Certificate{cert},
+			MinVersion:   tls.VersionTLS12,
+			NextProtos:   []string{"http/1.1"},
+		}
+	}
+
 	logLevel := slog.LevelInfo
 	if os.Getenv("MOTE_DEBUG") != "" {
 		logLevel = slog.LevelDebug
@@ -111,21 +132,39 @@ func run() error {
 		return fmt.Errorf("build server: %w", err)
 	}
 
+	handler := http.Handler(srv)
+	if tlsConfig != nil {
+		handler = redirectPlaintextToHTTPS(srv)
+	}
 	httpServer := &http.Server{
 		Addr:              cfg.Listen,
-		Handler:           srv,
+		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       60 * time.Second,
 		WriteTimeout:      120 * time.Second,
 		IdleTimeout:       120 * time.Second,
 	}
+	serve := httpServer.ListenAndServe
+	if tlsConfig != nil {
+		ln, err := net.Listen("tcp", cfg.Listen)
+		if err != nil {
+			return fmt.Errorf("listen %s: %w", cfg.Listen, err)
+		}
+		serve = func() error {
+			return httpServer.Serve(newTLSSniffListener(ln, tlsConfig))
+		}
+	}
+	scheme := "http"
+	if tlsConfig != nil {
+		scheme = "https"
+	}
 	errCh := make(chan error, 1)
 	go func() {
-		slog.Info("mote is running", "listen", cfg.Listen, "version", version.Version, "data", cfg.DataDir)
+		slog.Info("mote is running", "listen", cfg.Listen, "scheme", scheme, "version", version.Version, "data", cfg.DataDir)
 		if !cfg.Initialized {
-			slog.Info("open the setup wizard", "url", "http://"+displayHost(cfg.Listen)+cfg.AdminPath+"/setup")
+			slog.Info("open the setup wizard", "url", scheme+"://"+displayHost(cfg.Listen)+cfg.AdminPath+"/setup")
 		}
-		errCh <- httpServer.ListenAndServe()
+		errCh <- serve()
 	}()
 
 	select {

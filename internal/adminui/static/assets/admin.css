@@ -284,7 +284,7 @@ button:disabled {
   --btn-bg: var(--accent);
   --btn-border: var(--accent);
   --btn-text: #ffffff;
-  box-shadow: 0 1px 2px rgba(15, 118, 110, 0.25);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--accent) 25%, transparent);
 }
 
 .btn-primary:hover {
@@ -1907,7 +1907,8 @@ select.input {
 .setup-page {
   min-height: 100vh;
   background:
-    radial-gradient(800px 420px at 90% -10%, rgba(15, 118, 110, 0.08), transparent 60%),
+    radial-gradient(900px 520px at 88% -12%, color-mix(in srgb, var(--accent) 11%, transparent), transparent 62%),
+    radial-gradient(680px 420px at -8% 100%, color-mix(in srgb, var(--accent) 5%, transparent), transparent 60%),
     var(--bg);
 }
 
@@ -1915,33 +1916,53 @@ select.input {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 18px;
-  padding: 18px 30px;
-  border-bottom: 1px solid var(--border);
+  flex-wrap: wrap;
+  gap: 12px 18px;
+  padding: 16px 30px;
+  border-bottom: 1px solid var(--sidebar-border);
   background: var(--sidebar-bg);
 }
 
 .setup-header .brand-name {
-  color: #ffffff;
+  color: #f6efe3;
+}
+
+.setup-header > .muted {
+  padding: 6px 12px;
+  border: 1px solid var(--sidebar-border);
+  border-radius: 999px;
+  background: rgba(255, 248, 236, 0.04);
+  color: var(--sidebar-muted);
+  font-size: 12px;
+  letter-spacing: 0.02em;
 }
 
 .setup-main {
-  width: min(940px, calc(100% - 40px));
+  width: min(980px, calc(100% - 40px));
   margin: 0 auto;
-  padding: 34px 0 70px;
+  padding: 38px 0 76px;
   display: flex;
   flex-direction: column;
   gap: var(--panel-gap);
 }
 
+.setup-layout {
+  display: flex;
+  flex-direction: column;
+  gap: var(--panel-gap);
+  min-width: 0;
+}
+
 .setup-progress {
-  padding: 16px 18px;
+  padding: 14px 16px;
+  background: var(--surface-2);
+  box-shadow: none;
 }
 
 .setup-steps {
   list-style: none;
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
   margin: 0;
   padding: 0;
@@ -1970,7 +1991,7 @@ select.input {
 
 .setup-step.is-active .setup-step-btn {
   background: var(--accent-soft);
-  border-color: rgba(15, 118, 110, 0.18);
+  border-color: var(--accent-ring);
   color: var(--accent-strong);
 }
 
@@ -1999,9 +2020,9 @@ select.input {
 }
 
 .setup-step.is-done .setup-step-dot {
-  border-color: rgba(21, 115, 71, 0.25);
-  background: var(--success-soft);
-  color: var(--success);
+  border-color: var(--accent-ring);
+  background: var(--accent-soft);
+  color: var(--accent-strong);
 }
 
 .setup-step.is-active .setup-step-dot {
@@ -2043,6 +2064,19 @@ select.input {
   padding: var(--panel-pad-y) var(--panel-pad-x);
 }
 
+.setup-page .setup-card {
+  position: relative;
+  overflow: hidden;
+}
+
+.setup-page .setup-card::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 3px;
+  background: linear-gradient(90deg, var(--accent), color-mix(in srgb, var(--accent) 12%, transparent) 72%, transparent);
+}
+
 .setup-card-head {
   padding-bottom: var(--panel-gap);
   margin-bottom: var(--panel-gap);
@@ -2050,29 +2084,50 @@ select.input {
 }
 
 .setup-card-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   color: var(--accent);
   font-size: 11px;
   font-weight: 700;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.setup-card-eyebrow::before {
+  content: "";
+  width: 22px;
+  height: 1px;
+  background: currentColor;
 }
 
 .setup-card-title {
-  margin-top: 5px;
-  font-size: 23px;
-  letter-spacing: -0.02em;
+  margin-top: 7px;
+  font-family: var(--serif);
+  font-size: 27px;
+  font-weight: 600;
+  letter-spacing: -0.025em;
 }
 
 .setup-card-desc {
-  margin-top: 6px;
+  margin-top: 7px;
   color: var(--muted);
   font-size: 13px;
-  line-height: 1.6;
+  line-height: 1.7;
 }
 
 .setup-card .form-stack {
   gap: var(--panel-gap);
   min-width: 0;
+}
+
+.setup-page .notice-info {
+  border-color: var(--accent-ring);
+  background: color-mix(in srgb, var(--accent) 7%, var(--surface));
+  color: var(--text-2);
+}
+
+.setup-page .notice-info svg {
+  color: var(--accent-strong);
 }
 
 .setup-error {
@@ -2165,9 +2220,10 @@ select.input {
   width: 62px;
   height: 62px;
   margin: 0 auto 16px;
+  border: 1px solid var(--accent-ring);
   border-radius: 50%;
-  background: var(--success-soft);
-  color: var(--success);
+  background: var(--accent-soft);
+  color: var(--accent-strong);
 }
 
 .setup-complete-icon svg {
@@ -3289,6 +3345,13 @@ select.input {
   color: var(--muted);
 }
 
+.media-thumb-file svg {
+  width: 34px;
+  height: 34px;
+  flex: none;
+  color: var(--muted-2);
+}
+
 .media-ext {
   display: inline-flex;
   align-items: center;
@@ -3780,10 +3843,12 @@ select.input {
   gap: 14px;
   padding: 24px;
   background:
-    radial-gradient(700px 400px at 50% -10%, rgba(15, 118, 110, 0.1), transparent 65%),
+    radial-gradient(760px 460px at 50% -12%, color-mix(in srgb, var(--accent) 12%, transparent), transparent 65%),
+    radial-gradient(560px 360px at 100% 100%, color-mix(in srgb, var(--accent) 5%, transparent), transparent 62%),
     var(--bg);
   color: var(--muted);
   font-size: 13px;
+  letter-spacing: 0.02em;
 }
 
 .boot-screen .boot-mark {

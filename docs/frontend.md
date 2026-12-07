@@ -31,7 +31,7 @@ CGO_ENABLED=0 go build -o mote ./cmd/mote
 window.MOTE_CONFIG = {
   siteName: "My Site",
   description: "...",
-  version: "0.4.10",
+  version: "0.4.11",
   apiTimeout: 8000,          // GET 超时（毫秒）
   snapshotUrl: "/snapshot.json"
 };
@@ -55,7 +55,7 @@ const API = location.origin + "/api/v1";
 - 客户端路由会同步 `document.title`、description、canonical、Open Graph、Twitter 与 robots meta；首屏以 SSR 注入为准。
 - 文章内容用服务端返回的 `content_html`（本系统渲染，可信）；其它字段一律 `textContent`，评论绝不 `innerHTML`。
 - 导航图标：优先 `icon_kind`，图片 `onerror` 回退到 `initial`。
-- 主题：跟随 `prefers-color-scheme`，可手动切换并记忆。
+- 主题：支持「自动（跟随系统）/ 白天 / 黑夜」三态，选择会记忆在 localStorage；自动模式实时响应 `prefers-color-scheme` 变化。
 - 无框架、无 CDN、无字体文件；CSS 与 JS 都是普通静态文件。
 
 ## 资源与缓存

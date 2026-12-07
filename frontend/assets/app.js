@@ -46,7 +46,12 @@
   var headerEl = document.getElementById('site-header');
   var primaryNav = document.getElementById('primary-nav');
   var menuToggle = document.getElementById('menu-toggle');
+  var themeControl = document.getElementById('theme-control');
   var themeToggle = document.getElementById('theme-toggle');
+  var themeMenu = document.getElementById('theme-menu');
+  var themeOptions = themeMenu
+    ? Array.prototype.slice.call(themeMenu.querySelectorAll('[data-theme-mode]'))
+    : [];
   var metaDescriptionEl = document.querySelector('meta[name="description"]');
   var metaThemeColorEl = document.getElementById('meta-theme-color');
 
@@ -1044,6 +1049,21 @@
 
   /* ---------- 主题 ---------- */
 
+  var THEME_MODES = ['auto', 'light', 'dark'];
+  var THEME_MODE_LABELS = {
+    auto: '自动（跟随系统）',
+    light: '白天',
+    dark: '黑夜'
+  };
+
+  function storedThemeMode() {
+    try {
+      var value = localStorage.getItem(THEME_KEY);
+      if (value === 'light' || value === 'dark' || value === 'auto') return value;
+    } catch (err) { /* 忽略存储不可用 */ }
+    return 'auto';
+  }
+
   function effectiveTheme() {
     var attribute = document.documentElement.getAttribute('data-theme');
     if (attribute === 'light' || attribute === 'dark') return attribute;
@@ -1055,28 +1075,115 @@
       var background = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
       if (background) metaThemeColorEl.setAttribute('content', background);
     }
+    var mode = document.documentElement.getAttribute('data-theme-mode') || 'auto';
+    var label = '主题模式：' + (THEME_MODE_LABELS[mode] || THEME_MODE_LABELS.auto);
     if (themeToggle) {
-      var label = effectiveTheme() === 'dark' ? '切换到浅色主题' : '切换到深色主题';
       themeToggle.setAttribute('aria-label', label);
       themeToggle.setAttribute('title', label);
     }
+    themeOptions.forEach(function (option) {
+      option.setAttribute('aria-checked', option.getAttribute('data-theme-mode') === mode ? 'true' : 'false');
+    });
+  }
+
+  function applyThemeMode(mode, persist) {
+    var next = THEME_MODES.indexOf(mode) >= 0 ? mode : 'auto';
+    var root = document.documentElement;
+    root.setAttribute('data-theme-mode', next);
+    if (next === 'auto') root.removeAttribute('data-theme');
+    else root.setAttribute('data-theme', next);
+    if (persist) {
+      try {
+        localStorage.setItem(THEME_KEY, next);
+      } catch (err) { /* 忽略存储不可用 */ }
+    }
+    syncThemeColor();
+  }
+
+  function themeMenuOpen() {
+    return Boolean(themeMenu && !themeMenu.hidden);
+  }
+
+  function openThemeMenu() {
+    if (!themeMenu || !themeToggle) return;
+    themeMenu.hidden = false;
+    themeToggle.setAttribute('aria-expanded', 'true');
+    var mode = document.documentElement.getAttribute('data-theme-mode') || 'auto';
+    var active = themeOptions.filter(function (option) {
+      return option.getAttribute('data-theme-mode') === mode;
+    })[0] || themeOptions[0];
+    if (active) active.focus();
+  }
+
+  function closeThemeMenu(restoreFocus) {
+    if (!themeMenu || !themeToggle || themeMenu.hidden) return;
+    themeMenu.hidden = true;
+    themeToggle.setAttribute('aria-expanded', 'false');
+    if (restoreFocus) themeToggle.focus();
   }
 
   function setupTheme() {
     if (!themeToggle) return;
-    syncThemeColor();
+    applyThemeMode(storedThemeMode(), false);
+
     themeToggle.addEventListener('click', function () {
-      var next = effectiveTheme() === 'dark' ? 'light' : 'dark';
-      document.documentElement.setAttribute('data-theme', next);
-      try {
-        localStorage.setItem(THEME_KEY, next);
-      } catch (err) { /* 忽略存储不可用 */ }
-      syncThemeColor();
+      if (themeMenuOpen()) closeThemeMenu(false);
+      else openThemeMenu();
     });
+
+    themeToggle.addEventListener('keydown', function (event) {
+      if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+      event.preventDefault();
+      if (!themeMenuOpen()) openThemeMenu();
+    });
+
+    themeOptions.forEach(function (option) {
+      option.addEventListener('click', function () {
+        applyThemeMode(option.getAttribute('data-theme-mode'), true);
+        closeThemeMenu(true);
+      });
+    });
+
+    if (themeMenu) {
+      themeMenu.addEventListener('keydown', function (event) {
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          closeThemeMenu(true);
+          return;
+        }
+        if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp' && event.key !== 'Home' && event.key !== 'End') return;
+        if (!themeOptions.length) return;
+        event.preventDefault();
+        var current = themeOptions.indexOf(document.activeElement);
+        var next;
+        if (event.key === 'Home') next = 0;
+        else if (event.key === 'End') next = themeOptions.length - 1;
+        else {
+          var step = event.key === 'ArrowDown' ? 1 : -1;
+          next = current < 0 ? 0 : (current + step + themeOptions.length) % themeOptions.length;
+        }
+        themeOptions[next].focus();
+      });
+    }
+
+    if (themeControl) {
+      themeControl.addEventListener('focusout', function (event) {
+        if (!themeMenuOpen()) return;
+        if (event.relatedTarget && themeControl.contains(event.relatedTarget)) return;
+        closeThemeMenu(false);
+      });
+    }
+
+    document.addEventListener('pointerdown', function (event) {
+      if (!themeMenuOpen()) return;
+      if (themeControl && themeControl.contains(event.target)) return;
+      closeThemeMenu(false);
+    });
+
     if (window.matchMedia) {
       var media = window.matchMedia('(prefers-color-scheme: dark)');
       var onChange = function () {
-        if (!document.documentElement.getAttribute('data-theme')) syncThemeColor();
+        if ((document.documentElement.getAttribute('data-theme-mode') || 'auto') === 'auto') syncThemeColor();
       };
       if (media.addEventListener) media.addEventListener('change', onChange);
       else if (media.addListener) media.addListener(onChange);

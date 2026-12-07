@@ -9,19 +9,23 @@
   <title>博客</title>
   <meta name="description" content="">
   <!--seo:end-->
-  <link rel="stylesheet" href="/assets/style.css?v=0.4.9.6">
+  <link rel="stylesheet" href="/assets/style.css?v=0.4.11">
   <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
-  <script src="/assets/config.js?v=0.4.9.6"></script>
+  <script src="/assets/config.js?v=0.4.11"></script>
   <script>
     // Apply stored theme and site branding before first paint to avoid a
     // colour flash and a flash of the default product name.
     (function () {
       try {
-        var theme = localStorage.getItem('mote.theme');
-        if (theme === 'light' || theme === 'dark') {
-          document.documentElement.setAttribute('data-theme', theme);
+        var mode = localStorage.getItem('mote.theme');
+        if (mode !== 'light' && mode !== 'dark') mode = 'auto';
+        document.documentElement.setAttribute('data-theme-mode', mode);
+        if (mode === 'light' || mode === 'dark') {
+          document.documentElement.setAttribute('data-theme', mode);
         }
-      } catch (e) { /* storage can be unavailable */ }
+      } catch (e) {
+        document.documentElement.setAttribute('data-theme-mode', 'auto');
+      }
       try {
         // Decide before the body is parsed whether this is the one-time hero
         // visit. The class hides server-rendered list content until app.js has
@@ -74,15 +78,52 @@
       </nav>
 
       <div class="header-actions">
-        <button class="icon-button theme-toggle" id="theme-toggle" type="button" aria-label="切换深浅色主题" title="切换深浅色主题">
-          <svg class="theme-icon theme-icon-sun" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false">
-            <circle cx="12" cy="12" r="4.2" fill="none" stroke="currentColor" stroke-width="1.6"/>
-            <path d="M12 2.4v2.2M12 19.4v2.2M2.4 12h2.2M19.4 12h2.2M5.2 5.2l1.6 1.6M17.2 17.2l1.6 1.6M18.8 5.2l-1.6 1.6M6.8 17.2l-1.6 1.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
-          </svg>
-          <svg class="theme-icon theme-icon-moon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false">
-            <path d="M20.3 14.4A8.4 8.4 0 0 1 9.6 3.7a8.5 8.5 0 1 0 10.7 10.7Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
-          </svg>
-        </button>
+        <div class="theme-control" id="theme-control">
+          <button class="icon-button theme-toggle" id="theme-toggle" type="button" aria-label="主题模式" aria-haspopup="menu" aria-expanded="false" aria-controls="theme-menu" title="主题模式">
+            <svg class="theme-icon theme-icon-auto" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false">
+              <rect x="3" y="4.5" width="18" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/>
+              <path d="M8.5 20h7M12 16.5V20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+            </svg>
+            <svg class="theme-icon theme-icon-sun" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false">
+              <circle cx="12" cy="12" r="4.2" fill="none" stroke="currentColor" stroke-width="1.6"/>
+              <path d="M12 2.4v2.2M12 19.4v2.2M2.4 12h2.2M19.4 12h2.2M5.2 5.2l1.6 1.6M17.2 17.2l1.6 1.6M18.8 5.2l-1.6 1.6M6.8 17.2l-1.6 1.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+            </svg>
+            <svg class="theme-icon theme-icon-moon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false">
+              <path d="M20.3 14.4A8.4 8.4 0 0 1 9.6 3.7a8.5 8.5 0 1 0 10.7 10.7Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+            </svg>
+          </button>
+          <div class="theme-menu" id="theme-menu" role="menu" aria-label="选择主题模式" hidden>
+            <button class="theme-option" type="button" role="menuitemradio" aria-checked="true" data-theme-mode="auto">
+              <svg class="theme-option-icon" viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" focusable="false">
+                <rect x="3" y="4.5" width="18" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.7"/>
+                <path d="M8.5 20h7M12 16.5V20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+              </svg>
+              <span class="theme-option-label">自动（跟随系统）</span>
+              <svg class="theme-option-check" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" focusable="false">
+                <path d="m5 12.5 4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </button>
+            <button class="theme-option" type="button" role="menuitemradio" aria-checked="false" data-theme-mode="light">
+              <svg class="theme-option-icon" viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" focusable="false">
+                <circle cx="12" cy="12" r="4.2" fill="none" stroke="currentColor" stroke-width="1.7"/>
+                <path d="M12 2.4v2.2M12 19.4v2.2M2.4 12h2.2M19.4 12h2.2M5.2 5.2l1.6 1.6M17.2 17.2l1.6 1.6M18.8 5.2l-1.6 1.6M6.8 17.2l-1.6 1.6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+              </svg>
+              <span class="theme-option-label">白天</span>
+              <svg class="theme-option-check" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" focusable="false">
+                <path d="m5 12.5 4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </button>
+            <button class="theme-option" type="button" role="menuitemradio" aria-checked="false" data-theme-mode="dark">
+              <svg class="theme-option-icon" viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" focusable="false">
+                <path d="M20.3 14.4A8.4 8.4 0 0 1 9.6 3.7a8.5 8.5 0 1 0 10.7 10.7Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+              </svg>
+              <span class="theme-option-label">黑夜</span>
+              <svg class="theme-option-check" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" focusable="false">
+                <path d="m5 12.5 4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </button>
+          </div>
+        </div>
         <button class="icon-button menu-toggle" id="menu-toggle" type="button" aria-label="打开菜单" aria-expanded="false" aria-controls="primary-nav">
           <svg class="menu-icon menu-icon-open" viewBox="0 0 24 24" width="21" height="21" aria-hidden="true" focusable="false">
             <path d="M4 7h16M4 12h16M4 17h16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
@@ -167,6 +208,6 @@
     <p class="noscript">JavaScript 未启用：文章正文仍可阅读，搜索、主题切换等交互不可用。</p>
   </noscript>
 
-  <script src="/assets/app.js?v=0.4.9.6" defer></script>
+  <script src="/assets/app.js?v=0.4.11" defer></script>
 </body>
 </html>
