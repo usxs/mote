@@ -1,8 +1,8 @@
 # Mote
 
-> A lightweight self-hosted home for a blog, moments and bookmarks.
+> A lightweight self-hosted home for a serious blog, everyday moments and useful links.
 
-Mote is a **single-binary, build-free** content system. The backend is written in Go, uses SQLite by default (MySQL optional), and renders Markdown on the server. The admin console and the public frontend are plain HTML/CSS/JS, embedded in and served by the same process on the same origin.
+Mote is a **single-binary, build-free, ready-to-run** content system. The backend is written in Go, uses SQLite by default (MySQL optional), and renders Markdown on the server. The admin console and public frontend are plain HTML/CSS/JS, embedded in and served by the same process on the same origin.
 
 It is for people who want to keep writing for years without maintaining a frontend toolchain: download one file or start one container, finish the web wizard, and start publishing.
 
@@ -18,7 +18,7 @@ It is for people who want to keep writing for years without maintaining a fronte
 - Markdown editor with **write / preview / compare** views, a formatting toolbar, shortcuts, and drag/paste image uploads.
 - Drafts, pinned posts, hidden posts, scheduled publication, excerpts, covers, tags and whole-post encryption.
 - Uploaded images produce 320 / 640 / 1280 / 2560 px WebP variants; originals are not kept long-term.
-- Comment moderation, replies, IP blocking, and SMTP / Bark notifications.
+- Comment moderation, replies, IP blocking, and SMTP / Bark notifications with editable templates.
 - SQLite FTS5 + trigram indexing for CJK substring search; short queries and MySQL fall back to `LIKE`.
 
 ### Reading experience
@@ -29,13 +29,29 @@ It is for people who want to keep writing for years without maintaining a fronte
 - Paged sitemap, RSS and robots.txt; search-engine verification and indexing controls in the admin.
 - `prefers-reduced-motion` is respected; the Hero falls back to a static presentation.
 
+### Modules, themes and links
+
+- **Built-in module switches**: links, probe, site monitoring and analytics are enabled by default and can be disabled independently in **Admin → System → Modules**. Disabled modules disappear from the sidebar and public navigation, and their pages and APIs return 404. The monitoring scheduler stops in-flight checks and resumes cleanly when re-enabled.
+- **Swappable themes**: the built-in default theme is always the fallback; external themes in `themes/<theme-id>/` are discovered automatically. **Theme management** supports live switching, `.zip` installation and deletion without a restart.
+- **Link directory**: the public `/links` page lists approved links and provides an application form protected by captcha, rate limiting and a honeypot. The admin can filter by status, approve, reject, edit, reorder and add links. Public APIs only expose approved entries and never the owner's email.
+- **Avatar fallback**: when a link icon is empty or fails to load, Mote renders a themed initial block that supports Chinese, English and emoji.
+
+### Detection and analytics
+
+- **Detection section**: the public `/detection` page (the old `/probe` URL remains compatible) shows probe server status and site monitoring in a strictly read-only view with no write actions. In the admin, **Detection** configures the probe and monitors. Monitors perform timed requests with a User-Agent, treat only HTTP 200 as healthy, and record status codes, latency and errors. Manual checks, 24-hour/7-day uptime and status bars are included. Logs are kept for seven days.
+- **Umami traffic dashboard**: the backend proxies the Umami API with a five-minute in-memory cache and supports either an API token or username/password login. Credentials stay server-side and are never returned to the public site or public APIs. Missing configuration or failed requests show a friendly state, preferring cached data on failure.
+- **Local data charts**: posts, words, categories, tags, comments, links and views, plus publishing trends, category share, popular tags, popular posts, comment leaders and active commenters are aggregated from the local database. Charts are inline SVG with no third-party CDN.
+- **Availability overview**: reuses monitor data to show overall uptime, average latency and status bars, with an optional external Uptime Kuma status-page JSON URL.
+
 ### Security and operations
 
 - Single-origin deployment: pages, admin, API, media and RSS need no CORS or second domain.
 - bcrypt passwords, CSRF checks, login rate limits, session management, TOTP two-factor authentication, recovery codes and WebAuthn passkeys.
 - Scoped read-only / read-write API keys for scripts and external tools.
 - **Custom admin entry**: the default is `/admin`; change it in **Settings → Security → Admin entry**. The change requires the current password and, when enabled, a TOTP or recovery code. The old path immediately returns HTTP 401 with no redirect and no hint about the new address.
-- Update checks only use formal GitHub **Releases**; release, prerelease and development builds are distinguished, and git commits or development builds are never mistaken for a newer version.
+- Update checks only use formal GitHub **Releases**; release, prerelease and development builds are distinguished, and git commits or development builds are never mistaken for a newer version. Release notes are rendered as safe Markdown in the admin and adapt to light and dark themes.
+- **Unified notification templates**: **Settings → Notifications → Notification templates** edits the email subject, HTML body and Bark title/body/group/icon/sound for five scenes: link approved, link rejected, new comment, comment approved and comment reply. Built-in branded responsive email layouts support placeholders, live preview and one-click reset.
+- **Chinese/English interface**: the public site, admin console and setup wizard switch between Chinese and English immediately. During setup Mote reads the browser `Accept-Language` first and falls back to server `LANG` / `LC_ALL` to choose the wizard and default site language. The English dictionary is embedded in the binary and needs no external CDN or translation service.
 
 ## Screenshots
 
@@ -71,7 +87,7 @@ It is for people who want to keep writing for years without maintaining a fronte
 | Media | `golang.org/x/image` + `gen2brain/vpx` for WebP variants |
 | Auth | bcrypt, TOTP, WebAuthn, HttpOnly sessions, CSRF, API keys |
 | Search | SQLite FTS5 + trigram, with `LIKE` fallback |
-| Releases | GitHub Actions multi-platform builds, GitHub Releases, GHCR image |
+| Releases | GitHub Actions multi-platform builds, bilingual GitHub Releases, multi-arch GHCR images |
 
 ## Quick start
 
@@ -85,9 +101,21 @@ docker run -d --name mote \
   ghcr.io/usxs/mote:latest
 ```
 
-Open <http://localhost:8787/>. The first visit goes to the setup wizard.
+Open <http://localhost:8787/>. The first visit goes to the setup wizard. `ghcr.io/usxs/mote` publishes `linux/amd64` and `linux/arm64` images with version, `latest` and `sha-*` tags.
 
-Or use Compose:
+Inside the container `/usr/local/bin` is read-only, so external themes default to `/data/themes`. You can also mount a dedicated theme volume and set `MOTE_THEMES_DIR`:
+
+```bash
+docker run -d --name mote \
+  -p 8787:8787 \
+  -v mote-data:/data \
+  -v mote-themes:/themes \
+  -e MOTE_THEMES_DIR=/themes \
+  -e TZ=Asia/Shanghai \
+  ghcr.io/usxs/mote:latest
+```
+
+Or use the Compose file in this repository:
 
 ```bash
 docker compose up -d
@@ -122,15 +150,18 @@ Go 1.27+ is required. The frontend and admin are plain static assets; Node.js, n
 
 ## Configuration
 
+Common environment variables:
+
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `MOTE_DATA_DIR` | `./data` | Config, SQLite database and uploads |
+| `MOTE_DATA_DIR` | `./data` | Data directory with config, SQLite database and uploads |
 | `MOTE_LISTEN` | `:8787` | HTTP listen address |
 | `MOTE_ADMIN_PATH` | `/admin` | Admin entry; when set, the UI cannot change it |
 | `MOTE_DB_DRIVER` | `sqlite` | `sqlite` or `mysql` |
 | `MOTE_DB_DSN` | empty | MySQL DSN |
 | `MOTE_UPDATE_TOKEN` | empty | Optional GitHub token for a higher API limit |
 | `MOTE_SETUP_TOKEN` | empty | Optional setup-wizard access token |
+| `MOTE_THEMES_DIR` | see below | External theme directory; prefers `themes/` next to the binary, then falls back to the data directory when unwritable |
 | `TZ` | system timezone | Site timezone for publishing and moment dates |
 
 The `-data-dir` and `-listen` flags are also available. `data/config.json` can be edited directly; writes use a temporary file plus rename and mode `0600`.
@@ -139,11 +170,13 @@ The `-data-dir` and `-listen` flags are also available. `data/config.json` can b
 
 | Step | Content |
 | --- | --- |
-| 1. Site | Site name and logo; the site URL defaults to the current origin |
+| 1. Site | Site name, logo and interface language; the site URL defaults to the current origin. The language is detected from the browser and server environment automatically |
 | 2. Database | SQLite (default) or MySQL, with a connection test |
 | 3. Admin | Admin username and bcrypt password; the console opens immediately |
 
-The wizard locks itself after initialization. Set `MOTE_SETUP_TOKEN` to require an extra token. The default console entry is `/admin/`; enable two-factor authentication or add a passkey in **Settings → Security** after setup.
+The wizard locks itself after initialization. Set `MOTE_SETUP_TOKEN` to require an extra token.
+
+The default console entry is `/admin/`. Enable two-factor authentication or add a passkey in **Settings → Security** after setup.
 
 ## Admin entry
 
@@ -164,33 +197,130 @@ Rules:
 - Admin APIs remain at `/api/admin/*` and keep their own session, CSRF, authorization and rate-limit checks.
 - `MOTE_ADMIN_PATH` takes precedence and locks the UI; remove it before changing the entry in the browser.
 
+## Modules and themes
+
+### Modules
+
+Built-in modules are enabled by default and can be toggled in **Admin → System → Modules** at any time:
+
+| Module ID | Function | Behaviour when disabled |
+| --- | --- | --- |
+| `links` | Link directory and applications | Hides public and admin entries; pages and APIs return 404 |
+| `probe` | Probe data and the server-status section of the public detection page | Hides probe data and its page section; probe APIs return 404 |
+| `monitor` | HTTP site monitoring | Hides the monitoring section, stops the scheduler and cancels in-flight checks; monitoring APIs return 404. The detection page stays available while probe is enabled |
+| `stats` | Analytics dashboards | Hides analytics entries; stats and Umami proxy APIs return 404 |
+
+Module state lives in the database, not the config file. Disabling a module never deletes existing data; re-enabling it restores access.
+
+### Theme directory and rules
+
+Mote always ships a built-in default theme as a fallback. External themes are discovered in this order:
+
+1. the directory set by `MOTE_THEMES_DIR`;
+2. `themes/` next to the binary (when present or creatable);
+3. `themes/` inside the data directory (fallback when Docker or the binary directory is read-only).
+
+Each theme uses one directory, whose name is the theme ID:
+
+```text
+themes/
+└── paper/
+    ├── theme.json
+    ├── index.html
+    ├── preview.png
+    └── assets/
+        ├── app.js
+        └── style.css
+```
+
+Example `theme.json`:
+
+```json
+{
+  "id": "paper",
+  "name": "Paper",
+  "version": "1.0.0",
+  "author": "your-name",
+  "description": "A minimal paper-textured theme",
+  "preview": "preview.png"
+}
+```
+
+Rules:
+
+- `id` must match the directory name, contain only lowercase letters, digits, dots, underscores and hyphens, and must not be `default`.
+- The root must contain `theme.json` and `index.html`; an empty `name` falls back to the ID, and an empty `version` is treated as `1.0.0`.
+- Themes are static sites served from the same origin. Use relative API paths such as `/api/v1/posts`; do not hard-code a domain.
+- `/assets/config.js` is generated by the backend for the current site; themes can load it for the site name, version and timeout settings.
+- When `index.html` contains `<main id="main">`, the backend injects SSR content and SEO tags just like the default theme; without it, the file is served as a plain static page.
+- External theme assets use `no-cache`; refresh after switching or updating files. The default theme keeps long-lived caching.
+
+**Admin → System → Themes** lists, activates and deletes external themes, and installs `.zip` packages. A package may be the theme root or a wrapper directory containing one theme. Installation rejects Zip Slip path traversal, absolute paths, symlinks, too many files and oversized archives. Default limits: 30 MB archive, 10 MB per file, 80 MB extracted, 1000 files. Deleting the active theme falls back to the built-in default.
+
+## Notification templates and bilingual UI
+
+### Notification templates
+
+**Settings → Notifications → Notification templates** manages these scenes:
+
+| Scene | Recipient | Trigger |
+| --- | --- | --- |
+| `link_approved` | Link owner | An admin sets a link to **Approved** and the link has an email address |
+| `link_rejected` | Link owner | An admin sets a link to **Rejected**, with an optional rejection reason |
+| `comment_new` | Site owner email | A new comment arrives |
+| `comment_approved` | Comment author | A comment is approved |
+| `comment_reply` | Replied-to author | A reply is posted |
+
+Each scene stores its email subject, HTML body and Bark title/body/group/icon/sound separately. The editor supports placeholders such as `{{site_name}}`, `{{link_name}}`, `{{link_url}}`, `{{reason}}`, `{{comment_content}}` and `{{post_title}}`, renders a live email and Bark preview with sample data on the right, and lists the variables available for that scene. Templates are stored in the database; defaults are seeded on first startup and can be restored at any time. Every real email and Bark push reads the current template.
+
+Default emails use table/container layouts, inline CSS, the site logo/name, a clear status label, an information card and footer links. They are designed to hold up in Gmail, Apple Mail, QQ Mail and Outlook. SMTP and Bark delivery run asynchronously after the admin action; failures are logged without blocking the review API.
+
+### Interface language
+
+- **Settings → General → Preferred language** offers Simplified Chinese and English. Saving applies immediately without a refresh or restart.
+- The public site and admin share the site language. Switching updates `<html lang>`, navigation, buttons, hints, the notification template editor and the version panel.
+- The English dictionary is embedded in the single binary and served from `/api/v1/i18n/en` with long-lived caching. User content such as posts, pages, comments and links is never machine-translated.
+- The setup wizard detects the language automatically: browser `Accept-Language` first, then server `LANG`, `LC_ALL` or `LC_MESSAGES`. Chinese environments default to Chinese and everything else defaults to English; the wizard header still offers a manual switch.
+
 ## Versions and updates
 
-- **Current stable release**: [v0.4.11](https://github.com/usxs/mote/releases/tag/v0.4.11) (2026-12-07).
-- **Release notes**: see the `0.4.11` section of [CHANGELOG](CHANGELOG.md).
+- **Current stable release**: see [Releases](https://github.com/usxs/mote/releases).
+- **Release notes**: see [CHANGELOG](CHANGELOG.md).
 - **Releases**: <https://github.com/usxs/mote/releases>
 - **Changelog**: [CHANGELOG.md](CHANGELOG.md)
 
-The admin **Version & updates** panel shows the running version and channel (release / prerelease / development), the latest formal GitHub Release and publication time, release notes and a GitHub link when an update exists, plus a manual check button and explicit failure/no-release/ahead states.
+The admin **Version & updates** panel shows:
 
-Comparison uses the semantic-version core. A development build such as `0.4.6-29-gf9b962b` is no longer treated as older than `0.4.6`. GitHub API failures, timeouts, rate limits, draft/prerelease releases and invalid tags set an error or informational state with `has_update = false`; they never produce a false update notice.
+- the running version and its channel (release / prerelease / development);
+- the latest formal GitHub Release version and publication time;
+- release notes rendered from Markdown (raw HTML is escaped and dangerous links are removed) plus a GitHub link when an update exists;
+- a manual **Check for updates** button;
+- explicit failure, no-release and ahead states.
+
+Comparison uses the semantic-version core. A development build such as `0.4.6-29-gf9b962b` is not treated as older than `0.4.6`. GitHub API failures, timeouts, rate limits, draft/prerelease releases and invalid tags never produce a false update notice.
 
 The check is read-only. It never downloads, overwrites configuration or changes data. Upgrade by replacing the binary/image and keeping the whole data directory.
 
 ## Data and backups
 
+Default layout:
+
 ```text
 data/
 ├── config.json     # setup state, database config, active/retired admin entries
 ├── mote.db         # SQLite (absent in MySQL mode)
-└── uploads/        # media files, served at /media/
+├── uploads/        # media files, served at /media/
+└── themes/         # external theme fallback directory
 ```
+
+External themes are not necessarily inside the data directory. If you use `MOTE_THEMES_DIR` or `themes/` next to the binary, include that directory in backups. Module switches and the active theme live in the database.
 
 To back up:
 
 1. Stop Mote, or use `sqlite3 mote.db ".backup 'mote-backup.db'"` for a consistent SQLite copy.
-2. Copy the whole `data/` directory, including `config.json`, the database and uploads.
-3. Docker users can back up the `mote-data` volume.
+2. Copy the whole `data/` directory, including `config.json`, the database, uploads and any `themes/` directory.
+3. Copy `MOTE_THEMES_DIR` or the `themes/` directory next to the binary when used.
+4. Docker users should back up the `mote-data` volume and any separately mounted theme directory.
 
 To restore, stop the service, put the backup back at `MOTE_DATA_DIR`, and start Mote. Schema migrations run automatically; a full backup before upgrading is still recommended.
 
@@ -210,7 +340,7 @@ Proxy `/` to Mote and preserve `Host`, `X-Forwarded-For` and `X-Forwarded-Proto`
 
 Formal releases are driven only by Git tags; ordinary commits do not create a release.
 
-1. Update `CHANGELOG.md`; ensure a `## [x.y.z]` section exists.
+1. Update both `CHANGELOG.md` and `CHANGELOG.en.md`; each must contain the matching `## [x.y.z]` section. The release workflow fails when either language is missing.
 2. Run `go test ./...` and `go vet ./...`.
 3. Create and push the tag:
 
@@ -221,11 +351,12 @@ Formal releases are driven only by Git tags; ordinary commits do not create a re
 
 4. The `release` GitHub Actions workflow will:
    - reject tags that are not `vMAJOR.MINOR.PATCH`;
-   - require the matching CHANGELOG section;
+   - require matching Chinese and English CHANGELOG sections;
    - run `go vet` and the full test suite;
    - build Linux/macOS/Windows binaries;
-   - create the GitHub Release using the CHANGELOG body;
-   - build and push the `ghcr.io/usxs/mote` image.
+   - create a bilingual GitHub Release from both changelog sections.
+
+   The separate `docker-publish` workflow builds and pushes `ghcr.io/usxs/mote` images for `linux/amd64` and `linux/arm64`.
 
 If tests, builds or notes are missing, no release is published. Confirm the tag points to the intended `main` commit first.
 
@@ -238,7 +369,7 @@ make build          # ./bin/mote
 make docker         # build the image
 ```
 
-The frontend and admin have no Node build step. Edit `frontend/` or `internal/adminui/static/` and rebuild the binary.
+The frontend and admin have no Node build step. Edit `frontend/` or `internal/adminui/static/` and rebuild the binary. When changing only the site appearance, develop an external theme in `themes/` and hot-switch it in the admin without rebuilding. Run `go test ./...` after Go changes and `node --check` for native JS changes.
 
 ## Repository layout
 
@@ -246,15 +377,18 @@ The frontend and admin have no Node build step. Edit `frontend/` or `internal/ad
 cmd/mote/               entrypoint and flags
 internal/config/        config, setup state, admin-entry validation
 internal/store/         SQLite/MySQL data layer, migrations, CRUD
-internal/server/        HTTP API, sessions, uploads, RSS, setup, routing
-internal/notify/        SMTP and Bark notifications
+internal/server/        HTTP API, module switches, themes, scheduler, RSS, setup and routing
+internal/theme/         external theme discovery, Zip install validation and safe paths
+internal/notify/        SMTP, Bark and notification template rendering
+internal/i18n/          embedded English dictionary and language detection
 internal/adminui/       embedded build-free admin console
 internal/markdown/      Markdown renderer
 internal/update/        GitHub Release checker
-frontend/               official public frontend (embedded by the backend)
+frontend/               built-in default theme (build-free, embedded by the backend)
+themes/                 optional external themes (read at runtime, not compiled)
 api/openapi.yaml        OpenAPI 3.1 contract
 docs/                   documentation and demo screenshots
-scripts/                deploy, publish, snapshot and release-notes tools
+scripts/                deployment, publish, snapshot and release-notes tools
 ```
 
 ## API and AI
@@ -262,7 +396,7 @@ scripts/                deploy, publish, snapshot and release-notes tools
 - `GET /api/v1/openapi.yaml` — the full contract.
 - `GET /api/v1/ai-prompt` / `.md` — a ready-to-paste prompt for generating a frontend against the same API.
 - Admin APIs live under `/api/admin/*`; authentication under `/api/auth/*`; responses use a consistent `{ok,data,meta}` envelope with stable error codes.
-- Keep the official frontend or replace `frontend/` and rebuild; the backend contract does not need to change.
+- Pages, admin, API, media and RSS all come from the same process and domain. The default theme is embedded in the binary; prefer an external theme in `themes/` for appearance changes, or replace `frontend/` and rebuild if you need to change the built-in theme. The backend contract does not need to change.
 
 ## Contributing and support
 

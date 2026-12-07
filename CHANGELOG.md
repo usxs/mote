@@ -4,7 +4,9 @@ All notable changes to Mote are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project aims
 to use [Semantic Versioning](https://semver.org/).
 
-The latest release is **v0.4.11**.
+The latest release is **v0.4.11**. An English mirror is maintained in
+[CHANGELOG.en.md](CHANGELOG.en.md); both files are used to build bilingual
+GitHub Release notes.
 
 ## [0.4.11] - 2026-12-07
 

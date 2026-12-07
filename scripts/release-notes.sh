@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Extract the CHANGELOG section for a release tag.
+# Build bilingual release notes from CHANGELOG.md and CHANGELOG.en.md.
 #
 # Usage: scripts/release-notes.sh v0.4.10 > release-notes.md
 #
-# The tag must be a stable semantic version (vMAJOR.MINOR.PATCH), and the
-# matching "## [MAJOR.MINOR.PATCH]" section must exist in CHANGELOG.md. This
-# keeps release pages tied to reviewed changelog entries instead of raw commit
-# lists.
+# The tag must be a stable semantic version (vMAJOR.MINOR.PATCH), and both
+# changelogs must contain the matching "## [MAJOR.MINOR.PATCH]" section. This
+# keeps release pages tied to reviewed entries and guarantees Chinese/English
+# notes for every GitHub Release.
 set -euo pipefail
 
 tag="${1:-}"
@@ -17,28 +17,36 @@ fi
 
 version="${tag#v}"
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-changelog="$root/CHANGELOG.md"
-if [[ ! -f "$changelog" ]]; then
-  echo "release-notes: CHANGELOG.md not found at $changelog" >&2
-  exit 1
-fi
 
-out="$(mktemp)"
-trap 'rm -f "$out"' EXIT
-
-awk -v version="$version" '
-  index($0, "## [" version "]") == 1 { found = 1; next }
-  found && /^## \[/ { exit }
-  found { print }
-  END { if (!found) exit 2 }
-' "$changelog" >"$out" || {
-  echo "release-notes: no '## [$version]' section in CHANGELOG.md; add it before tagging $tag" >&2
-  exit 1
+extract_section() {
+  local file="$1"
+  local label="$2"
+  if [[ ! -f "$file" ]]; then
+    echo "release-notes: $label not found at $file" >&2
+    return 1
+  fi
+  local out
+  out="$(mktemp)"
+  if ! awk -v version="$version" '
+    index($0, "## [" version "]") == 1 { found = 1; next }
+    found && /^## \[/ { exit }
+    found { print }
+    END { if (!found) exit 2 }
+  ' "$file" >"$out"; then
+    rm -f "$out"
+    echo "release-notes: no '## [$version]' section in $file; add it before tagging $tag" >&2
+    return 1
+  fi
+  if ! grep -q '[^[:space:]]' "$out"; then
+    rm -f "$out"
+    echo "release-notes: the '## [$version]' section in $file is empty" >&2
+    return 1
+  fi
+  cat "$out"
+  rm -f "$out"
 }
 
-if ! grep -q '[^[:space:]]' "$out"; then
-  echo "release-notes: the '## [$version]' section is empty" >&2
-  exit 1
-fi
+zh="$(extract_section "$root/CHANGELOG.md" "CHANGELOG.md")"
+en="$(extract_section "$root/CHANGELOG.en.md" "CHANGELOG.en.md")"
 
-cat "$out"
+printf '## Mote %s\n\n### 中文\n\n%s\n\n### English\n\n%s\n' "$tag" "$zh" "$en"

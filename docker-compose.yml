@@ -9,9 +9,11 @@ services:
       - "8787:8787"
     volumes:
       - mote-data:/data
+      - mote-themes:/themes
     environment:
       MOTE_LISTEN: ":8787"
       MOTE_DATA_DIR: /data
+      MOTE_THEMES_DIR: /themes
       # Optional custom admin console path (default /admin):
       # MOTE_ADMIN_PATH: "/ops-console"
       # Protects the first-run wizard until you finish setup:
@@ -26,3 +28,4 @@ services:
 
 volumes:
   mote-data:
+  mote-themes:
