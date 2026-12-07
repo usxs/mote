@@ -137,3 +137,16 @@ func TestProcessMediaUploadKeepsAnimatedGIF(t *testing.T) {
 		t.Fatalf("gif file: %v", err)
 	}
 }
+
+func TestHandleMediaMissingIsNotCached(t *testing.T) {
+	s := &Server{uploads: t.TempDir()}
+	req := httptest.NewRequest(http.MethodGet, "/media/legacy-missing-image.webp", nil)
+	rec := httptest.NewRecorder()
+	s.handleMedia(rec, req)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want %d", rec.Code, http.StatusNotFound)
+	}
+	if got := rec.Header().Get("Cache-Control"); got != "no-store" {
+		t.Fatalf("Cache-Control = %q, want no-store", got)
+	}
+}

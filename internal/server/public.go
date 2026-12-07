@@ -72,6 +72,9 @@ func (s *Server) handlePublicPosts(w http.ResponseWriter, r *http.Request) {
 		writeStoreError(w, err)
 		return
 	}
+	for i := range posts {
+		applyDefaultCover(&posts[i], sc)
+	}
 	writeOK(w, posts, map[string]any{"pagination": meta, "filters": map[string]string{
 		"category": opt.Category, "tag": opt.Tag, "q": opt.Query,
 	}})
@@ -105,6 +108,7 @@ func (s *Server) handlePublicPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sc, _ := s.siteSettings()
+	applyDefaultCover(post, sc)
 	locked := post.Encrypted
 	if locked {
 		post.Content = ""

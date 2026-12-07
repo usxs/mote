@@ -26,6 +26,9 @@ const maxMediaSize = 25 << 20
 // handleMedia serves uploads without directory listings. Only flat file names
 // are accepted; traversal and dotfiles are rejected before touching the disk.
 func (s *Server) handleMedia(w http.ResponseWriter, r *http.Request) {
+	// A missing upload must not be cached by the browser or an edge cache:
+	// otherwise a temporary mount problem turns into a long-lived broken image.
+	w.Header().Set("Cache-Control", "no-store")
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		w.Header().Set("Allow", "GET, HEAD")
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)

@@ -5,7 +5,7 @@ import {
   toast, confirmDialog, formModal, emptyState, pagination, formatDate,
   formatDateTime, formatNumber, statusBadge, statusLabel, setButtonBusy, flashButtonSuccess,
   tsToLocalInput, localInputToTs, errorBox, isHttpUrl, labelTable,
-} from './core.js?v=0.4.9.3';
+} from './core.js?v=0.4.9.6';
 
 /* ------------------------------------------------------------------ */
 /* Local helpers                                                       */
@@ -649,7 +649,12 @@ export async function postEditorPage({ params, ctx }) {
     type: 'password',
     autocomplete: 'new-password',
     maxlength: '200',
-    placeholder: post && post.encrypted ? '已加密，留空保留原口令' : '设置访问口令',
+  });
+  const encPasswordField = field('访问口令', encPasswordInput, {
+    hint: post && post.encrypted
+      ? '输入口令后载入正文；修改正文后保存会重新加密。'
+      : '至少设置一个只有你知道的口令。',
+    status: post && post.encrypted ? '已加密，留空保留原口令' : '尚未设置访问口令',
   });
   const encHintInput = h('input', {
     class: 'input',
@@ -664,11 +669,7 @@ export async function postEditorPage({ params, ctx }) {
   const encStatus = h('p', { class: 'field-hint enc-status', hidden: true, 'aria-live': 'polite' });
   const encFields = h('div', { class: 'enc-fields', hidden: true },
     h('div', { class: 'editor-meta-grid' },
-      field('访问口令', encPasswordInput, {
-        hint: post && post.encrypted
-          ? '输入口令后载入正文；修改正文后保存会重新加密。'
-          : '至少设置一个只有你知道的口令。',
-      }),
+      encPasswordField,
       field('口令提示', encHintInput, { hint: '会公开显示，帮助读者回忆口令，但不要写出答案。' })),
     unlockBtn ? h('div', { class: 'unlock-row' }, unlockBtn, encStatus) : encStatus);
 

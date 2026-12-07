@@ -39,6 +39,7 @@ type SiteConfig struct {
 	CategoryPerPage     int         `json:"category_per_page"`
 	TagPerPage          int         `json:"tag_per_page"`
 	SlugStrategy        string      `json:"slug_strategy"`
+	DefaultCover        bool        `json:"default_cover"`
 	Timezone            string      `json:"timezone"`
 	BlockedIPs          string      `json:"blocked_ips"`
 	Probe               ProbeConfig `json:"probe"`
@@ -124,6 +125,7 @@ func (s *Server) siteSettings() (SiteConfig, error) {
 	sc.CommentsCaptcha = boolSetting(st, "site.comments_captcha", sc.CommentsCaptcha)
 	sc.CommentsCaptchaType = st.Setting("site.comments_captcha_type", sc.CommentsCaptchaType)
 	sc.SlugStrategy = st.Setting("site.slug_strategy", sc.SlugStrategy)
+	sc.DefaultCover = boolSetting(st, "site.default_cover", sc.DefaultCover)
 	sc.BlockedIPs = st.Setting("site.blocked_ips", sc.BlockedIPs)
 	for key, dst := range map[string]*int{
 		"site.posts_per_page":    &sc.PostsPerPage,
@@ -312,6 +314,7 @@ func siteSettingsMap(sc SiteConfig) map[string]string {
 		"site.category_per_page":     strconv.Itoa(sc.CategoryPerPage),
 		"site.tag_per_page":          strconv.Itoa(sc.TagPerPage),
 		"site.slug_strategy":         sc.SlugStrategy,
+		"site.default_cover":         boolString(sc.DefaultCover),
 		"site.blocked_ips":           sc.BlockedIPs,
 		"site.timezone":              sc.Timezone,
 		"site.probe":                 probeSettingsJSON(sc.Probe),

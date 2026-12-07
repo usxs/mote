@@ -4,7 +4,49 @@ All notable changes to Mote are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project aims
 to use [Semantic Versioning](https://semver.org/).
 
-The latest release is **v0.4.9**.
+The latest release is **v0.4.10**.
+
+## [0.4.10] - 2026-12-07
+
+### Added
+
+- **设置 → 文章设置** 新增「开启默认封面图」开关和三款内置预设封面。
+  没有自定义封面的文章会按文章 ID 稳定分配预设图；自定义封面始终优先，
+  关闭开关不会清空已有自定义封面。预设资源内嵌在二进制中，不依赖外链。
+- `/snapshot.json` 改为动态生成，返回当前站点的真实文章、瞬间、导航与页面数据，
+  带 5 分钟缓存；数据库未初始化或生成失败时回退到仓库内置的空快照。
+  这修复了生产环境离线时显示 `Mote / 0 篇文章` 空 Demo 的问题。
+- 后台浮动标签字段新增独立的状态行（`.field-status`），用于展示
+  「已设置，留空保持不变」「尚未设置」等状态，不再把状态文本塞进
+  `placeholder`。
+
+### Changed
+
+- 公开前端本地 API 缓存增加 7 天最大年龄；过期缓存会被丢弃，避免长期展示旧内容。
+- `/sitemap.xml` 与 `/robots.txt` 使用 `public, max-age=600,
+  stale-while-revalidate=86400`；`/healthz`、静态 404 与缺失媒体 404 使用
+  `no-store`，避免错误页被边缘缓存。
+- 前端与后台资源版本号更新为 `0.4.9.6`。
+
+### Fixed
+
+- 通知设置保存后，「SMTP 密码」「Bark Device Key」被重新赋值的 placeholder
+  与浮动标签重叠；文章加密口令等同类字段一并改为状态行。
+- 版本与更新面板两张版本卡片因文案行数不同而高度不一致；改为等高 Grid，
+  移动端单列布局。
+- 「瞬间」图片灯箱在竖图、长图和手机视口下按原始尺寸渲染被裁切；现在
+  初始完整适配窗口，并支持「放大浏览」自然尺寸滚动/拖拽、双击与键盘缩放。
+  关闭灯箱后恢复原页面滚动位置。
+- `/media/` 缺失文件返回的 404 可能被浏览器或 Cloudflare 缓存，导致文件恢复后
+  仍显示裂图；现在缺失媒体响应明确为 `no-store`。
+- 默认封面、SSR 卡片、文章 SEO/OG 图与离线快照使用同一套封面优先级规则。
+
+### Upgrade notes
+
+- 无需数据库结构迁移。
+- 新配置键 `site.default_cover` 默认关闭；开启后只影响没有自定义封面的文章。
+- 生产环境部署本版本后，`/snapshot.json` 不再依赖构建时生成的内嵌快照；
+  首次请求会按当前数据库内容生成并缓存 5 分钟。
 
 ## [0.4.9] - 2026-12-06
 

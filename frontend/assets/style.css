@@ -3482,6 +3482,9 @@ a.tag:hover {
 /* ---------- 图片灯箱 ---------- */
 
 body.lightbox-open {
+  position: fixed;
+  inset: 0;
+  width: 100%;
   overflow: hidden;
 }
 
@@ -3494,11 +3497,13 @@ body.lightbox-open {
   position: fixed;
   inset: 0;
   z-index: 100;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: clamp(16px, 4vw, 52px);
-  background: rgba(16, 14, 10, 0.88);
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  width: 100%;
+  height: 100vh;
+  height: 100dvh;
+  padding: max(8px, env(safe-area-inset-top)) clamp(10px, 3vw, 28px) max(8px, env(safe-area-inset-bottom));
+  background: rgba(16, 14, 10, 0.92);
   backdrop-filter: blur(6px);
   animation: lightbox-in 0.18s ease;
 }
@@ -3508,30 +3513,70 @@ body.lightbox-open {
   to { opacity: 1; }
 }
 
+.lightbox-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-height: 44px;
+}
+
 .lightbox-figure {
-  max-width: min(92vw, 1400px);
-  max-height: calc(100vh - 96px);
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  max-width: none;
+  max-height: none;
   margin: 0;
+  overflow: hidden;
 }
 
 .lightbox-image {
+  position: absolute;
+  inset: 0;
   display: block;
+  width: 100%;
+  height: 100%;
   max-width: 100%;
-  max-height: calc(100vh - 96px);
+  max-height: 100%;
   margin: 0 auto;
   border-radius: 6px;
-  box-shadow: 0 30px 80px -20px rgba(0, 0, 0, 0.8);
+  filter: drop-shadow(0 24px 60px rgba(0, 0, 0, 0.65));
   object-fit: contain;
   cursor: default;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+.lightbox.is-zoomed .lightbox-figure {
+  display: block;
+  overflow: auto;
+  cursor: grab;
+  overscroll-behavior: contain;
+}
+
+.lightbox.is-zoomed .lightbox-figure.is-dragging {
+  cursor: grabbing;
+}
+
+.lightbox.is-zoomed .lightbox-image {
+  position: static;
+  inset: auto;
+  width: auto;
+  height: auto;
+  max-width: none;
+  max-height: none;
+  cursor: grab;
 }
 
 .lightbox-close {
-  position: absolute;
-  top: 16px;
-  right: 18px;
+  position: static;
   width: 40px;
   height: 40px;
-  border: 0;
+  border: 1px solid rgba(255, 255, 255, 0.16);
   border-radius: 50%;
   background: rgba(255, 255, 255, 0.12);
   color: #fff;
@@ -3544,17 +3589,25 @@ body.lightbox-open {
   background: rgba(255, 255, 255, 0.22);
 }
 
+.lightbox-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 48px;
+  padding-top: 6px;
+}
+
 .lightbox-nav {
-  position: absolute;
-  top: 50%;
-  width: 46px;
-  height: 46px;
-  transform: translateY(-50%);
-  border: 0;
+  position: static;
+  width: 42px;
+  height: 42px;
+  min-width: 42px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
   border-radius: 50%;
   background: rgba(255, 255, 255, 0.12);
   color: #fff;
-  font-size: 30px;
+  font-size: 28px;
   line-height: 1;
   cursor: pointer;
 }
@@ -3563,28 +3616,42 @@ body.lightbox-open {
   background: rgba(255, 255, 255, 0.22);
 }
 
-.lightbox-nav--prev { left: 14px; }
-.lightbox-nav--next { right: 14px; }
-
 .lightbox-counter {
-  position: absolute;
-  left: 50%;
-  bottom: 16px;
-  transform: translateX(-50%);
+  position: static;
+  min-width: 52px;
   margin: 0;
   color: rgba(255, 255, 255, 0.72);
   font-size: 12px;
   letter-spacing: 0.08em;
+  text-align: center;
+}
+
+.lightbox-zoom {
+  height: 38px;
+  padding: 0 14px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+  font-size: 12px;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.lightbox-zoom:hover {
+  background: rgba(255, 255, 255, 0.22);
 }
 
 @media (max-width: 640px) {
   .code-copy { opacity: 1; }
-  .lightbox { padding: 12px; }
-  .lightbox-figure,
-  .lightbox-image { max-height: calc(100vh - 120px); }
-  .lightbox-nav { width: 38px; height: 38px; font-size: 24px; }
-  .lightbox-nav--prev { left: 6px; }
-  .lightbox-nav--next { right: 6px; }
+  .lightbox { padding: max(6px, env(safe-area-inset-top)) 10px max(6px, env(safe-area-inset-bottom)); }
+  .lightbox-topbar { min-height: 42px; }
+  .lightbox-close { width: 38px; height: 38px; font-size: 24px; }
+  .lightbox-toolbar { gap: 7px; min-height: 44px; padding-top: 4px; }
+  .lightbox-nav { width: 38px; height: 38px; min-width: 38px; font-size: 24px; }
+  .lightbox-counter { min-width: 44px; font-size: 11px; }
+  .lightbox-zoom { height: 36px; padding: 0 11px; font-size: 11px; }
 }
 
 /* ---------- 浮动标签 ---------- */

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"time"
 
@@ -45,28 +46,75 @@ func (s *Server) handlePublicSnapshot(w http.ResponseWriter, r *http.Request) {
 		writeFail(w, http.StatusServiceUnavailable, "setup_required", "站点尚未初始化")
 		return
 	}
-	// Building a snapshot touches every published post. Keep a short shared
-	// cache so the public endpoint cannot be used to amplify database work.
-	s.snapshotMu.Lock()
-	defer s.snapshotMu.Unlock()
-	if len(s.snapshotCache) > 0 && time.Since(s.snapshotAt) < time.Minute {
-		writeSnapshotJSON(w, s.snapshotCache)
-		return
-	}
-	data, err := s.buildSnapshot(r.Context())
+	data, err := s.snapshotPayload(r.Context())
 	if err != nil {
 		writeStoreError(w, err)
 		return
 	}
+	writeSnapshotJSON(w, data)
+}
+
+// snapshotPayload builds one snapshot at most once per minute. Both the live
+// API and the /snapshot.json offline fallback share this cache.
+func (s *Server) snapshotPayload(ctx context.Context) ([]byte, error) {
+	s.snapshotMu.Lock()
+	defer s.snapshotMu.Unlock()
+	if len(s.snapshotCache) > 0 && time.Since(s.snapshotAt) < time.Minute {
+		return s.snapshotCache, nil
+	}
+	data, err := s.buildSnapshot(ctx)
+	if err != nil {
+		return nil, err
+	}
 	s.snapshotCache = data
 	s.snapshotAt = time.Now()
-	writeSnapshotJSON(w, data)
+	return data, nil
 }
 
 func writeSnapshotJSON(w http.ResponseWriter, data []byte) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(data)
+}
+
+// handleOfflineSnapshot serves a fresh snapshot as a short-lived cacheable file.
+// It replaces the old build-time file that could stay empty long after launch.
+func (s *Server) handleOfflineSnapshot(w http.ResponseWriter, r *http.Request) {
+	if s.db() == nil {
+		s.serveEmbeddedSnapshot(w, r)
+		return
+	}
+	data, err := s.snapshotPayload(r.Context())
+	if err != nil {
+		// Keep serving the last good snapshot while the database recovers;
+		// only fall back to the build-time file before the first build.
+		s.snapshotMu.Lock()
+		data = append([]byte(nil), s.snapshotCache...)
+		s.snapshotMu.Unlock()
+		if len(data) == 0 {
+			s.serveEmbeddedSnapshot(w, r)
+			return
+		}
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "public, max-age=300")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(data)
+}
+
+func (s *Server) serveEmbeddedSnapshot(w http.ResponseWriter, r *http.Request) {
+	if s.frontend == nil {
+		http.NotFound(w, r)
+		return
+	}
+	data, err := fs.ReadFile(s.frontend, "snapshot.json")
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-cache")
 	_, _ = w.Write(data)
 }
 
@@ -96,6 +144,9 @@ func (s *Server) buildSnapshot(ctx context.Context) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("读取站点设置: %w", err)
 	}
+	for i := range posts {
+		applyDefaultCover(&posts[i], sc)
+	}
 	postDetails := make(map[string]snapshotDetail, len(posts))
 	for _, listed := range posts {
 		post, err := st.GetPost(ctx, listed.Slug, true)
@@ -113,6 +164,7 @@ func (s *Server) buildSnapshot(ctx context.Context) ([]byte, error) {
 		if err != nil {
 			return nil, fmt.Errorf("读取文章 %s 的评论数: %w", listed.Slug, err)
 		}
+		applyDefaultCover(post, sc)
 		locked := post.Encrypted
 		if locked {
 			post.Content = ""

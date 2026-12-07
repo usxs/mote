@@ -170,8 +170,8 @@ make run          # 开发模式运行，数据写入 ./data
 
 ## 版本与更新
 
-- **当前正式版**：[v0.4.9](https://github.com/usxs/mote/releases/tag/v0.4.9)（2026-12-06）。
-- **发布说明**：见 [CHANGELOG](CHANGELOG.md) 的 `0.4.9` 小节。
+- **当前正式版**：[v0.4.10](https://github.com/usxs/mote/releases/tag/v0.4.10)（2026-12-07）。
+- **发布说明**：见 [CHANGELOG](CHANGELOG.md) 的 `0.4.10` 小节。
 - **Releases**：<https://github.com/usxs/mote/releases>
 - **更新日志**：[CHANGELOG.md](CHANGELOG.md)
 
@@ -227,8 +227,8 @@ data/
 3. 创建并推送 tag：
 
    ```bash
-   git tag -a v0.4.9 -m "Mote v0.4.9"
-   git push origin v0.4.9
+   git tag -a v0.4.10 -m "Mote v0.4.10"
+   git push origin v0.4.10
    ```
 
 4. GitHub Actions 的 `release` 工作流会：

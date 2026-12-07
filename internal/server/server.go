@@ -198,6 +198,7 @@ func (s *Server) buildHandler(adminPath string) http.Handler {
 	mux.HandleFunc("GET /sitemap.xml", s.handleSitemap)
 	mux.HandleFunc("GET /sitemap/{page}", s.handleSitemap)
 	mux.HandleFunc("GET /robots.txt", s.handleRobots)
+	mux.HandleFunc("GET /snapshot.json", s.handleOfflineSnapshot)
 
 	// Admin write API.
 	mux.HandleFunc("GET /api/admin/stats", s.requireAuth(s.handleAdminStats, false))
@@ -448,6 +449,7 @@ func (s *Server) handleSetupShortcut(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
 	status := "ok"
 	dbState := "disabled"
 	if st := s.db(); st != nil {
@@ -490,6 +492,7 @@ func (s *Server) handleAdminStatic(w http.ResponseWriter, r *http.Request) {
 		rel = "index.html"
 	}
 	if strings.Contains(rel, "..") {
+		w.Header().Set("Cache-Control", "no-store")
 		http.NotFound(w, r)
 		return
 	}
@@ -564,6 +567,7 @@ func (s *Server) handleFrontend(w http.ResponseWriter, r *http.Request) {
 		rel = "index.html"
 	}
 	if strings.Contains(rel, "..") {
+		w.Header().Set("Cache-Control", "no-store")
 		http.NotFound(w, r)
 		return
 	}
@@ -578,6 +582,7 @@ func (s *Server) handleFrontend(w http.ResponseWriter, r *http.Request) {
 	data, err := fs.ReadFile(s.frontend, rel)
 	if err != nil {
 		if strings.Contains(path.Base(rel), ".") && !isFrontendDocumentPath("/"+rel) {
+			w.Header().Set("Cache-Control", "no-store")
 			http.NotFound(w, r)
 			return
 		}

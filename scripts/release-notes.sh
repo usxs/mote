@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Extract the CHANGELOG section for a release tag.
 #
-# Usage: scripts/release-notes.sh v0.4.9 > release-notes.md
+# Usage: scripts/release-notes.sh v0.4.10 > release-notes.md
 #
 # The tag must be a stable semantic version (vMAJOR.MINOR.PATCH), and the
 # matching "## [MAJOR.MINOR.PATCH]" section must exist in CHANGELOG.md. This

@@ -1,13 +1,13 @@
 /* Mote admin — comments, media, settings, account and update screens. */
 
 import {
-  api, state, h, svgIcon, button, linkButton, field, setFieldError, checkboxField,
+  api, state, h, svgIcon, button, linkButton, field, setFieldError, setFieldStatus, checkboxField,
   toast, confirmDialog, formModal, openModal, emptyState, errorState,
   loadingState, pagination, formatDateTime, formatDate, formatNumber,
   formatBytes, formatRelative, statusBadge, statusLabel, copyText, isHttpUrl, isHttpOrigin,
   safeHref, setButtonBusy, flashButtonSuccess, textInput, truncate,
   passkeySupported, passkeyErrorMessage, createPasskey, credentialToJSON, labelTable,
-} from './core.js?v=0.4.9.3';
+} from './core.js?v=0.4.9.6';
 
 /* ------------------------------------------------------------------ */
 /* Shared bits                                                         */
@@ -739,6 +739,20 @@ export async function settingsPage({ ctx }) {
     placeholder: '每行一个 IP，例如：\n203.0.113.7\n198.51.100.0/24',
   }, site.blocked_ips || '');
   const timezone = timezoneField(site.timezone);
+  const defaultCover = checkboxField('开启默认封面图', Boolean(site.default_cover), {
+    hint: '开启后，没有自定义封面的文章会自动使用预设封面；已有封面不受影响。',
+  });
+  const defaultCoverGallery = h('div', { class: 'cover-preset-grid' },
+    [1, 2, 3].map((index) => h('figure', { class: 'cover-preset' },
+      h('img', {
+        src: `/assets/covers/cover-${index}.svg`,
+        alt: `预设封面 ${index}`,
+        loading: 'lazy',
+      }),
+      h('figcaption', {}, `预设封面 ${index}`))));
+  const defaultCoverSection = h('div', { class: 'cover-preset-section' },
+    h('p', { class: 'field-hint' }, '当前内置的预设封面，按文章自动轮换使用：'),
+    defaultCoverGallery);
 
   /* SEO and indexing. Empty values fall back to the site title/description so
      an existing instance keeps working without configuring anything. */
@@ -845,6 +859,7 @@ export async function settingsPage({ ctx }) {
       category_per_page: Number(categoryPerPage.value),
       tag_per_page: Number(tagPerPage.value),
       slug_strategy: slugStrategy.value,
+      default_cover: defaultCover.control.checked,
       timezone: timezone.input.value.trim(),
       blocked_ips: blockedIPsInput.value.trim(),
       seo: {
@@ -1022,6 +1037,8 @@ export async function settingsPage({ ctx }) {
     field('别名生成策略', slugStrategy, {
       hint: '仅在新建文章未填写别名时生效；已有链接不会改变。',
     }),
+    defaultCover,
+    defaultCoverSection,
   ], '文章设置已保存');
 
   const commentsForm = siteFormCard('评论设置', '审核策略与访客验证。', [
@@ -1088,7 +1105,6 @@ export async function settingsPage({ ctx }) {
   const smtpUser = textInput(notification.smtp_username || '', { placeholder: 'noreply@example.com', autocomplete: 'off' });
   const smtpPassword = h('input', {
     class: 'input', type: 'password', autocomplete: 'new-password',
-    placeholder: notification.password_set ? '已设置，留空保持不变' : 'SMTP 密码或授权码',
   });
   const smtpFrom = textInput(notification.smtp_from || '', { placeholder: 'Mote <noreply@example.com>', autocomplete: 'off' });
   const smtpTLS = h('select', { class: 'input' },
@@ -1102,9 +1118,15 @@ export async function settingsPage({ ctx }) {
   const barkServer = textInput(notification.bark_server || 'https://api.day.app', { placeholder: 'https://api.day.app', autocomplete: 'off' });
   const barkKey = h('input', {
     class: 'input', type: 'password', autocomplete: 'new-password',
-    placeholder: notification.bark_key_set ? '已设置，留空保持不变' : 'Bark Device Key',
   });
   const barkGroup = textInput(notification.bark_group || '', { placeholder: 'Mote（可选）', autocomplete: 'off' });
+  const smtpPasswordField = field('SMTP 密码', smtpPassword, {
+    hint: 'QQ/163 等邮箱请使用授权码。',
+    status: notificationLoadError ? '' : (notification.password_set ? '已设置，留空保持不变' : '尚未设置'),
+  });
+  const barkKeyField = field('Bark Device Key', barkKey, {
+    status: notificationLoadError ? '' : (notification.bark_key_set ? '已设置，留空保持不变' : '尚未设置'),
+  });
 
   const notifyError = h('div', { class: 'form-error', role: 'alert', hidden: true });
   const notifySave = button('保存通知设置', { variant: 'primary', icon: 'check', type: 'submit' });
@@ -1119,7 +1141,7 @@ export async function settingsPage({ ctx }) {
       field('端口', smtpPort, { hint: '465 用 TLS，587 通常用 STARTTLS。' })),
     h('div', { class: 'form-grid' },
       field('SMTP 用户名', smtpUser),
-      field('SMTP 密码', smtpPassword, { hint: 'QQ/163 等邮箱请使用授权码。' })),
+      smtpPasswordField),
     h('div', { class: 'form-grid' },
       field('发件人', smtpFrom, { hint: '可写 “Mote <noreply@example.com>”。' }),
       field('加密方式', smtpTLS)),
@@ -1129,7 +1151,7 @@ export async function settingsPage({ ctx }) {
       barkEnabled,
       field('Bark 服务地址', barkServer, { hint: '默认 https://api.day.app。' })),
     h('div', { class: 'form-grid' },
-      field('Bark Device Key', barkKey),
+      barkKeyField,
       field('Bark 分组', barkGroup)),
     h('div', { class: 'form-actions' }, notifyTest, notifySave));
 
@@ -1162,8 +1184,8 @@ export async function settingsPage({ ctx }) {
       notification = saved.data || {};
       smtpPassword.value = '';
       barkKey.value = '';
-      smtpPassword.placeholder = notification.password_set ? '已设置，留空保持不变' : 'SMTP 密码或授权码';
-      barkKey.placeholder = notification.bark_key_set ? '已设置，留空保持不变' : 'Bark Device Key';
+      setFieldStatus(smtpPasswordField, notification.password_set ? '已设置，留空保持不变' : '尚未设置');
+      setFieldStatus(barkKeyField, notification.bark_key_set ? '已设置，留空保持不变' : '尚未设置');
       toast('通知设置已保存', 'success');
     } catch (err) {
       showNotifyError(err.message);

@@ -339,6 +339,7 @@ func (s *Server) renderPostList(posts []store.Post, sc SiteConfig) string {
 	var b strings.Builder
 	b.WriteString(`<ol class="post-list">`)
 	for _, post := range posts {
+		applyDefaultCover(&post, sc)
 		cardClass := "post-card"
 		if strings.TrimSpace(post.Cover) != "" {
 			cardClass += " post-card--with-cover"

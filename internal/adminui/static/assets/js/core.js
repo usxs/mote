@@ -396,12 +396,14 @@ export function flashButtonSuccess(btn, successLabel = '已保存', duration = 1
 /* Form helpers                                                        */
 /* ------------------------------------------------------------------ */
 
-export function field(labelText, control, { hint = '', required = false, error = '' } = {}) {
+export function field(labelText, control, { hint = '', required = false, error = '', status = '' } = {}) {
   if (!control.id) control.id = uid('field');
   const hintId = hint ? `${control.id}-hint` : '';
+  const statusId = status ? `${control.id}-status` : '';
+  const describedBy = [hintId, statusId].filter(Boolean).join(' ');
   const errorEl = h('p', { class: 'field-error', id: `${control.id}-error`, role: 'alert' });
   if (required) control.setAttribute('aria-required', 'true');
-  if (hintId) control.setAttribute('aria-describedby', hintId);
+  if (describedBy) control.setAttribute('aria-describedby', describedBy);
   const label = h('label', { class: 'field-label', for: control.id },
     labelText,
     required ? h('span', { class: 'req', 'aria-hidden': 'true' }, ' *') : null);
@@ -417,14 +419,24 @@ export function field(labelText, control, { hint = '', required = false, error =
   } else {
     controlArea = [label, control];
   }
+  const statusEl = h('p', { class: 'field-status', id: `${control.id}-status`, role: 'status' }, status);
+  statusEl.hidden = !status;
   const wrap = h('div', { class: 'field' },
     controlArea,
+    statusEl,
     hint ? h('p', { class: 'field-hint', id: hintId }, hint) : null,
     errorEl);
   wrap.control = control;
   wrap.errorEl = errorEl;
+  wrap.statusEl = statusEl;
   setFieldError(wrap, error);
   return wrap;
+}
+
+export function setFieldStatus(wrap, status) {
+  if (!wrap || !wrap.statusEl) return;
+  wrap.statusEl.textContent = status || '';
+  wrap.statusEl.hidden = !status;
 }
 
 export function enhanceFloatingLabels(root = document.body) {

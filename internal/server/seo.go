@@ -256,6 +256,7 @@ func (s *Server) resolveSEO(r *http.Request) seoView {
 			}
 			return notFound()
 		}
+		applyDefaultCover(post, sc)
 		view.Type = "article"
 		view.Section = "post"
 		view.Title = strings.TrimSpace(post.Title) + " · " + sc.Title
@@ -815,6 +816,7 @@ func (s *Server) handleSitemap(w http.ResponseWriter, r *http.Request) {
 		b.WriteString("</urlset>\n")
 	}
 	w.Header().Set("Content-Type", "application/xml; charset=utf-8")
+	w.Header().Set("Cache-Control", "public, max-age=600, stale-while-revalidate=86400")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(b.Bytes())
 }
@@ -842,6 +844,7 @@ func (s *Server) handleRobots(w http.ResponseWriter, r *http.Request) {
 		b.WriteString("\nSitemap: " + base + "/sitemap.xml\n")
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("Cache-Control", "public, max-age=600, stale-while-revalidate=86400")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write([]byte(b.String()))
 }

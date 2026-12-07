@@ -51,12 +51,12 @@ POST /api/admin/update/check
       "current": "0.4.6",
       "current_base": "0.4.6",
       "channel": "release",
-      "latest": "0.4.9",
+      "latest": "0.4.10",
       "has_update": true,
       "relation": "update_available",
-      "release_url": "https://github.com/usxs/mote/releases/tag/v0.4.9",
+      "release_url": "https://github.com/usxs/mote/releases/tag/v0.4.10",
       "release_notes": "...",
-      "released_at": "2026-12-06T10:00:00Z",
+      "released_at": "2026-12-07T10:00:00Z",
       "checked_at": 1796551200,
       "error": ""
     }

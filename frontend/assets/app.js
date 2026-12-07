@@ -470,6 +470,7 @@
 
   var API_CACHE_PREFIX = 'mote.api.v2.';
   var API_CACHE_MAX = 80;
+  var API_CACHE_MAX_AGE = 7 * 24 * 60 * 60 * 1000;
   var API_TIMEOUT = 8000;
   var API_WRITE_TIMEOUT = 12000;
   var SNAPSHOT_TIMEOUT = 8000;
@@ -491,14 +492,26 @@
     return API_CACHE_PREFIX + API + '|' + path;
   }
 
+  function cacheEntryFresh(entry) {
+    var at = Number(entry && entry.at);
+    return isFinite(at) && at > 0 && Date.now() - at <= API_CACHE_MAX_AGE;
+  }
+
   function readApiCache(path) {
     var key = apiCacheKey(path);
-    if (apiMemoryCache[key]) return apiMemoryCache[key];
+    if (apiMemoryCache[key]) {
+      if (cacheEntryFresh(apiMemoryCache[key])) return apiMemoryCache[key];
+      delete apiMemoryCache[key];
+    }
     try {
       var raw = localStorage.getItem(key);
       if (!raw) return null;
       var entry = JSON.parse(raw);
       if (!entry || !entry.payload || entry.payload.ok !== true) return null;
+      if (!cacheEntryFresh(entry)) {
+        localStorage.removeItem(key);
+        return null;
+      }
       apiMemoryCache[key] = entry;
       return entry;
     } catch (err) {
@@ -2717,10 +2730,35 @@
 
   function closeLightbox() {
     if (!lightboxState) return;
+    var scrollY = lightboxState.scrollY || 0;
     lightboxState.overlay.remove();
     document.body.classList.remove('lightbox-open');
+    document.body.style.top = '';
+    document.body.style.left = '';
+    document.body.style.right = '';
+    document.body.style.width = '';
+    document.body.style.paddingRight = '';
     document.removeEventListener('keydown', onLightboxKey);
     lightboxState = null;
+    // Page-level smooth scrolling would animate the restore and can leave the
+    // reader at the wrong offset when they close and immediately scroll.
+    var root = document.documentElement;
+    var behavior = root.style.scrollBehavior;
+    root.style.scrollBehavior = 'auto';
+    window.scrollTo(0, scrollY);
+    root.style.scrollBehavior = behavior;
+  }
+
+  function setLightboxZoom(zoomed) {
+    if (!lightboxState) return;
+    lightboxState.zoomed = Boolean(zoomed);
+    lightboxState.overlay.classList.toggle('is-zoomed', lightboxState.zoomed);
+    lightboxState.zoom.textContent = lightboxState.zoomed ? '适应窗口' : '放大浏览';
+    lightboxState.zoom.setAttribute('aria-pressed', lightboxState.zoomed ? 'true' : 'false');
+    if (!lightboxState.zoomed) {
+      lightboxState.stage.scrollTop = 0;
+      lightboxState.stage.scrollLeft = 0;
+    }
   }
 
   function onLightboxKey(event) {
@@ -2728,6 +2766,10 @@
     if (event.key === 'Escape') closeLightbox();
     else if (event.key === 'ArrowLeft') moveLightbox(-1);
     else if (event.key === 'ArrowRight') moveLightbox(1);
+    else if (event.key === 'z' || event.key === '0') {
+      event.preventDefault();
+      setLightboxZoom(!lightboxState.zoomed);
+    }
   }
 
   function renderLightbox() {
@@ -2736,6 +2778,7 @@
     var index = lightboxState.index;
     var item = items[index];
     if (!item) return;
+    setLightboxZoom(false);
     lightboxState.image.src = item.src;
     lightboxState.image.alt = item.alt || '';
     lightboxState.counter.textContent = String(index + 1) + ' / ' + String(items.length);
@@ -2754,20 +2797,26 @@
   function openLightbox(items, index) {
     if (!items || !items.length) return;
     closeLightbox();
+    var scrollY = window.scrollY || window.pageYOffset || 0;
+    var scrollbar = Math.max(0, window.innerWidth - document.documentElement.clientWidth);
     var overlay = el('div', 'lightbox');
     overlay.setAttribute('role', 'dialog');
     overlay.setAttribute('aria-modal', 'true');
     overlay.setAttribute('aria-label', '图片预览');
-    var figure = el('figure', 'lightbox-figure');
-    var image = document.createElement('img');
-    image.className = 'lightbox-image';
-    image.decoding = 'async';
-    figure.append(image);
-    var counter = el('p', 'lightbox-counter');
+    var topbar = el('div', 'lightbox-topbar');
     var close = el('button', 'lightbox-close', '×');
     close.type = 'button';
     close.setAttribute('aria-label', '关闭图片预览');
     close.addEventListener('click', closeLightbox);
+    topbar.append(close);
+    var figure = el('figure', 'lightbox-figure');
+    var image = document.createElement('img');
+    image.className = 'lightbox-image';
+    image.decoding = 'async';
+    image.draggable = false;
+    figure.append(image);
+    var toolbar = el('div', 'lightbox-toolbar');
+    var counter = el('p', 'lightbox-counter');
     var prev = el('button', 'lightbox-nav lightbox-nav--prev', '‹');
     prev.type = 'button';
     prev.setAttribute('aria-label', '上一张');
@@ -2776,14 +2825,54 @@
     next.type = 'button';
     next.setAttribute('aria-label', '下一张');
     next.addEventListener('click', function () { moveLightbox(1); });
-    overlay.append(figure, counter, close, prev, next);
+    var zoom = el('button', 'lightbox-zoom', '放大浏览');
+    zoom.type = 'button';
+    zoom.setAttribute('aria-label', '切换放大浏览');
+    zoom.setAttribute('aria-pressed', 'false');
+    zoom.addEventListener('click', function () { setLightboxZoom(!lightboxState.zoomed); });
+    toolbar.append(prev, counter, next, zoom);
+    overlay.append(topbar, figure, toolbar);
     overlay.addEventListener('click', function (event) {
-      if (event.target === overlay || event.target === figure) closeLightbox();
+      if (event.target === overlay || (event.target === figure && !lightboxState.zoomed)) closeLightbox();
     });
+    image.addEventListener('dblclick', function (event) {
+      if (!lightboxState) return;
+      event.preventDefault();
+      setLightboxZoom(!lightboxState.zoomed);
+    });
+    var drag = null;
+    figure.addEventListener('pointerdown', function (event) {
+      if (!lightboxState || !lightboxState.zoomed || event.pointerType !== 'mouse') return;
+      drag = { x: event.clientX, y: event.clientY, left: figure.scrollLeft, top: figure.scrollTop };
+      figure.classList.add('is-dragging');
+      figure.setPointerCapture(event.pointerId);
+      event.preventDefault();
+    });
+    figure.addEventListener('pointermove', function (event) {
+      if (!drag) return;
+      figure.scrollLeft = drag.left - (event.clientX - drag.x);
+      figure.scrollTop = drag.top - (event.clientY - drag.y);
+    });
+    function endDrag(event) {
+      if (!drag) return;
+      drag = null;
+      figure.classList.remove('is-dragging');
+      if (event.pointerId !== undefined && figure.hasPointerCapture(event.pointerId)) {
+        figure.releasePointerCapture(event.pointerId);
+      }
+    }
+    figure.addEventListener('pointerup', endDrag);
+    figure.addEventListener('pointercancel', endDrag);
     document.body.append(overlay);
+    document.body.style.top = '-' + scrollY + 'px';
+    if (scrollbar > 0) document.body.style.paddingRight = scrollbar + 'px';
     document.body.classList.add('lightbox-open');
     document.addEventListener('keydown', onLightboxKey);
-    lightboxState = { overlay: overlay, image: image, counter: counter, prev: prev, next: next, items: items, index: Math.max(0, Math.min(index || 0, items.length - 1)) };
+    lightboxState = {
+      overlay: overlay, image: image, stage: figure, counter: counter, prev: prev, next: next,
+      zoom: zoom, zoomed: false, scrollY: scrollY, items: items,
+      index: Math.max(0, Math.min(index || 0, items.length - 1)),
+    };
     renderLightbox();
     close.focus({ preventScroll: true });
   }
