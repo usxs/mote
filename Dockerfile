@@ -28,8 +28,8 @@ FROM alpine:3.22
 RUN apk add --no-cache ca-certificates tzdata wget \
  && addgroup -S -g 10001 mote \
  && adduser -S -D -H -u 10001 -G mote mote \
- && mkdir -p /data \
- && chown -R mote:mote /data
+ && mkdir -p /data /themes \
+ && chown -R mote:mote /data /themes
 
 COPY --from=build /out/mote /usr/local/bin/mote
 
