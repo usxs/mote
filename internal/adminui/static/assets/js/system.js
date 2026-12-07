@@ -573,10 +573,12 @@ function renderUpdateState(body, state) {
         h('span', {}, '当前已经是最新版本。')));
     }
   }
-  if (!state.error && state.release_notes) {
+  if (!state.error && (state.release_notes_html || state.release_notes)) {
     card.append(h('details', { class: 'release-notes' },
       h('summary', {}, '更新说明'),
-      h('pre', {}, state.release_notes)));
+      state.release_notes_html
+        ? h('div', { class: 'release-markdown', html: state.release_notes_html })
+        : h('pre', {}, state.release_notes)));
   }
   if (!state.has_update && release) {
     card.append(h('div', { class: 'form-actions' },
@@ -612,7 +614,8 @@ export function updatePanel(initialState = undefined) {
         checkBtn.disabled = true;
         return;
       }
-      state = data.state;
+      state = data.state || {};
+      state.release_notes_html = data.release_notes_html || '';
       renderUpdateState(body, state);
     } catch (err) {
       body.replaceChildren(errorState(err, load));
@@ -629,7 +632,8 @@ export function updatePanel(initialState = undefined) {
         checkBtn.disabled = true;
         return;
       }
-      state = data.state;
+      state = data.state || {};
+      state.release_notes_html = data.release_notes_html || '';
       renderUpdateState(body, state);
       if (!state || !state.error) toast('更新检查完成', 'success');
     } catch (err) {
@@ -1255,6 +1259,262 @@ export async function settingsPage({ ctx }) {
       description: 'SMTP 邮件通知评论者，Bark 将新评论推送到你的手机。保存后可发送测试。',
       body: notifyForm,
     }));
+
+  /* Notification templates */
+  let templateData = { templates: [], scenes: [], defaults: {}, variables: {} };
+  let templateLoadError = '';
+  try {
+    const templateRes = await api('/api/admin/notification-templates');
+    templateData = templateRes.data || templateData;
+  } catch (err) {
+    templateLoadError = err.message;
+  }
+  const templateScenes = Array.isArray(templateData.scenes) ? templateData.scenes : [];
+  const templateMap = new Map((Array.isArray(templateData.templates) ? templateData.templates : []).map((tpl) => [tpl.scene, tpl]));
+  const templateDefaults = templateData.defaults || {};
+  const templateHelp = templateData.variables || {};
+  let currentScene = templateScenes.length ? templateScenes[0].scene : 'link_approved';
+  let templateDirty = false;
+  let previewTimer = 0;
+  let previewToken = 0;
+
+  const templateSelect = h('select', { class: 'input' },
+    ...templateScenes.map((scene) => option(scene.scene, scene.name, scene.scene === currentScene)));
+  const templateSubject = textInput('', { placeholder: '邮件主题，例如：友链审核通过 · {{site_name}}' });
+  const templateHTML = h('textarea', { class: 'input template-html-input', rows: 16, spellcheck: 'false' });
+  const templateBarkTitle = textInput('', { placeholder: 'Bark 推送标题' });
+  const templateBarkBody = h('textarea', { class: 'input', rows: 3, placeholder: 'Bark 推送正文' });
+  const templateBarkGroup = textInput('', { placeholder: '分组，留空使用通知设置中的默认分组' });
+  const templateBarkIcon = textInput('', { placeholder: '可选：图标 URL' });
+  const templateBarkSound = textInput('', { placeholder: '可选：铃声名称，如 bell' });
+  const templateSceneHint = h('p', { class: 'field-hint' }, '');
+  const templateVariableList = h('div', { class: 'template-variables' });
+  const templateStateText = h('span', { class: 'muted small' }, '');
+  const templateError = h('div', { class: 'form-error', role: 'alert', hidden: true });
+  const templateEmailFrame = h('iframe', {
+    class: 'template-email-preview', title: '邮件实时预览', sandbox: '',
+  });
+  const barkPreviewTitle = h('strong', {}, '推送标题');
+  const barkPreviewBody = h('p', {}, '推送正文');
+  const barkPreviewMeta = h('span', {}, '分组：—');
+  const templatePreviewStatus = h('span', { class: 'muted small' }, '预览使用内置模拟数据');
+
+  function currentTemplate(scene) {
+    return templateMap.get(scene) || templateDefaults[scene] || {
+      scene, subject: '', html: '', bark_title: '', bark_body: '', bark_group: '', bark_icon: '', bark_sound: '',
+    };
+  }
+
+  function templateBody() {
+    return {
+      subject: templateSubject.value.trim(),
+      html: templateHTML.value,
+      bark_title: templateBarkTitle.value.trim(),
+      bark_body: templateBarkBody.value,
+      bark_group: templateBarkGroup.value.trim(),
+      bark_icon: templateBarkIcon.value.trim(),
+      bark_sound: templateBarkSound.value.trim(),
+    };
+  }
+
+  function renderTemplateVariables() {
+    const scene = templateScenes.find((item) => item.scene === currentScene);
+    const vars = scene && Array.isArray(scene.variables) ? scene.variables : [];
+    templateVariableList.replaceChildren(...vars.map((name) => h('span', { class: 'template-variable' },
+      h('code', {}, `{{${name}}}`),
+      h('span', {}, templateHelp[name] || name))));
+  }
+
+  function setTemplateDirty(dirty) {
+    templateDirty = dirty;
+    templateStateText.textContent = dirty ? '有未保存的修改' : '模板已加载';
+    templateStateText.classList.toggle('is-dirty', dirty);
+  }
+
+  async function refreshTemplatePreview() {
+    const token = ++previewToken;
+    templatePreviewStatus.textContent = '正在渲染预览…';
+    try {
+      const res = await api(`/api/admin/notification-templates/preview?scene=${encodeURIComponent(currentScene)}`, {
+        method: 'POST', body: templateBody(),
+      });
+      if (token !== previewToken) return;
+      const data = res.data || {};
+      templateEmailFrame.setAttribute('srcdoc', String(data.html || ''));
+      barkPreviewTitle.textContent = data.bark_title || '（无标题）';
+      barkPreviewBody.textContent = data.bark_body || '（无正文）';
+      barkPreviewMeta.textContent = '分组：' + (data.bark_group || '默认');
+      templatePreviewStatus.textContent = '预览已更新 · ' + (data.subject || '无主题');
+    } catch (err) {
+      if (token !== previewToken) return;
+      templatePreviewStatus.textContent = '预览失败：' + err.message;
+    }
+  }
+
+  function scheduleTemplatePreview() {
+    window.clearTimeout(previewTimer);
+    previewTimer = window.setTimeout(refreshTemplatePreview, 350);
+  }
+
+  function loadTemplateScene(scene) {
+    const tpl = currentTemplate(scene);
+    currentScene = scene;
+    templateSubject.value = tpl.subject || '';
+    templateHTML.value = tpl.html || '';
+    templateBarkTitle.value = tpl.bark_title || '';
+    templateBarkBody.value = tpl.bark_body || '';
+    templateBarkGroup.value = tpl.bark_group || '';
+    templateBarkIcon.value = tpl.bark_icon || '';
+    templateBarkSound.value = tpl.bark_sound || '';
+    const sceneMeta = templateScenes.find((item) => item.scene === scene);
+    templateSceneHint.textContent = sceneMeta
+      ? sceneMeta.description + (sceneMeta.description_en ? ' / ' + sceneMeta.description_en : '')
+      : '';
+    renderTemplateVariables();
+    setTemplateDirty(false);
+    templateError.hidden = true;
+    scheduleTemplatePreview();
+  }
+
+  function showTemplateError(message) {
+    templateError.textContent = message || '';
+    templateError.hidden = !message;
+    if (message) templateError.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+
+  [templateSubject, templateHTML, templateBarkTitle, templateBarkBody, templateBarkGroup, templateBarkIcon, templateBarkSound]
+    .forEach((input) => {
+      input.addEventListener('input', () => {
+        setTemplateDirty(true);
+        scheduleTemplatePreview();
+      });
+    });
+
+  templateSelect.addEventListener('change', async () => {
+    if (templateDirty) {
+      const ok = await confirmDialog({
+        title: '切换通知模板',
+        message: '当前模板有未保存的修改，切换后会丢失。确定继续吗？',
+        confirmText: '放弃修改',
+      });
+      if (!ok) {
+        templateSelect.value = currentScene;
+        return;
+      }
+    }
+    loadTemplateScene(templateSelect.value);
+  });
+
+  const templateSave = button('保存模板', {
+    variant: 'primary', icon: 'check', type: 'button',
+    onClick: async () => {
+      showTemplateError('');
+      if (!templateSubject.value.trim()) {
+        showTemplateError('邮件主题不能为空。');
+        return;
+      }
+      if (!templateHTML.value.trim()) {
+        showTemplateError('邮件正文不能为空。');
+        return;
+      }
+      setButtonBusy(templateSave, true, '保存中…');
+      try {
+        const res = await api(`/api/admin/notification-templates/${encodeURIComponent(currentScene)}`, {
+          method: 'PUT', body: templateBody(),
+        });
+        templateMap.set(currentScene, res.data || { ...templateBody(), scene: currentScene });
+        setTemplateDirty(false);
+        toast('通知模板已保存', 'success');
+        refreshTemplatePreview();
+      } catch (err) {
+        showTemplateError(err.message);
+        toast(err.message, 'error');
+      } finally {
+        setButtonBusy(templateSave, false);
+      }
+    },
+  });
+
+  const templateReset = button('恢复默认', {
+    variant: 'secondary', icon: 'refresh', type: 'button',
+    onClick: async () => {
+      const scene = templateScenes.find((item) => item.scene === currentScene);
+      const ok = await confirmDialog({
+        title: '恢复默认模板',
+        message: `确定将「${scene ? scene.name : currentScene}」恢复为内置模板吗？当前修改会被覆盖。`,
+        confirmText: '恢复默认',
+      });
+      if (!ok) return;
+      try {
+        const res = await api(`/api/admin/notification-templates/${encodeURIComponent(currentScene)}`, { method: 'POST' });
+        templateMap.set(currentScene, res.data || currentTemplate(currentScene));
+        loadTemplateScene(currentScene);
+        toast('已恢复默认模板', 'success');
+      } catch (err) {
+        showTemplateError(err.message);
+        toast(err.message, 'error');
+      }
+    },
+  });
+
+  const templatePreviewBtn = button('刷新预览', {
+    variant: 'ghost', icon: 'eye', type: 'button', onClick: refreshTemplatePreview,
+  });
+
+  const templateForm = h('div', { class: 'form-stack' },
+    templateLoadError ? inlineError(`通知模板加载失败：${templateLoadError}`) : null,
+    h('div', { class: 'form-grid' },
+      field('通知场景', templateSelect, { hint: '不同场景可分别设置主题、HTML 正文与 Bark 参数。' }),
+      h('div', { class: 'field' },
+        h('span', { class: 'field-label' }, '状态'),
+        h('div', { class: 'template-status-line' }, templateStateText, templatePreviewBtn))),
+    templateSceneHint,
+    field('邮件主题（Subject）', templateSubject, { required: true }),
+    field('邮件正文（HTML）', templateHTML, {
+      hint: '支持内联 CSS 与 {{变量}} 占位符。所有变量默认做 HTML 转义；{{site_logo_html}} 为安全的预设 HTML。',
+    }),
+    templateError,
+    h('div', { class: 'form-section-title' }, '可用变量'),
+    templateVariableList,
+    h('h3', { class: 'form-section-title' }, 'Bark 推送模板'),
+    field('推送标题', templateBarkTitle),
+    field('推送正文', templateBarkBody),
+    h('div', { class: 'form-grid' },
+      field('分组', templateBarkGroup),
+      field('图标 URL', templateBarkIcon)),
+    field('铃声', templateBarkSound, { hint: '留空使用 Bark 默认铃声；需 Bark 服务端支持。' }),
+    h('div', { class: 'form-actions' }, templateReset, templateSave));
+
+  const templatePreviewPane = h('div', { class: 'template-preview-pane' },
+    h('div', { class: 'template-preview-head' },
+      h('h3', {}, '实时预览'),
+      templatePreviewStatus),
+    h('div', { class: 'template-email-shell' }, templateEmailFrame),
+    h('div', { class: 'bark-preview' },
+      h('div', { class: 'bark-preview-bar' },
+        h('span', { class: 'bark-preview-dot' }),
+        h('strong', {}, 'Bark 推送预览')),
+      barkPreviewTitle,
+      barkPreviewBody,
+      barkPreviewMeta));
+
+  const templateCard = sectionCard('通知模板', {
+    description: '统一管理邮件与 Bark 通知内容。左侧编辑，右侧使用模拟数据实时渲染，保存后立即用于实际通知。',
+    body: h('div', { class: 'template-editor' }, templateForm, templatePreviewPane),
+    className: 'notification-template-card',
+  });
+  notifyPanel.append(templateCard);
+
+  if (templateScenes.length) {
+    const activeScene = templateScenes.find((item) => item.scene === currentScene);
+    if (activeScene) {
+      templateSceneHint.textContent = activeScene.description + (activeScene.description_en ? ' / ' + activeScene.description_en : '');
+    }
+    loadTemplateScene(currentScene);
+  } else {
+    templateStateText.textContent = templateLoadError ? '无法加载模板' : '暂无模板';
+    templateEmailFrame.setAttribute('srcdoc', '<p style="padding:24px;font-family:sans-serif;color:#777">暂无可编辑的通知模板。</p>');
+  }
 
   const accountGrid = h('div', { class: 'settings-grid' });
   const accountCard = sectionCard('管理员账户', {

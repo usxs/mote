@@ -6,6 +6,7 @@ package markdown
 
 import (
 	"bytes"
+	"regexp"
 	"strings"
 
 	"github.com/yuin/goldmark"
@@ -36,6 +37,25 @@ func Render(src string) string {
 		return "<p>" + templateEscape(src) + "</p>"
 	}
 	return buf.String()
+}
+
+var unsafeURLAttribute = regexp.MustCompile(`(?i)(href|src)\s*=\s*("[^"]*"|'[^']*')`)
+
+// RenderSafe renders Markdown that may come from an external source. Raw HTML
+// is already escaped by Render; this additionally neutralises script-bearing
+// URL schemes that Markdown links and images can carry.
+func RenderSafe(src string) string {
+	out := Render(src)
+	return unsafeURLAttribute.ReplaceAllStringFunc(out, func(attr string) string {
+		lower := strings.ToLower(attr)
+		if strings.Contains(lower, "javascript:") || strings.Contains(lower, "vbscript:") || strings.Contains(lower, "data:") {
+			if strings.HasPrefix(lower, "href") {
+				return `href="#"`
+			}
+			return `src=""`
+		}
+		return attr
+	})
 }
 
 func templateEscape(s string) string {
