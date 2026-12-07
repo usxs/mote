@@ -67,7 +67,11 @@ function readCachedSite() {
   try {
     const cached = JSON.parse(localStorage.getItem(ADMIN_SITE_CACHE) || 'null');
     if (!cached || typeof cached !== 'object') return {};
-    return { title: String(cached.title || ''), description: String(cached.description || '') };
+    return {
+      title: String(cached.title || ''),
+      description: String(cached.description || ''),
+      language: String(cached.language || ''),
+    };
   } catch {
     return {};
   }
@@ -129,7 +133,10 @@ function applySiteBranding(site) {
   const logo = String((site && site.logo) || '').trim();
   const favicon = String((site && site.favicon) || '').trim();
   try {
-    localStorage.setItem(ADMIN_SITE_CACHE, JSON.stringify({ title, description, logo, favicon }));
+    localStorage.setItem(ADMIN_SITE_CACHE, JSON.stringify({
+      title, description, logo, favicon,
+      language: String((site && site.language) || state.uiLanguage || ''),
+    }));
   } catch { /* storage can be unavailable */ }
   state.siteLogo = logo;
   paintAdminBrand(title, logo);
@@ -168,6 +175,19 @@ function paintAdminBrand(title, logo) {
   }
 }
 
+function setAdminLanguage(value) {
+  const next = /^zh/i.test(String(value || '')) ? 'zh-CN' : 'en';
+  state.uiLanguage = next;
+  document.documentElement.lang = next;
+  if (window.MoteI18n) return window.MoteI18n.setLanguage(next);
+  return Promise.resolve(next);
+}
+
+function initialAdminLanguage() {
+  const cached = readCachedSite();
+  return cached.language || state.uiLanguage || navigator.language || document.documentElement.lang;
+}
+
 async function loadSiteBranding() {
   const cached = readCachedSite();
   if (cached.title) applySiteBranding(cached);
@@ -175,6 +195,7 @@ async function loadSiteBranding() {
     const res = await api('/api/v1/site');
     const site = res.data && res.data.site ? res.data.site : {};
     if (site.title) applySiteBranding(site);
+    if (site.language) await setAdminLanguage(site.language);
   } catch { /* branding is best-effort; the shell still works */ }
 }
 
@@ -515,6 +536,23 @@ function setupErrorText(err) {
   return err && err.message ? err.message : '操作失败，请稍后重试。';
 }
 
+function setupLanguageSwitch() {
+  const current = /^zh/i.test(state.setupLanguage || document.documentElement.lang || '') ? 'zh-CN' : 'en';
+  return h('div', { class: 'setup-lang', role: 'group', 'aria-label': '界面语言 / Interface language' },
+    [['zh-CN', '中文'], ['en', 'English']].map(([value, label]) =>
+      h('button', {
+        type: 'button',
+        class: `setup-lang-btn${current === value ? ' is-active' : ''}`,
+        'data-no-i18n': '',
+        'aria-pressed': current === value ? 'true' : 'false',
+        onClick: () => {
+          if (current === value) return;
+          state.setupLanguage = value;
+          setAdminLanguage(value).then(() => renderSetup());
+        },
+      }, label)));
+}
+
 function setupPageShell(body) {
   return h('div', { class: 'setup-page' },
     h('header', { class: 'setup-header' },
@@ -523,7 +561,9 @@ function setupPageShell(body) {
         h('span', { class: 'brand-copy' },
           h('strong', { class: 'brand-name' }, brandLabel()),
           h('span', { class: 'brand-sub' }, '初始化向导'))),
-      h('span', { class: 'muted small' }, '整个流程大约需要 3 分钟')),
+      h('div', { class: 'setup-header-side' },
+        h('span', { class: 'muted small' }, '整个流程大约需要 3 分钟'),
+        setupLanguageSwitch())),
     h('main', { class: 'setup-main' }, body));
 }
 
@@ -558,6 +598,9 @@ async function renderSetup() {
     renderSetupError(err, renderSetup);
     return;
   }
+  const language = state.setupLanguage || status.language || status.detected_language || navigator.language;
+  state.setupLanguage = language;
+  await setAdminLanguage(language);
   renderSetupWizard(status, stageIndex(status.stage));
 }
 
@@ -699,6 +742,7 @@ function renderSetupWizard(status, active) {
             name,
             description: descInput.value.trim(),
             logo,
+            language: state.setupLanguage || status.language || status.detected_language || 'zh-CN',
           },
         });
         toast('网站信息已保存', 'success');
@@ -1437,6 +1481,7 @@ async function boot() {
   });
   document.addEventListener('click', onSkipLinkClick);
   setupFloatingLabels();
+  await setAdminLanguage(initialAdminLanguage());
 
   if (isSetupPath()) {
     await renderSetup();

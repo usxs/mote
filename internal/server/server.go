@@ -199,6 +199,7 @@ func (s *Server) buildHandler(adminPath string) http.Handler {
 
 	// Public read API.
 	mux.HandleFunc("GET /api/v1/site", s.handlePublicSite)
+	mux.HandleFunc("GET /api/v1/i18n/en", s.handleEnglishDictionary)
 	mux.HandleFunc("GET /api/v1/snapshot", s.handlePublicSnapshot)
 	mux.HandleFunc("GET /api/v1/captcha", s.handlePublicCaptcha)
 	mux.HandleFunc("GET /api/v1/probe", s.requireModule("probe", s.handlePublicProbe))

@@ -1927,7 +1927,8 @@ select.input {
   color: #f6efe3;
 }
 
-.setup-header > .muted {
+.setup-header > .muted,
+.setup-header-side .muted {
   padding: 6px 12px;
   border: 1px solid var(--sidebar-border);
   border-radius: 999px;
@@ -1935,6 +1936,37 @@ select.input {
   color: var(--sidebar-muted);
   font-size: 12px;
   letter-spacing: 0.02em;
+}
+
+.setup-header-side {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.setup-lang {
+  display: inline-flex;
+  padding: 3px;
+  border: 1px solid var(--sidebar-border);
+  border-radius: 999px;
+  background: rgba(255, 248, 236, 0.04);
+}
+
+.setup-lang-btn {
+  padding: 5px 11px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--sidebar-muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.setup-lang-btn.is-active {
+  background: var(--accent);
+  color: #fff;
 }
 
 .setup-main {

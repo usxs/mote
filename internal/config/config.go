@@ -159,6 +159,7 @@ type SiteSetup struct {
 	Description string `json:"description"`
 	Logo        string `json:"logo"`
 	SiteURL     string `json:"site_url,omitempty"`
+	Language    string `json:"language,omitempty"`
 }
 
 // Config is stored as JSON in DataDir/config.json.

@@ -17,6 +17,7 @@ import (
 
 	mysqldriver "github.com/go-sql-driver/mysql"
 	"github.com/usxs/mote/internal/config"
+	"github.com/usxs/mote/internal/i18n"
 	"github.com/usxs/mote/internal/store"
 	"github.com/usxs/mote/internal/version"
 )
@@ -28,6 +29,7 @@ type setupSitePreview struct {
 	Description string `json:"description"`
 	Logo        string `json:"logo"`
 	SiteURL     string `json:"site_url,omitempty"`
+	Language    string `json:"language"`
 }
 
 type setupDatabaseStatus struct {
@@ -48,6 +50,8 @@ type setupStatus struct {
 	LoggedIn           bool                `json:"logged_in"`
 	SetupTokenRequired bool                `json:"setup_token_required"`
 	SuggestedSite      string              `json:"suggested_site"`
+	Language           string              `json:"language"`
+	DetectedLanguage   string              `json:"detected_language"`
 	Steps              []map[string]any    `json:"steps"`
 }
 
@@ -79,6 +83,11 @@ func (s *Server) buildSetupStatus(ctx context.Context, r *http.Request) (setupSt
 	if err != nil {
 		return setupStatus{}, err
 	}
+	detected := i18n.DetectForSetup(r.Header.Get("Accept-Language"))
+	language := detected
+	if cfg.PendingSite != nil && cfg.PendingSite.Language != "" {
+		language = i18n.Normalize(cfg.PendingSite.Language)
+	}
 	status := setupStatus{
 		Initialized:        cfg.Initialized || stage == config.StageDone,
 		Stage:              stage,
@@ -86,6 +95,8 @@ func (s *Server) buildSetupStatus(ctx context.Context, r *http.Request) (setupSt
 		Repo:               "https://github.com/usxs/mote",
 		SetupTokenRequired: s.setupTok != "",
 		SuggestedSite:      requestBaseURL(r),
+		Language:           language,
+		DetectedLanguage:   detected,
 	}
 	if cfg.PendingSite != nil {
 		status.Site = setupSitePreview{
@@ -93,7 +104,10 @@ func (s *Server) buildSetupStatus(ctx context.Context, r *http.Request) (setupSt
 			Description: cfg.PendingSite.Description,
 			Logo:        cfg.PendingSite.Logo,
 			SiteURL:     cfg.PendingSite.SiteURL,
+			Language:    language,
 		}
+	} else {
+		status.Site.Language = language
 	}
 	if sc, err := s.siteSettings(); err == nil {
 		if status.Site.Name == "" {
@@ -176,6 +190,7 @@ type setupSiteRequest struct {
 	Description string `json:"description"`
 	Logo        string `json:"logo"`
 	SiteURL     string `json:"site_url"`
+	Language    string `json:"language"`
 }
 
 func (s *Server) handleSetupSite(w http.ResponseWriter, r *http.Request) {
@@ -187,8 +202,15 @@ func (s *Server) handleSetupSite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sc := defaultSiteConfig()
+	sc.Language = i18n.Normalize(req.Language)
+	if strings.TrimSpace(req.Language) == "" {
+		sc.Language = i18n.DetectForSetup(r.Header.Get("Accept-Language"))
+	}
 	sc.Title = strings.TrimSpace(req.Name)
 	sc.Description = strings.TrimSpace(req.Description)
+	if sc.Description == "" && sc.Language == "en" {
+		sc.Description = "A lightweight, open, AI-friendly blog and navigation system"
+	}
 	sc.Logo = strings.TrimSpace(req.Logo)
 	// The site is served from one origin. Remember the origin the administrator
 	// used during setup; this keeps canonical URLs and RSS links correct without
@@ -216,6 +238,7 @@ func (s *Server) handleSetupSite(w http.ResponseWriter, r *http.Request) {
 			Description: sc.Description,
 			Logo:        sc.Logo,
 			SiteURL:     sc.SiteURL,
+			Language:    sc.Language,
 		}
 		cfg.SetupStage = config.StageDatabase
 	}); err != nil {

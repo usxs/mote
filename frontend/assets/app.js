@@ -1336,6 +1336,12 @@
     sitePromise = apiFetch('/site').then(function (payload) {
       state.site = payload.data || {};
       applySite(state.site);
+      var language = (state.site.site && state.site.site.language) || document.documentElement.lang;
+      if (window.MoteI18n) {
+        return window.MoteI18n.setLanguage(language).then(function () {
+          return state.site;
+        });
+      }
       return state.site;
     }).catch(function (err) {
       sitePromise = null;
@@ -2058,7 +2064,9 @@
     var aboutCard = el('section', 'sidebar-card sidebar-card--wide');
     var aboutTitle = el('h2', 'sidebar-title', '关于本站');
     aboutCard.append(aboutTitle);
-    aboutCard.append(el('p', 'sidebar-note', siteDescription()));
+    var aboutNote = el('p', 'sidebar-note', siteDescription());
+    aboutNote.setAttribute('data-no-i18n', '');
+    aboutCard.append(aboutNote);
 
     var feed = el('a', 'tag-cloud-link');
     feed.href = rssHref();
@@ -2276,6 +2284,15 @@
       lead: lead,
       count: countText
     });
+    if (mode === 'category' || mode === 'tag') {
+      // Taxonomy names and descriptions are user content, not interface text.
+      var headTitle = head.querySelector('.page-title');
+      if (headTitle) headTitle.setAttribute('data-no-i18n', '');
+      if (currentItem && currentItem.description) {
+        var headLead = head.querySelector('.page-lead');
+        if (headLead) headLead.setAttribute('data-no-i18n', '');
+      }
+    }
 
     var section = el('section', 'post-column');
     section.setAttribute('aria-label', '文章列表');

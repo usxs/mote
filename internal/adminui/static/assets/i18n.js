@@ -1,0 +1,388 @@
+/* Mote runtime translation layer.
+ *
+ * The interface is authored in Simplified Chinese. English is applied by
+ * translating text nodes and common attributes at runtime, so the same DOM
+ * builders can serve both languages without a build step. The exact-string
+ * dictionary is fetched once from /api/v1/i18n/en; a small set of patterns
+ * covers counts, dates and other interpolated labels.
+ */
+(function (global) {
+  'use strict';
+
+  var ATTRS = ['title', 'placeholder', 'aria-label', 'alt', 'aria-description'];
+  var dictionary = {};
+  var language = 'zh-CN';
+  var dictionaryPromise = null;
+  var observer = null;
+  var applying = false;
+  var textState = new WeakMap();
+  var attrState = new WeakMap();
+  var titleState = { original: '', applied: '' };
+  var CJK = /[\u3400-\u9fff]/;
+
+  var patterns = [
+    [/^预设封面\s*(\d+)$/, 'Preset cover $1'],
+    [/^共\s*([\d,.]+)\s*个分类$/, '$1 categories'],
+    [/^共\s*([\d,.]+)\s*个标签$/, '$1 tags'],
+    [/^共\s*([\d,.]+)\s*条瞬间$/, '$1 moments'],
+    [/^共\s*([\d,.]+)\s*篇文章$/, '$1 posts'],
+    [/^共\s*([\d,.]+)\s*篇$/, '$1 posts'],
+    [/^([\d,.]+)\s*篇文章$/, '$1 posts'],
+    [/^([\d,.]+)\s*个分类$/, '$1 categories'],
+    [/^([\d,.]+)\s*个标签$/, '$1 tags'],
+    [/^([\d,.]+)\s*条瞬间$/, '$1 moments'],
+    [/^共\s*([\d,.]+)\s*个页面$/, '$1 pages'],
+    [/^共\s*([\d,.]+)\s*个分组$/, '$1 groups'],
+    [/^([\d,.]+)\s*个链接$/, '$1 links'],
+    [/^([\d,.]+)\s*个页面$/, '$1 pages'],
+    [/^([\d,.]+)\s*个分组$/, '$1 groups'],
+    [/^([\d,.]+)\s*个年份$/, '$1 years'],
+    [/^([\d,.]+)\s*位朋友$/, '$1 friends'],
+    [/^([\d,.]+)\s*条评论$/, '$1 comments'],
+    [/^([\d,.]+)\s*条结果$/, '$1 results'],
+    [/^([\d,.]+)\s*条记录$/, '$1 records'],
+    [/^([\d,.]+)\s*条$/, '$1 in total'],
+    [/^共\s*([\d,.]+)\s*条$/, '$1 in total'],
+    [/^([\d,.]+)\s*次浏览$/, '$1 views'],
+    [/^([\d,.]+)\s*次访问$/, '$1 visits'],
+    [/^([\d,.]+)\s*个赞$/, '$1 likes'],
+    [/^([\d,.]+)\s*分钟阅读$/, '$1 min read'],
+    [/^分钟阅读$/, 'min read'],
+    [/^([\d,.]+)\s*\/\s*([\d,.]+)\s*字$/, '$1 / $2 characters'],
+    [/^([\d,.]+)\s*字$/, '$1 characters'],
+    [/^([\d,.]+)\s*字符$/, '$1 characters'],
+    [/^第\s*([\d,.]+)\s*步\s*\/\s*共\s*([\d,.]+)\s*步$/, 'Step $1 of $2'],
+    [/^第\s*([\d,.]+)\s*\/\s*([\d,.]+)\s*页\s*·\s*共\s*([\d,.]+)\s*篇$/, 'Page $1 of $2 · $3 posts'],
+    [/^([\d,.]+)\s*篇文章\s*·\s*第\s*([\d,.]+)\s*\/\s*([\d,.]+)\s*页$/, '$1 posts · Page $2 of $3'],
+    [/^第\s*([\d,.]+)\s*页\s*\/\s*共\s*([\d,.]+)\s*页$/, 'Page $1 of $2'],
+    [/^第\s*([\d,.]+)\s*页$/, 'Page $1'],
+    [/^([\d,.]+)\s*篇文章\s*·\s*([\d,.]+)\s*个年份$/, '$1 posts · $2 years'],
+    [/^共\s*([\d,.]+)\s*篇文章，按发布时间归档。$/, '$1 posts, archived by publish date.'],
+    [/^(\d+)\s*分钟前$/, '$1 min ago'],
+    [/^(\d+)\s*小时前$/, '$1 hr ago'],
+    [/^(\d+)\s*天前$/, '$1 d ago'],
+    [/^(\d+)\s*秒$/, '$1s'],
+    [/^(\d+)\s*分\s*(\d+)\s*秒$/, '$1m $2s'],
+    [/^(\d+)\s*分$/, '$1m'],
+    [/^已加入 (.+) 的友链。$/, 'Joined the links on $1.'],
+    [/^(.+?) 已加入 (.+?) 的友链。$/, '$1 joined the links on $2.'],
+    [/^可写 “(.+) <(.+)>”。$/, 'Example: “$1 <$2>”.'],
+    [/^友链通过审核后发送给站长邮箱。 \/ (.+)$/, '$1'],
+    [/^预览已更新 · 友链审核通过 · (.+)$/, 'Preview updated · Link approved · $1'],
+    [/^预览已更新 · 友链审核未通过 · (.+)$/, 'Preview updated · Link rejected · $1'],
+    [/^预览已更新 · 新评论：(.+)$/, 'Preview updated · New comment: $1'],
+    [/^预览已更新 · 你的评论已通过审核 · (.+)$/, 'Preview updated · Comment approved · $1'],
+    [/^预览已更新 · 有人回复了你的评论 · (.+)$/, 'Preview updated · New reply · $1'],
+    [/^预览已更新 · (.+)$/, function (m, subject) { return 'Preview updated · ' + translateText(subject); }],
+    [/^友链已通过 · (.+)$/, 'Link approved · $1'],
+    [/^友链未通过 · (.+)$/, 'Link rejected · $1'],
+    [/^新评论 · (.+)$/, 'New comment · $1'],
+    [/^新评论：(.+)$/, 'New comment: $1'],
+    [/^你的评论已通过审核 · (.+)$/, 'Your comment was approved · $1'],
+    [/^有人回复了你的评论 · (.+)$/, 'Someone replied to your comment · $1'],
+    [/^主题目录：\s*(.+)$/, 'Theme directory: $1'],
+    [/^数据目录：\s*(.+)$/, 'Data directory: $1'],
+    [/^上次检查：\s*刚刚$/, 'Last checked: just now'],
+    [/^最近活动\s*(.+?)\s*·\s*登录于\s*(.+)$/, function (m, active, signed) {
+      return 'Last active ' + translateText(active) + ' · signed in ' + signed;
+    }],
+    [/^发布于\s*(.+)$/, 'Published $1'],
+    [/^更新于\s*(.+)$/, 'Updated $1'],
+    [/^上次检查：\s*(.+)$/, 'Last checked: $1'],
+    [/^发布时间：\s*(.+)$/, 'Published: $1'],
+    [/^发现新版本\s*(.+)$/, 'Version $1 is available'],
+    [/^检查更新失败：\s*(.+)$/, 'Update check failed: $1'],
+    [/^通知配置加载失败：\s*(.+)$/, 'Failed to load notification settings: $1'],
+    [/^通知模板加载失败：\s*(.+)$/, 'Failed to load notification templates: $1'],
+    [/^测试已发送：\s*(.+)$/, 'Test sent: $1'],
+    [/^读取失败：\s*(.+)$/, 'Failed to load: $1'],
+    [/^最近使用\s*(.+)$/, 'Last used $1'],
+    [/^最近活动\s*(.+)$/, 'Last active $1'],
+    [/^共\s*(.+?)\s*篇文章，按发布时间归档。$/, '$1 posts, archived by publish date.'],
+    [/^共\s*(.+?)\s*个页面$/, '$1 pages'],
+    [/^「(.+?)」标签的文章。$/, 'Posts tagged “$1”.'],
+    [/^浏览「(.+?)」分类下的全部文章。$/, 'All posts in “$1”.'],
+    [/^「(.+?)」分类下还没有文章。$/, 'No posts in “$1” yet.'],
+    [/^还没有带有「(.+?)」标签的文章。$/, 'No posts tagged “$1” yet.'],
+    [/^分类：\s*(.+)$/, 'Category: $1'],
+    [/^标签：\s*(.+)$/, 'Tags: $1'],
+    [/^分组：\s*(.+)$/, 'Group: $1'],
+    [/^搜索「(.+?)」$/, 'Search “$1”'],
+    [/^搜索：\s*(.+)$/, 'Search: $1'],
+    [/^浏览「(.+?)」$/, 'Browse “$1”'],
+    [/^关键词「(.+?)」$/, 'Keywords “$1”'],
+    [/^「(.+?)」相关的内容。可以换个关键词试试。$/, 'No content related to “$1”. Try a different keyword.'],
+    [/^确定删除[「《](.+?)[」》]吗？.*$/, 'Delete “$1”?'],
+    [/^延迟\s*(.+)$/, 'Latency $1'],
+    [/^每\s*(.+?)\s*\/\s*超时\s*(.+)$/, 'Every $1 / timeout $2'],
+    [/^(\d+)\s*个启用中$/, '$1 enabled'],
+    [/^查看第\s*([\d,.]+)\s*张图片$/, 'View image $1'],
+    [/^(\d{4})\s*年$/, '$1'],
+    [/^(\d{1,2})\s*月$/, function (m, month) {
+      try {
+        return new Date(2000, Number(month) - 1, 1).toLocaleString('en', { month: 'short' });
+      } catch (err) { return m; }
+    }],
+    [/^(\d{4})\s*年\s*(\d{1,2})\s*月\s*·\s*([\d,.]+)\s*篇文章$/, function (m, year, month, count) {
+      try {
+        var label = new Date(Number(year), Number(month) - 1, 1).toLocaleString('en', { month: 'short' });
+        return label + ' ' + year + ' · ' + count + ' posts';
+      } catch (err) { return m; }
+    }],
+    [/^(\d{4})\s*年\s*(\d{1,2})\s*月$/, function (m, year, month) {
+      try {
+        var label = new Date(Number(year), Number(month) - 1, 1).toLocaleString('en', { month: 'short' });
+        return label + ' ' + year;
+      } catch (err) { return m; }
+    }],
+  ];
+
+  function normalize(value) {
+    return String(value || '').replace(/\s+/g, ' ').trim();
+  }
+
+  function isEnglish() {
+    return language === 'en';
+  }
+
+  function loadDictionary() {
+    if (dictionaryPromise) return dictionaryPromise;
+    dictionaryPromise = fetch('/api/v1/i18n/en?v=0.5.1', { credentials: 'same-origin' })
+      .then(function (res) {
+        if (!res.ok) throw new Error('i18n ' + res.status);
+        return res.json();
+      })
+      .then(function (data) {
+        if (data && typeof data === 'object') dictionary = data;
+        return dictionary;
+      })
+      .catch(function () {
+        // Translation is progressive enhancement; the Chinese UI still works.
+        dictionaryPromise = null;
+        return dictionary;
+      });
+    return dictionaryPromise;
+  }
+
+  function patternTranslate(value) {
+    for (var i = 0; i < patterns.length; i += 1) {
+      if (patterns[i][0].test(value)) return value.replace(patterns[i][0], patterns[i][1]);
+    }
+    return value;
+  }
+
+  function translateText(value) {
+    if (!isEnglish() || !value || !CJK.test(value)) return value;
+    var lead = (value.match(/^\s*/) || [''])[0];
+    var trail = (value.match(/\s*$/) || [''])[0];
+    var core = value.slice(lead.length, value.length - trail.length);
+    if (!core) return value;
+    var key = normalize(core);
+    var translated = dictionary[key];
+    if (!translated) translated = patternTranslate(core);
+    if (!translated || translated === core) return value;
+    return lead + translated + trail;
+  }
+
+  function translateAttribute(value) {
+    if (!isEnglish() || !value || !CJK.test(value)) return value;
+    var key = normalize(value);
+    return dictionary[key] || translateText(value);
+  }
+
+  function shouldSkip(node) {
+    var parent = node.nodeType === 1 ? node : node.parentElement;
+    if (!parent) return false;
+    var tag = parent.tagName;
+    if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'NOSCRIPT' || tag === 'CODE' ||
+      tag === 'PRE' || tag === 'TEXTAREA' || tag === 'KBD' || tag === 'SAMP') return true;
+    return Boolean(parent.closest(
+      '.prose, .markdown-body, .release-markdown, .template-email-preview, [contenteditable], .notranslate, [data-no-i18n], ' +
+      '.post-card-title, .post-card-excerpt, .post-card-tags, .post-card-kicker a, ' +
+      '.article-title, .article-kicker a, .article-tags, ' +
+      '.comment-name, .comment-text, .comment-avatar, ' +
+      '.nav-item-name, .nav-item-desc, .nav-group-title, .nav-group-desc, .nav-icon, .nav-icon-text, ' +
+      '.friend-name, .friend-desc, .friend-avatar, ' +
+      '#brand-name, #brand-tagline, #footer-name, #footer-desc, #footer-custom, #footer-copyright, ' +
+      '.state-brand-name, .state-brand-mark, .brand-mark, ' +
+      '.search-result-title, .search-result-excerpt, .search-result-meta, ' +
+      '.category-link span:first-child, .tag-cloud-link span:first-child'
+    ));
+  }
+
+  function applyTextNode(node) {
+    if (!node || node.nodeType !== 3 || shouldSkip(node)) return;
+    var current = node.nodeValue;
+    if (!current) return;
+    var state = textState.get(node);
+    if (state && state.applied === current) return;
+    if (!CJK.test(current)) {
+      if (state && current === state.original) textState.delete(node);
+      return;
+    }
+    var next = translateText(current);
+    if (next === current) return;
+    if (!state) state = {};
+    if (!state.original) state.original = current;
+    state.applied = next;
+    textState.set(node, state);
+    node.nodeValue = next;
+  }
+
+  function applyAttributes(element) {
+    if (!element || element.nodeType !== 1 || shouldSkip(element)) return;
+    var states = attrState.get(element);
+    for (var i = 0; i < ATTRS.length; i += 1) {
+      var name = ATTRS[i];
+      var current = element.getAttribute(name);
+      if (!current || !CJK.test(current)) continue;
+      var state = states && states[name];
+      var next = translateAttribute(current);
+      if (next === current) continue;
+      if (!states) { states = {}; attrState.set(element, states); }
+      if (!state) state = states[name] = { original: current };
+      state.applied = next;
+      states[name] = state;
+      element.setAttribute(name, next);
+    }
+  }
+
+  function walk(root) {
+    if (!root) return;
+    if (root.nodeType === 3) { applyTextNode(root); return; }
+    if (root.nodeType !== 1 && root.nodeType !== 9 && root.nodeType !== 11) return;
+    if (root.nodeType === 1) applyAttributes(root);
+    var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {
+      acceptNode: function (node) {
+        if (shouldSkip(node)) return NodeFilter.FILTER_REJECT;
+        if (node.nodeType === 1) applyAttributes(node);
+        return NodeFilter.FILTER_ACCEPT;
+      },
+    });
+    var node = walker.nextNode();
+    while (node) {
+      if (node.nodeType === 3) applyTextNode(node);
+      node = walker.nextNode();
+    }
+  }
+
+  function restore(root) {
+    if (!root) return;
+    var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, null);
+    var node = walker.nextNode();
+    while (node) {
+      if (node.nodeType === 3) {
+        var state = textState.get(node);
+        if (state && state.original && node.nodeValue !== state.original) node.nodeValue = state.original;
+        textState.delete(node);
+      } else if (node.nodeType === 1) {
+        var states = attrState.get(node);
+        if (states) {
+          Object.keys(states).forEach(function (name) {
+            var st = states[name];
+            if (st && st.original) node.setAttribute(name, st.original);
+          });
+          attrState.delete(node);
+        }
+      }
+      node = walker.nextNode();
+    }
+  }
+
+  function applyDocumentTitle() {
+    if (!document.title) return;
+    if (!titleState.original || document.title !== titleState.applied) {
+      titleState.original = document.title;
+    }
+    if (!isEnglish()) {
+      if (titleState.original && document.title !== titleState.original) document.title = titleState.original;
+      return;
+    }
+    // Titles look like "Search · Site". Translate only segments that exactly
+    // match interface labels; post, page and category names stay as authored.
+    var parts = titleState.original.split(' · ');
+    if (parts.length < 2) return;
+    var changed = false;
+    var next = parts.map(function (part) {
+      var translated = translateText(part);
+      if (translated !== part) changed = true;
+      return translated;
+    }).join(' · ');
+    if (!changed || next === document.title) {
+      titleState.applied = document.title;
+      return;
+    }
+    titleState.applied = next;
+    document.title = next;
+  }
+
+  function startObserver() {
+    if (observer || typeof MutationObserver !== 'function') return;
+    observer = new MutationObserver(function (mutations) {
+      if (applying || !isEnglish()) return;
+      applying = true;
+      try {
+        for (var i = 0; i < mutations.length; i += 1) {
+          var mutation = mutations[i];
+          if (mutation.type === 'characterData') applyTextNode(mutation.target);
+          else if (mutation.type === 'attributes') applyAttributes(mutation.target);
+          else {
+            for (var j = 0; j < mutation.addedNodes.length; j += 1) walk(mutation.addedNodes[j]);
+          }
+        }
+        applyDocumentTitle();
+      } finally {
+        applying = false;
+      }
+    });
+    observer.observe(document.documentElement, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+      attributes: true,
+      attributeFilter: ATTRS,
+    });
+  }
+
+  function setLanguage(next) {
+    var lang = String(next || '').toLowerCase().indexOf('zh') === 0 ? 'zh-CN' : 'en';
+    language = lang === 'zh-CN' ? 'zh-CN' : 'en';
+    document.documentElement.lang = language;
+    if (!isEnglish()) {
+      restore(document.body || document.documentElement);
+      applyDocumentTitle();
+      return Promise.resolve('zh-CN');
+    }
+    return loadDictionary().then(function () {
+      if (!isEnglish()) return language;
+      applying = true;
+      try {
+        walk(document.body || document.documentElement);
+        applyDocumentTitle();
+      } finally { applying = false; }
+      startObserver();
+      return language;
+    });
+  }
+
+  function translate(value) {
+    return translateText(value);
+  }
+
+  function untranslated(root) {
+    var out = [];
+    var walker = document.createTreeWalker(root || document.body, NodeFilter.SHOW_TEXT, null);
+    var node;
+    while ((node = walker.nextNode())) {
+      if (!shouldSkip(node) && CJK.test(node.nodeValue || '')) out.push(node.nodeValue.trim());
+    }
+    return out;
+  }
+
+  global.MoteI18n = {
+    setLanguage: setLanguage,
+    translate: translate,
+    untranslated: untranslated,
+    get language() { return language; },
+  };
+}(window));

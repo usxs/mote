@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/usxs/mote/internal/config"
+	"github.com/usxs/mote/internal/i18n"
 	"github.com/usxs/mote/internal/store"
 	"github.com/usxs/mote/internal/version"
 )
@@ -114,6 +115,9 @@ func (s *Server) siteSettings() (SiteConfig, error) {
 		}
 		sc.Logo = cfg.PendingSite.Logo
 		sc.SiteURL = cfg.PendingSite.SiteURL
+		if cfg.PendingSite.Language != "" {
+			sc.Language = i18n.Normalize(cfg.PendingSite.Language)
+		}
 	}
 	st := s.db()
 	if st == nil {
@@ -470,6 +474,7 @@ func (s *Server) saveSiteSettings(ctx context.Context, sc SiteConfig) error {
 		Description: sc.Description,
 		Logo:        sc.Logo,
 		SiteURL:     sc.SiteURL,
+		Language:    sc.Language,
 	}
 	_ = s.updateConfig(func(cfg *config.Config) { cfg.PendingSite = &pending })
 	return nil
@@ -483,6 +488,9 @@ func siteSetupToSiteConfig(site config.SiteSetup) SiteConfig {
 	}
 	sc.Logo = site.Logo
 	sc.SiteURL = site.SiteURL
+	if site.Language != "" {
+		sc.Language = i18n.Normalize(site.Language)
+	}
 	return sc.normalized()
 }
 

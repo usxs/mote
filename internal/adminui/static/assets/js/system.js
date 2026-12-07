@@ -1015,6 +1015,9 @@ export async function settingsPage({ ctx }) {
       setButtonBusy(saveBtn, true, '保存中…');
       try {
         await api('/api/admin/settings', { method: 'PUT', body: { site: sitePayload() } });
+        if (window.MoteI18n && languageSelect.value) {
+          await window.MoteI18n.setLanguage(languageSelect.value);
+        }
         toast(successMessage, 'success');
         setButtonBusy(saveBtn, false);
         flashButtonSuccess(saveBtn, '已保存', 1100);
