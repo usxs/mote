@@ -16,7 +16,7 @@ function sectionCard(title, { description = '', actions = null, body = null, cla
     h('div', { class: 'card-body' }, body));
 }
 
-function showBindModal(data) {
+function showBindModal(data, { onBound = null } = {}) {
   const urlInput = h('input', {
     class: 'input mono',
     type: 'text',
@@ -59,13 +59,42 @@ function showBindModal(data) {
         copy(data.key, '复制 Key'),
         copy(data.qr_content, '复制二维码内容'))));
   const content = h('div', { class: 'form-stack' },
-    h('p', { class: 'muted' }, '用 Mote iOS App 扫描下方二维码。二维码内容包含站点地址和新创建的 write API Key。'),
+    h('p', { class: 'muted' }, '用 Mote iOS App 扫描下方二维码。二维码内容包含站点地址和新创建的 write API Key；扫码绑定成功后此窗口会自动关闭。'),
     qr,
     h('div', { class: 'notice notice-warning' }, svgIcon('alert-circle'),
       h('span', {}, data.warning || '二维码等同于超级管理员凭证，请勿分享或保存。')),
     h('p', { class: 'muted' }, '此二维码不会过期；只要对应的 API Key 未被移除，扫码即可绑定。每次生成都会创建新的 Key。'),
     manual);
+  const keyID = data.api_key && data.api_key.id ? Number(data.api_key.id) : null;
   let modal = null;
+  let closed = false;
+  let pollTimer = null;
+  const stopPolling = () => {
+    if (pollTimer) {
+      clearInterval(pollTimer);
+      pollTimer = null;
+    }
+  };
+  const checkBinding = async () => {
+    if (closed || !keyID) return;
+    try {
+      const res = await api('/api/admin/api-keys');
+      const keys = Array.isArray(res.data) ? res.data : [];
+      const boundKey = keys.find((item) => Number(item.id) === keyID);
+      if (boundKey && (Number(boundKey.last_used_at) > 0 || boundKey.last_used_device)) {
+        closed = true;
+        stopPolling();
+        if (modal) modal.close();
+        toast('绑定成功，设备已连接', 'success');
+        onBound?.();
+      } else if (!boundKey) {
+        closed = true;
+        stopPolling();
+      }
+    } catch {
+      /* Transient network failure: keep the QR visible and try again. */
+    }
+  };
   modal = openModal({
     title: '绑定 Mote iOS App',
     body: content,
@@ -74,7 +103,15 @@ function showBindModal(data) {
       variant: 'primary',
       onClick: () => { if (modal) modal.close(); },
     }),
+    onClose: () => {
+      closed = true;
+      stopPolling();
+    },
   });
+  if (keyID) {
+    pollTimer = window.setInterval(checkBinding, 2000);
+    window.setTimeout(checkBinding, 1200);
+  }
 }
 
 async function generateBind(event, onCreated) {
@@ -82,7 +119,7 @@ async function generateBind(event, onCreated) {
   setButtonBusy(trigger, true, '生成中…');
   try {
     const res = await api('/api/admin/mobile/bind', { method: 'POST' });
-    showBindModal(res.data || {});
+    showBindModal(res.data || {}, { onBound: onCreated });
     onCreated?.();
     toast('绑定二维码已生成', 'success');
   } catch (err) {

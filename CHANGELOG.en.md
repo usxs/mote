@@ -4,6 +4,15 @@ All notable changes to Mote are documented here. This file mirrors
 [CHANGELOG.md](CHANGELOG.md); release notes are generated from both files so
 every GitHub Release is bilingual.
 
+## [0.6.2] - 2026-12-08
+
+### Fixed
+
+- **Pairing dialog closes automatically**: after the phone validates the new
+  token for the first time, the admin QR dialog closes itself and refreshes the
+  paired-device list; no manual close is needed.
+- Added a hint for the automatic close and bumped the admin asset cache version.
+
 ## [0.6.1] - 2026-12-08
 
 ### Added

@@ -4,9 +4,17 @@ All notable changes to Mote are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project aims
 to use [Semantic Versioning](https://semver.org/).
 
-The latest release is **v0.6.1**. An English mirror is maintained in
+The latest release is **v0.6.2**. An English mirror is maintained in
 [CHANGELOG.en.md](CHANGELOG.en.md); both files are used to build bilingual
 GitHub Release notes.
+
+## [0.6.2] - 2026-12-08
+
+### Fixed
+
+- **移动端绑定弹窗自动关闭**：后台生成绑定二维码后，手机端首次校验令牌成功，
+  网页端会自动关闭二维码弹窗并刷新已绑定设备列表，无需手动点击关闭。
+- 补充绑定弹窗的自动关闭提示，并更新前端静态资源缓存版本。
 
 ## [0.6.1] - 2026-12-08
 

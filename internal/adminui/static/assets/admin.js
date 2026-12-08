@@ -9,7 +9,7 @@ import {
 } from './js/core.js?v=0.5.0';
 import { contentRoutes } from './js/content.js?v=0.5.0';
 import { navRoutes } from './js/nav.js?v=0.5.0';
-import { mobileRoutes } from './js/mobile.js?v=0.6.1';
+import { mobileRoutes } from './js/mobile.js?v=0.6.2';
 import { systemRoutes } from './js/system.js?v=0.6.1';
 import { insightRoutes } from './js/insight.js?v=0.5.0';
 
