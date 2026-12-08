@@ -20,6 +20,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve version
+        id: version
+        run: |
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            value="${GITHUB_REF_NAME}"
+          else
+            value="$(git describe --tags --always --dirty)"
+          fi
+          echo "value=${value}" >> "$GITHUB_OUTPUT"
 
       - name: Build date
         id: builddate
@@ -55,6 +67,6 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
           build-args: |
-            VERSION=${{ github.ref_name }}
+            VERSION=${{ steps.version.outputs.value }}
             COMMIT=${{ github.sha }}
             BUILD_DATE=${{ steps.builddate.outputs.value }}
