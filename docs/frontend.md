@@ -31,7 +31,7 @@ CGO_ENABLED=0 go build -o mote ./cmd/mote
 window.MOTE_CONFIG = {
   siteName: "My Site",
   description: "...",
-  version: "0.4.11",
+  version: "0.5.0",
   apiTimeout: 8000,          // GET 超时（毫秒）
   snapshotUrl: "/snapshot.json"
 };

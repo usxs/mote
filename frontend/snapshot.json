@@ -43,8 +43,8 @@
       }
     },
     "version": {
-      "version": "0.4.11",
-      "display": "v0.4.11",
+      "version": "0.5.0",
+      "display": "v0.5.0",
       "commit": "offline-snapshot",
       "build_date": "",
       "repo": "https://github.com/usxs/mote"

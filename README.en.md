@@ -345,8 +345,8 @@ Formal releases are driven only by Git tags; ordinary commits do not create a re
 3. Create and push the tag:
 
    ```bash
-   git tag -a v0.4.11 -m "Mote v0.4.11"
-   git push origin v0.4.11
+   git tag -a vX.Y.Z -m "Mote vX.Y.Z"
+   git push origin vX.Y.Z
    ```
 
 4. The `release` GitHub Actions workflow will:

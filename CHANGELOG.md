@@ -4,9 +4,59 @@ All notable changes to Mote are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project aims
 to use [Semantic Versioning](https://semver.org/).
 
-The latest release is **v0.4.11**. An English mirror is maintained in
+The latest release is **v0.5.0**. An English mirror is maintained in
 [CHANGELOG.en.md](CHANGELOG.en.md); both files are used to build bilingual
 GitHub Release notes.
+
+## [0.5.0] - 2026-12-08
+
+### Added
+
+- **模块、主题与友链**：新增友链、探针、站点监测、数据统计四个内置模块，
+  可在后台按需关闭；新增外部主题目录、主题上传安装、热切换与删除回退。
+- **检测页面**：前台原「探针」升级为只读「检测」，统一展示服务器探针与
+  HTTP 200 站点监测；支持按模块显示探针、监测或双栏 Tab，不含任何写操作入口。
+- **站点监测**：按自定义间隔检测 HTTP 200 可用性，记录延迟、状态码和错误，
+  展示 24 小时/7 天可用率与最近 30 次状态条；后台支持立即检测与日志查看。
+- **友链审核**：前台友链申请接入与评论一致的验证码、蜜罐和 IP 限流；
+  后台审核通过/拒绝时可填写拒绝原因，并向站长邮箱异步发送审核结果通知。
+- **通知模板**：后台「设置 → 通知设置 → 通知模板」支持友链审核通过、
+  友链审核拒绝、新评论、评论通过、评论回复五种场景，分别编辑邮件主题、
+  HTML 正文和 Bark 标题/正文/分组/图标/铃声，支持变量说明、实时预览、
+  保存与恢复默认；实际发信和推送统一读取数据库模板。
+- **品牌化邮件**：内置响应式表格布局邮件模板，展示站点名称、Logo、状态标识、
+  信息卡片和页脚链接；默认模板支持中英文，并跟随站点品牌信息渲染。
+- **国际化**：后台与前台支持完整中英文运行时切换，语言修改即时生效；
+  初始化向导自动检测浏览器 `Accept-Language` 和系统 `LANG`，新站点默认使用
+  检测到的语言，同时保留手动切换入口。
+- **版本与更新**：后台「版本与更新」的 Release Notes 改为安全 Markdown 渲染，
+  适配日间/夜间主题；支持正式版、预发布版与开发版状态区分。
+- **Docker 与发布**：新增多架构 GHCR 构建工作流（`linux/amd64`、`linux/arm64`），
+  支持 main、版本标签和手动触发；Docker 镜像支持持久化 `/data` 与外部
+  `/themes` 目录；新增中英文 Release Notes 生成流程和 `CHANGELOG.en.md`。
+
+### Changed
+
+- 前台导航与页面标题由「探针」统一为「检测」，新地址 `/detection` 兼容旧地址 `/probe`。
+- 通知发送从硬编码邮件改为数据库模板渲染，评论通知、友链审核通知和测试通知共用同一套模板。
+- 默认通知模板按站点语言生成；已有模板保留自定义内容，旧版品牌标题自动升级为站点名称。
+- Docker 镜像启动时自动创建可写的 `/data` 和 `/themes` 目录。
+- README、部署文档和发布流程同步为中英文，GitHub Release 使用中英文对照更新日志。
+
+### Fixed
+
+- 友链申请与评论区使用一致的验证码、限流和蜜罐校验，前后端均校验并返回明确错误。
+- 通知预览不再硬编码 `Mote`，状态标识、主题和示例数据跟随当前站点名称、Logo 与链接。
+- 离线缓存提示和日期格式跟随界面语言切换，不再在英文界面显示中文日期。
+- Markdown Release Notes 对 `javascript:`、`vbscript:`、`data:` 链接做安全过滤，避免 XSS。
+- Docker 镜像版本号改由 Git 标签/`git describe` 注入，不再把分支名 `main` 当作版本号。
+
+### Upgrade notes
+
+- 首次启动自动创建 `notification_templates` 表并写入默认模板，无需手动迁移。
+- 已有通知模板不会被覆盖；旧版 `Mote 通知` 等品牌标题会自动升级为 `{{site_name}} 网站通知`。
+- Docker 用户建议同时挂载 `/data` 与外部主题目录 `/themes`，并将两者纳入备份。
+- 新安装会按浏览器/系统语言初始化；已有站点保持原语言设置。
 
 ## [0.4.11] - 2026-12-07
 

@@ -4,6 +4,79 @@ All notable changes to Mote are documented here. This file mirrors
 [CHANGELOG.md](CHANGELOG.md); release notes are generated from both files so
 every GitHub Release is bilingual.
 
+## [0.5.0] - 2026-12-08
+
+### Added
+
+- **Modules, themes and links**: added built-in links, probe, site monitoring and
+  analytics modules that can be disabled independently; added external theme
+  discovery, ZIP installation, hot switching and safe deletion with fallback.
+- **Detection page**: the public probe page is now a read-only detection page
+  combining server probe status and HTTP 200 site monitoring. It shows probe,
+  monitoring or both in tabs depending on enabled modules, with no write actions.
+- **Site monitoring**: checks HTTP 200 availability on a configurable interval,
+  records latency, status code and errors, and shows 24-hour/7-day uptime plus
+  the latest 30 status bars. Admins can run checks immediately and inspect logs.
+- **Link review**: public link applications now use the same captcha, honeypot
+  and IP rate limiting as comments. Approving or rejecting a link in the admin
+  can include a rejection reason and sends an asynchronous email notification.
+- **Notification templates**: **Settings → Notifications → Templates** now
+  manages five scenes (link approved, link rejected, new comment, comment
+  approved, comment reply). Each scene edits the email subject, HTML body and
+  Bark title/body/group/icon/sound, with variable help, live preview, save and
+  restore-defaults. Real email and Bark deliveries render the database template.
+- **Branded email**: responsive table-based email templates with site name, logo,
+  status badge, information card and footer links. Defaults support Chinese and
+  English and follow the live site identity.
+- **Internationalization**: complete runtime Chinese/English switching for the
+  public site and admin, applied immediately after saving. The setup wizard
+  detects browser `Accept-Language` and system `LANG`, uses the detected language
+  for new sites, and still offers a manual language switch.
+- **Version and updates**: release notes in **Version & updates** are rendered as
+  safe Markdown with light/dark theme support, distinguishing releases,
+  prereleases and development builds.
+- **Docker and releases**: added a multi-architecture GHCR workflow for
+  `linux/amd64` and `linux/arm64` on main, version tags and manual dispatch.
+  Images support persistent `/data` and external `/themes`; added bilingual
+  release-note generation and `CHANGELOG.en.md`.
+
+### Changed
+
+- The public navigation and page title changed from “Probe” to “Detection”;
+  `/detection` is canonical and `/probe` remains compatible.
+- Notifications now render database templates instead of hard-coded email;
+  comment, link-review and test notifications share the same renderer.
+- Default notification templates are generated in the site language. Existing
+  templates keep custom content, while legacy brand titles are upgraded to the
+  site name.
+- Docker images create writable `/data` and `/themes` directories on startup.
+- README, deployment docs and release process are synchronized in Chinese and
+  English; GitHub Releases use bilingual notes.
+
+### Fixed
+
+- Link applications use the same captcha, rate limiting and honeypot checks as
+  comments, with validation on both client and server and clear error messages.
+- Notification previews no longer hard-code `Mote`; status text, subject and
+  sample data follow the current site name, logo and URL.
+- Offline-cache notices and date formatting follow the interface language
+  instead of showing Chinese dates in English.
+- Markdown release notes filter `javascript:`, `vbscript:` and `data:` URLs to
+  prevent XSS.
+- Docker image versions are injected from Git tags/`git describe` instead of
+  treating the `main` branch name as the version.
+
+### Upgrade notes
+
+- The `notification_templates` table and default templates are created on first
+  start; no manual migration is required.
+- Existing notification templates are preserved; legacy brand titles such as
+  `Mote 通知` are upgraded to `{{site_name}} 网站通知`.
+- Docker users should mount both `/data` and the external `/themes` directory and
+  include both in backups.
+- New installations use the detected browser/system language; existing sites
+  keep their current language setting.
+
 ## [0.4.11] - 2026-12-07
 
 ### Added
