@@ -254,13 +254,15 @@ type Session struct {
 
 // APIKey is a machine credential for the admin API.
 type APIKey struct {
-	ID         int64  `json:"id"`
-	Name       string `json:"name"`
-	Prefix     string `json:"prefix"`
-	KeyHash    string `json:"-"`
-	Scope      string `json:"scope"`
-	CreatedAt  int64  `json:"created_at"`
-	LastUsedAt int64  `json:"last_used_at"`
+	ID             int64  `json:"id"`
+	Name           string `json:"name"`
+	Prefix         string `json:"prefix"`
+	KeyHash        string `json:"-"`
+	Scope          string `json:"scope"`
+	CreatedAt      int64  `json:"created_at"`
+	LastUsedAt     int64  `json:"last_used_at"`
+	LastUsedIP     string `json:"last_used_ip"`
+	LastUsedDevice string `json:"last_used_device"`
 }
 
 // PageMeta is pagination metadata returned with list endpoints.

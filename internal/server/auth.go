@@ -42,7 +42,7 @@ func (s *Server) authenticate(r *http.Request) (*authInfo, error) {
 			}
 			return nil, err
 		}
-		st.TouchAPIKey(r.Context(), key.ID)
+		st.TouchAPIKey(r.Context(), key.ID, clientIP(r), apiKeyDevice(r))
 		return &authInfo{Kind: authAPIKey, Scope: key.Scope, Username: "API Key: " + key.Name}, nil
 	}
 

@@ -159,8 +159,9 @@ func (s *Store) CreateAPIKey(ctx context.Context, name, prefix, hash, scope stri
 func (s *Store) APIKeyByHash(ctx context.Context, hash string) (*APIKey, error) {
 	var k APIKey
 	err := s.db.QueryRowContext(ctx,
-		`SELECT id, name, prefix, key_hash, scope, created_at, last_used_at FROM api_keys WHERE key_hash = ?`, hash).
-		Scan(&k.ID, &k.Name, &k.Prefix, &k.KeyHash, &k.Scope, &k.CreatedAt, &k.LastUsedAt)
+		`SELECT id, name, prefix, key_hash, scope, created_at, last_used_at, last_used_ip, last_used_device
+		 FROM api_keys WHERE key_hash = ?`, hash).
+		Scan(&k.ID, &k.Name, &k.Prefix, &k.KeyHash, &k.Scope, &k.CreatedAt, &k.LastUsedAt, &k.LastUsedIP, &k.LastUsedDevice)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -173,7 +174,8 @@ func (s *Store) APIKeyByHash(ctx context.Context, hash string) (*APIKey, error) 
 // ListAPIKeys returns keys without their hashes.
 func (s *Store) ListAPIKeys(ctx context.Context) ([]APIKey, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT id, name, prefix, scope, created_at, last_used_at FROM api_keys ORDER BY id DESC`)
+		`SELECT id, name, prefix, scope, created_at, last_used_at, last_used_ip, last_used_device
+		 FROM api_keys ORDER BY id DESC`)
 	if err != nil {
 		return nil, err
 	}
@@ -181,7 +183,7 @@ func (s *Store) ListAPIKeys(ctx context.Context) ([]APIKey, error) {
 	var out []APIKey
 	for rows.Next() {
 		var k APIKey
-		if err := rows.Scan(&k.ID, &k.Name, &k.Prefix, &k.Scope, &k.CreatedAt, &k.LastUsedAt); err != nil {
+		if err := rows.Scan(&k.ID, &k.Name, &k.Prefix, &k.Scope, &k.CreatedAt, &k.LastUsedAt, &k.LastUsedIP, &k.LastUsedDevice); err != nil {
 			return nil, err
 		}
 		out = append(out, k)
@@ -195,9 +197,11 @@ func (s *Store) DeleteAPIKey(ctx context.Context, id int64) error {
 	return err
 }
 
-// TouchAPIKey records last use.
-func (s *Store) TouchAPIKey(ctx context.Context, id int64) {
-	_, _ = s.db.ExecContext(ctx, `UPDATE api_keys SET last_used_at = ? WHERE id = ?`, time.Now().Unix(), id)
+// TouchAPIKey records the latest use, source IP and device description.
+func (s *Store) TouchAPIKey(ctx context.Context, id int64, ip, device string) {
+	_, _ = s.db.ExecContext(ctx,
+		`UPDATE api_keys SET last_used_at = ?, last_used_ip = ?, last_used_device = ? WHERE id = ?`,
+		time.Now().Unix(), ip, device, id)
 }
 
 // Stats returns dashboard counters in one call.

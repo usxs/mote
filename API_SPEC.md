@@ -20,7 +20,7 @@
 - **JSON 解码是严格的。** 后端使用 `DisallowUnknownFields()`，请求体多一个未知字段就会返回 `400 invalid_json`。**不要把接口返回的 `Post` 对象原样回传**，要转换成可写 DTO。
 - **列表接口大多不返回正文。** 文章列表不返回 `content` / `content_html`，页面列表连后台列表也不返回正文，必须再取详情。
 - **图片上传只接受 JPEG/PNG/GIF/WebP/AVIF/PDF，不支持 HEIC/HEIF。** iOS 需要先转成 JPEG。
-- **移动端缺口**：无一次性/短时效配对码、无独立设备列表、无刷新令牌、无草稿自动保存/版本历史、部分列表无分页、无 APNs 注册。扫码绑定主流程已实现，见 2.2、2.4 与 6.3。
+- **移动端缺口**：无一次性/短时效配对码、无稳定的设备 ID、无刷新令牌、无草稿自动保存/版本历史、部分列表无分页、无 APNs 注册。扫码绑定主流程和“已绑定设备”列表已实现，见 2.2、2.4 与 6.3。
 
 ---
 
@@ -58,6 +58,7 @@ https://blog.example.com/media/2026/12/xxxx.webp
 | `Content-Type` | `multipart/form-data; boundary=...` | 上传文件 |
 | `X-API-Key` | `msk_xxxxxxxx...` | 推荐鉴权方式 |
 | `Authorization` | `Bearer msk_xxxxxxxx...` | 与 `X-API-Key` 二选一，API Key 优先 |
+| `X-Mote-Device` | `iPhone17,3 (iOS 26.2)` | 可选；iOS App 上报设备型号，后台设备列表展示 |
 
 Cookie 方式不需要手动加 Header，使用 `URLSession` 的 `HTTPCookieStorage` 即可。
 
@@ -354,7 +355,9 @@ Set-Cookie: mote_session=mote_<...>; Path=/; HttpOnly; SameSite=Lax; Expires=...
       "prefix": "msk_1a2b3c4d",
       "scope": "write",
       "created_at": 1760000000,
-      "last_used_at": 0
+      "last_used_at": 0,
+      "last_used_ip": "",
+      "last_used_device": ""
     },
     "key": "msk_0123456789abcdef0123456789abcdef0123456789abcdef",
     "notice": "请立刻复制保存，此密钥只会显示一次。"
@@ -380,11 +383,17 @@ Set-Cookie: mote_session=mote_<...>; Path=/; HttpOnly; SameSite=Lax; Expires=...
       "prefix": "msk_1a2b3c4d",
       "scope": "write",
       "created_at": 1760000000,
-      "last_used_at": 1760003600
+      "last_used_at": 1760003600,
+      "last_used_ip": "203.0.113.10",
+      "last_used_device": "iPhone17,3 (iOS 26.2)"
     }
   ]
 }
 ```
+
+- 每次通过 API Key 认证成功的请求都会刷新 `last_used_at`，并记录 `last_used_ip` 与 `last_used_device`。
+- `last_used_device` 优先取请求头 `X-Mote-Device`（建议格式 `iPhone17,3 (iOS 26.2)`），没有时回退到 `User-Agent`，最长 160 字。
+- 旧的 API Key 没有设备信息时，两个字段为空字符串。
 
 删除：
 
@@ -416,7 +425,9 @@ Set-Cookie: mote_session=mote_<...>; Path=/; HttpOnly; SameSite=Lax; Expires=...
       "prefix": "msk_1a2b3c4d",
       "scope": "write",
       "created_at": 1765200000,
-      "last_used_at": 0
+      "last_used_at": 0,
+      "last_used_ip": "",
+      "last_used_device": ""
     },
     "qr_content": "{\"url\":\"https://blog.example.com\",\"key\":\"msk_0123456789abcdef0123456789abcdef0123456789abcdef\"}",
     "qr_data_url": "data:image/png;base64,...",
@@ -2555,7 +2566,8 @@ GET /api/v1/sync?since=1760000000&cursor=...
 
 #### 6.15 设备 / Key 管理增强
 
-- API Key 增加 `expires_at`、`last_used_ip`、`device_id`；
+- 已实现：API Key 记录 `last_used_ip`、`last_used_device`，后台“系统 → 移动端 App”展示已绑定设备并支持一键移除；
+- 待补：`expires_at`、稳定的 `device_id`、设备型号 / IP 的历史记录；
 - 支持轮换（创建新 key 后旧 key 宽限期失效）；
 - `GET /api/auth/me` 增加 `expires_at`（会话）和 `key_id`（API Key）；
 - 支持“撤销所有设备”。

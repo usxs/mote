@@ -9,7 +9,8 @@ import {
 } from './js/core.js?v=0.5.0';
 import { contentRoutes } from './js/content.js?v=0.5.0';
 import { navRoutes } from './js/nav.js?v=0.5.0';
-import { systemRoutes } from './js/system.js?v=0.5.0';
+import { mobileRoutes } from './js/mobile.js?v=0.6.1';
+import { systemRoutes } from './js/system.js?v=0.6.1';
 import { insightRoutes } from './js/insight.js?v=0.5.0';
 
 /* ------------------------------------------------------------------ */
@@ -1050,6 +1051,7 @@ const NAV_SECTIONS = [
   {
     label: '系统',
     items: [
+      { key: 'mobile', label: '移动端 App', icon: 'key', href: '#/mobile' },
       { key: 'modules', label: '模块管理', icon: 'grid', href: '#/modules' },
       { key: 'themes', label: '主题管理', icon: 'sun', href: '#/themes' },
       { key: 'settings', label: '设置', icon: 'sliders', href: '#/settings' },
@@ -1442,6 +1444,7 @@ const ROUTES = [
   },
   ...contentRoutes,
   ...navRoutes,
+  ...mobileRoutes,
   ...systemRoutes,
   ...insightRoutes,
 ];

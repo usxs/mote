@@ -330,6 +330,7 @@ func TestFullSetupAndContentFlow(t *testing.T) {
 		QRDataURL string `json:"qr_data_url"`
 		Warning   string `json:"warning"`
 		APIKey    struct {
+			ID    int64  `json:"id"`
 			Scope string `json:"scope"`
 		} `json:"api_key"`
 	}
@@ -360,6 +361,45 @@ func TestFullSetupAndContentFlow(t *testing.T) {
 	srv.ServeHTTP(rec, req)
 	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "session_required") {
 		t.Fatalf("api key mobile bind = %d %s", rec.Code, rec.Body.String())
+	}
+
+	// A successful authenticated request from the paired app records the
+	// device description and source IP for the admin device list.
+	req = httptest.NewRequest(http.MethodGet, "/api/auth/me", nil)
+	req.Host = "blog.example.com"
+	req.Header.Set("X-API-Key", mobile.Key)
+	req.Header.Set("X-Mote-Device", "iPhone17,3 (iOS 26.2)")
+	req.Header.Set("X-Forwarded-For", "203.0.113.9")
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if rec.Code != 200 {
+		t.Fatalf("mobile key me = %d %s", rec.Code, rec.Body.String())
+	}
+	code, resp, _ = c.call(http.MethodGet, "/api/admin/api-keys", "", nil)
+	if code != 200 {
+		t.Fatalf("list keys: %d %+v", code, resp.Error)
+	}
+	var keys []struct {
+		ID             int64  `json:"id"`
+		LastUsedIP     string `json:"last_used_ip"`
+		LastUsedDevice string `json:"last_used_device"`
+	}
+	if err := json.Unmarshal(resp.Data, &keys); err != nil {
+		t.Fatalf("decode keys: %v", err)
+	}
+	var paired *struct {
+		ID             int64  `json:"id"`
+		LastUsedIP     string `json:"last_used_ip"`
+		LastUsedDevice string `json:"last_used_device"`
+	}
+	for i := range keys {
+		if keys[i].ID == mobile.APIKey.ID {
+			paired = &keys[i]
+			break
+		}
+	}
+	if paired == nil || paired.LastUsedIP != "203.0.113.9" || paired.LastUsedDevice != "iPhone17,3 (iOS 26.2)" {
+		t.Fatalf("paired key metadata = %+v (want id %d)", paired, mobile.APIKey.ID)
 	}
 
 	// Changing the single public origin in settings must be reflected by the

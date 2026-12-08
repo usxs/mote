@@ -218,6 +218,39 @@ func (s *Store) Migrate(ctx context.Context) error {
 			return fmt.Errorf("record schema version 6: %w", err)
 		}
 	}
+	if current < 7 {
+		if err := s.migrateV7(ctx); err != nil {
+			return err
+		}
+		if _, err := s.db.ExecContext(ctx, `INSERT INTO schema_migrations (version, applied_at) VALUES (7, ?)`, time.Now().Unix()); err != nil {
+			return fmt.Errorf("record schema version 7: %w", err)
+		}
+	}
+	return nil
+}
+
+// migrateV7 records the source IP and device description of the latest API
+// key use so the admin UI can show paired mobile devices.
+func (s *Store) migrateV7(ctx context.Context) error {
+	ipType := "TEXT NOT NULL DEFAULT ''"
+	deviceType := "TEXT NOT NULL DEFAULT ''"
+	if s.dialect == "mysql" {
+		ipType = "VARCHAR(64) NOT NULL DEFAULT ''"
+		deviceType = "VARCHAR(191) NOT NULL DEFAULT ''"
+	}
+	columns := []struct {
+		name string
+		typ  string
+	}{
+		{"last_used_ip", ipType},
+		{"last_used_device", deviceType},
+	}
+	for _, col := range columns {
+		_, err := s.db.ExecContext(ctx, `ALTER TABLE api_keys ADD COLUMN `+col.name+` `+col.typ)
+		if err != nil && !strings.Contains(strings.ToLower(err.Error()), "duplicate column") {
+			return fmt.Errorf("add api_keys.%s: %w", col.name, err)
+		}
+	}
 	return nil
 }
 
@@ -607,7 +640,9 @@ CREATE TABLE IF NOT EXISTS api_keys (
   key_hash TEXT NOT NULL UNIQUE,
   scope TEXT NOT NULL DEFAULT 'read',
   created_at INTEGER NOT NULL DEFAULT 0,
-  last_used_at INTEGER NOT NULL DEFAULT 0
+  last_used_at INTEGER NOT NULL DEFAULT 0,
+  last_used_ip TEXT NOT NULL DEFAULT '',
+  last_used_device TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS settings (
@@ -773,7 +808,9 @@ CREATE TABLE IF NOT EXISTS api_keys (
   key_hash VARCHAR(64) NOT NULL UNIQUE,
   scope VARCHAR(16) NOT NULL DEFAULT 'read',
   created_at BIGINT NOT NULL DEFAULT 0,
-  last_used_at BIGINT NOT NULL DEFAULT 0
+  last_used_at BIGINT NOT NULL DEFAULT 0,
+  last_used_ip VARCHAR(64) NOT NULL DEFAULT '',
+  last_used_device VARCHAR(191) NOT NULL DEFAULT ''
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS settings (
