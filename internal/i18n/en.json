@@ -1762,7 +1762,7 @@
  "Markdown 工具栏": "Markdown toolbar",
  "Markdown 写作与预览": "Markdown writing and previewing",
  "Markdown 以纯文本保存，由服务端渲染。": "Markdown is saved as plain text and rendered by the server.",
- "Mote 通知": "Mote notification",
+ "Mote 网站通知": "Mote site notification",
  "Mote 已经准备就绪。现在可以登录管理后台，开始写第一篇文章。": "Mote is ready. Sign in to the admin and write your first post.",
  "Mote（可选）": "Mote (optional)",
  "OpenAPI 文档未打包进当前构建": "OpenAPI documentation is not packaged into the current build",

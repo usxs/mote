@@ -61,3 +61,31 @@ func TestTemplateSampleValuesFollowLanguage(t *testing.T) {
 		t.Fatalf("unexpected chinese action label %q", zh["action_label"])
 	}
 }
+
+func TestMergeNotificationValuesKeepsLiveSiteBrand(t *testing.T) {
+	base := map[string]string{
+		"site_name":      "StarSpace",
+		"site_url":       "https://www.starspace.cc",
+		"site_logo_html": `<img src="logo.png">`,
+		"copyright":      "© 2026 StarSpace",
+		"year":           "2026",
+	}
+	values := map[string]string{
+		"site_name":      "Mote",
+		"site_url":       "https://example.com",
+		"site_logo_html": "M",
+		"copyright":      "© 2026 Mote",
+		"year":           "1999",
+		"status_label":   "StarSpace 网站通知",
+	}
+	merged := mergeNotificationValues(base, values)
+	if merged["site_name"] != "StarSpace" || merged["site_url"] != "https://www.starspace.cc" {
+		t.Fatalf("site identity was overridden: %#v", merged)
+	}
+	if merged["site_logo_html"] != `<img src="logo.png">` || merged["copyright"] != "© 2026 StarSpace" || merged["year"] != "2026" {
+		t.Fatalf("site branding was overridden: %#v", merged)
+	}
+	if merged["status_label"] != "StarSpace 网站通知" {
+		t.Fatalf("scene value was lost: %#v", merged)
+	}
+}

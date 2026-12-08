@@ -217,7 +217,7 @@ func defaultBarkTitle(lang, scene string) string {
 		case sceneCommentReply:
 			return "New reply · {{post_title}}"
 		}
-		return "{{site_name}} notification"
+		return "{{site_name}} site notification"
 	}
 	switch scene {
 	case sceneLinkApproved:
@@ -231,7 +231,7 @@ func defaultBarkTitle(lang, scene string) string {
 	case sceneCommentReply:
 		return "收到回复 · {{post_title}}"
 	}
-	return "{{site_name}} 通知"
+	return "{{site_name}} 网站通知"
 }
 
 func defaultBarkBody(lang, scene string) string {
@@ -326,6 +326,7 @@ func (s *Server) ensureNotificationTemplates(ctx context.Context) {
 	if s.cfg == nil || !s.cfg.Initialized {
 		return
 	}
+	s.upgradeNotificationTemplateBranding(ctx)
 	for _, tpl := range defaultNotificationTemplates(s.notificationLanguage()) {
 		if _, err := st.GetNotificationTemplate(ctx, tpl.Scene); err == nil {
 			continue
@@ -335,6 +336,32 @@ func (s *Server) ensureNotificationTemplates(ctx context.Context) {
 		if err := st.SaveNotificationTemplate(ctx, tpl); err != nil {
 			continue
 		}
+	}
+}
+
+// upgradeNotificationTemplateBranding updates the old built-in Bark titles
+// that used the product name instead of the site name. Only exact legacy
+// defaults are touched, so custom templates are left alone.
+func (s *Server) upgradeNotificationTemplateBranding(ctx context.Context) {
+	st := s.db()
+	if st == nil {
+		return
+	}
+	templates, err := st.ListNotificationTemplates(ctx)
+	if err != nil {
+		return
+	}
+	for _, tpl := range templates {
+		title := strings.TrimSpace(tpl.BarkTitle)
+		switch title {
+		case "{{site_name}} 通知", "Mote 通知", "Mote 网站通知":
+			tpl.BarkTitle = "{{site_name}} 网站通知"
+		case "{{site_name}} notification", "Mote notification", "Mote site notification":
+			tpl.BarkTitle = "{{site_name}} site notification"
+		default:
+			continue
+		}
+		_ = st.SaveNotificationTemplate(ctx, tpl)
 	}
 }
 
@@ -411,7 +438,7 @@ func templateSampleValues(lang string) map[string]string {
 			"post_url":         "https://example.com/post/quiet-life",
 			"action_url":       "https://example.com/links",
 			"action_label":     "View details",
-			"status_label":     "Mote notification",
+			"status_label":     "Mote site notification",
 			"subject":          "A message from Mote",
 		}
 	}
@@ -433,13 +460,28 @@ func templateSampleValues(lang string) map[string]string {
 		"post_url":         "https://example.com/post/quiet-life",
 		"action_url":       "https://example.com/links",
 		"action_label":     "查看详情",
-		"status_label":     "Mote 通知",
+		"status_label":     "Mote 网站通知",
 		"subject":          "来自 Mote 的一封邮件",
 	}
 }
 
 func (s *Server) templateSampleValues() map[string]string {
-	return templateSampleValues(s.notificationLanguage())
+	lang := s.notificationLanguage()
+	values := templateSampleValues(lang)
+	// Preview and test messages must always carry the live site's identity,
+	// never the built-in sample brand.
+	for key, value := range s.baseTemplateValues() {
+		values[key] = value
+	}
+	name := values["site_name"]
+	if strings.HasPrefix(lang, "en") {
+		values["status_label"] = name + " site notification"
+		values["subject"] = "A message from " + name
+	} else {
+		values["status_label"] = name + " 网站通知"
+		values["subject"] = "来自 " + name + " 的一封邮件"
+	}
+	return values
 }
 
 type notificationRender struct {
@@ -452,11 +494,25 @@ type notificationRender struct {
 	BarkSound string
 }
 
-func (s *Server) renderNotification(tpl store.NotificationTemplate, values map[string]string) notificationRender {
-	merged := s.baseTemplateValues()
-	for key, value := range values {
+func mergeNotificationValues(base, values map[string]string) map[string]string {
+	merged := make(map[string]string, len(base)+len(values))
+	for key, value := range base {
 		merged[key] = value
 	}
+	for key, value := range values {
+		// Site identity always comes from the live site settings. This keeps
+		// previews, test messages, and real notifications on the same brand.
+		switch key {
+		case "site_name", "site_url", "site_description", "site_logo", "site_logo_html", "year", "copyright":
+			continue
+		}
+		merged[key] = value
+	}
+	return merged
+}
+
+func (s *Server) renderNotification(tpl store.NotificationTemplate, values map[string]string) notificationRender {
+	merged := mergeNotificationValues(s.baseTemplateValues(), values)
 	subject := strings.TrimSpace(renderTemplate(tpl.Subject, merged, false))
 	merged["subject"] = subject
 	body := renderTemplate(tpl.HTML, merged, true)

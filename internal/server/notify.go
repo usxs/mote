@@ -69,13 +69,16 @@ func (s *Server) handleAdminTestNotify(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	english := s.notificationLanguage() == "en"
 	values := s.templateSampleValues()
-	values["comment_name"] = "Mote"
-	values["recipient_name"] = "Mote"
-	values["comment_content"] = "这是一条通知测试。如果你收到它，说明通知模板与发送配置都已生效。"
-	values["post_title"] = "通知测试"
 	if english {
+		values["comment_name"] = "Test visitor"
+		values["recipient_name"] = "Test visitor"
 		values["comment_content"] = "This is a notification test. If you received it, your templates and delivery settings are working."
 		values["post_title"] = "Notification test"
+	} else {
+		values["comment_name"] = "测试访客"
+		values["recipient_name"] = "测试访客"
+		values["comment_content"] = "这是一条通知测试。如果你收到它，说明通知模板与发送配置都已生效。"
+		values["post_title"] = "通知测试"
 	}
 	rendered := s.renderNotification(s.notificationTemplate(sceneCommentNew), values)
 	subject := "【测试】" + rendered.Subject
