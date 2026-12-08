@@ -4,9 +4,27 @@ All notable changes to Mote are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project aims
 to use [Semantic Versioning](https://semver.org/).
 
-The latest release is **v0.5.0**. An English mirror is maintained in
+The latest release is **v0.6.0**. An English mirror is maintained in
 [CHANGELOG.en.md](CHANGELOG.en.md); both files are used to build bilingual
 GitHub Release notes.
+
+## [0.6.0] - 2026-12-08
+
+### Added
+
+- **移动端 App 绑定**：后台「系统 → 移动端 App」可生成一次性展示的绑定二维码。
+  新增 `POST /api/admin/mobile/bind`，创建 `write` API Key，并返回站点 URL、
+  二维码内容与安全提示；App 扫码或手动输入后先校验权限，再写入 Keychain。
+- **独立 iOS 管理端**：新增 [mote-app](https://github.com/usxs/mote-app) 原生
+  SwiftUI 项目，支持扫码绑定、仪表盘、文章/瞬间创作、评论审核、媒体库、
+  独立页面与导航管理。
+
+### Security
+
+- 绑定接口只允许已登录的 Cookie 会话调用，API Key 调用返回
+  `403 session_required`，避免已有令牌继续派生新令牌。
+- 绑定 Key 的明文只返回一次；二维码等同于超级管理员凭证，撤销绑定需在后台
+  删除对应的 API Key。
 
 ## [0.5.0] - 2026-12-08
 

@@ -115,12 +115,19 @@ func otpauthURI(issuer, account, secret string) string {
 	return "otpauth://totp/" + label + "?" + q.Encode()
 }
 
-func totpQRDataURL(uri string) string {
-	png, err := qrcode.Encode(uri, qrcode.Medium, 240)
+func qrDataURL(content string, size int) string {
+	if size <= 0 {
+		size = 240
+	}
+	png, err := qrcode.Encode(content, qrcode.Medium, size)
 	if err != nil {
 		return ""
 	}
 	return "data:image/png;base64," + base64.StdEncoding.EncodeToString(png)
+}
+
+func totpQRDataURL(uri string) string {
+	return qrDataURL(uri, 240)
 }
 
 // ---------------- Recovery codes ----------------

@@ -148,6 +148,23 @@ make run          # development run with ./data
 
 Go 1.27+ is required. The frontend and admin are plain static assets; Node.js, npm and bundlers are not needed.
 
+## Native iOS app
+
+The native SwiftUI admin app is maintained separately at [usxs/mote-app](https://github.com/usxs/mote-app). It targets iOS 17+, uses Swift 6, Swift Charts, VisionKit, PhotosUI, and WebKit with no third-party dependencies, and supports a single site in portrait iPhone layout under bundle ID `com.usxs.mote.ios`.
+
+Phases 1–4 are complete:
+
+- The admin area under **System → Mobile app** creates a pairing QR code. The app validates the embedded `write` key with `/api/auth/me` and stores it in the Keychain.
+- Dashboard (stats, insights, shortcuts), post list and filters, Markdown editor, server-side preview, cover/body image upload, and moment publishing.
+- Comment moderation: status filters, detail sheet, approve/spam/reject/delete, swipe actions, and a pending-count tab badge.
+- Full media library: thumbnail grid, search, pagination, photo upload with JPEG conversion, detail view, copy link/Markdown, and delete.
+- Standalone pages and navigation management: page list/editor/delete, plus nav group/item CRUD and up/down reordering.
+- Images are resized and converted to JPEG on-device before upload; private media is loaded through the authenticated `AuthorizedAsyncImage` component, and media inside the Markdown preview uses a custom URL scheme that adds `X-API-Key`.
+
+See the [mote-app README](https://github.com/usxs/mote-app#readme) for build and usage instructions.
+
+A pairing QR code is a super-admin credential. Do not share or save it; keep paired devices secure and delete the corresponding API key in the admin area to revoke access.
+
 ## Configuration
 
 Common environment variables:

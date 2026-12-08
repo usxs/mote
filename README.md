@@ -148,6 +148,23 @@ make run          # 开发模式运行，数据写入 ./data
 
 环境要求：Go 1.27+。前端和后台均为原生静态资源，不需要 Node.js、npm 或打包工具。
 
+## iOS 管理端
+
+原生 SwiftUI 管理端独立维护：[usxs/mote-app](https://github.com/usxs/mote-app)。最低 iOS 17，使用 Swift 6、Swift Charts、VisionKit、PhotosUI 和 WebKit，不引入任何第三方依赖；单站点、竖屏 iPhone，Bundle ID 为 `com.usxs.mote.ios`。
+
+当前已完成 Phase 1–4：
+
+- 后台 **系统 → 移动端 App** 生成一次性展示的绑定二维码，App 扫码后用 `X-API-Key` 调用 `/api/auth/me` 校验 write 权限，并将 Key 存入 Keychain。
+- 仪表盘（统计、洞察、快捷入口）、文章列表与筛选、Markdown 编辑器、服务端预览、封面/正文图片上传、瞬间发布。
+- 评论审核：状态筛选、详情、通过、垃圾、拒绝、删除与左滑操作，Tab 显示待审核红点。
+- 完整媒体库：网格缩略图、搜索、分页、相册上传转 JPEG、详情、复制直链/Markdown 与删除。
+- 独立页面与导航管理：页面列表/编辑/删除，导航分组与条目的增删改、上下移排序。
+- 图片在客户端统一缩放并转 JPEG 后上传；私有模式媒体通过带鉴权的 `AuthorizedAsyncImage` 加载，Markdown 预览中的媒体也通过自定义 URL Scheme 携带 `X-API-Key` 加载。
+
+构建方式、版本与使用说明见 [mote-app README](https://github.com/usxs/mote-app#readme)。
+
+绑定二维码等同于超级管理员凭证。不要分享或保存二维码，并妥善保管已绑定设备；撤销绑定需在后台删除对应的 API Key。
+
 ## 配置
 
 常用环境变量：

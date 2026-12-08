@@ -2311,6 +2311,97 @@ export async function settingsPage({ ctx }) {
     secretInput.select();
   }
 
+  async function openMobileBind(event) {
+    const trigger = event && event.currentTarget;
+    setButtonBusy(trigger, true, '生成中…');
+    try {
+      const res = await api('/api/admin/mobile/bind', { method: 'POST' });
+      showMobileBind(res.data || {});
+      loadKeys();
+      toast('绑定二维码已生成', 'success');
+    } catch (err) {
+      toast(err.message, 'error');
+    } finally {
+      setButtonBusy(trigger, false);
+    }
+  }
+
+  function showMobileBind(data) {
+    const urlInput = h('input', {
+      class: 'input mono',
+      type: 'text',
+      readonly: true,
+      value: data.url || '',
+      'aria-label': '绑定站点 URL',
+    });
+    const keyInput = h('input', {
+      class: 'input mono',
+      type: 'text',
+      readonly: true,
+      value: data.key || '',
+      'aria-label': '绑定 API Key',
+    });
+    const copyUrl = button('复制站点 URL', {
+      size: 'sm',
+      icon: 'copy',
+      onClick: async () => {
+        const ok = await copyText(data.url || '');
+        toast(ok ? '站点 URL 已复制' : '复制失败，请手动选择', ok ? 'success' : 'error');
+      },
+    });
+    const copyKey = button('复制 API Key', {
+      size: 'sm',
+      icon: 'copy',
+      onClick: async () => {
+        const ok = await copyText(data.key || '');
+        toast(ok ? 'API Key 已复制' : '复制失败，请手动选择', ok ? 'success' : 'error');
+      },
+    });
+    const copyPayload = button('复制二维码内容', {
+      size: 'sm',
+      icon: 'copy',
+      onClick: async () => {
+        const ok = await copyText(data.qr_content || '');
+        toast(ok ? '二维码内容已复制' : '复制失败，请手动选择', ok ? 'success' : 'error');
+      },
+    });
+    const qr = data.qr_data_url
+      ? h('img', {
+        class: 'totp-qr mobile-bind-qr',
+        src: data.qr_data_url,
+        width: '240',
+        height: '240',
+        alt: 'Mote iOS App 绑定二维码',
+      })
+      : h('p', { class: 'muted' }, '二维码生成失败，请使用下方手动绑定信息。');
+    const manual = h('details', { class: 'mobile-bind-manual' },
+      h('summary', {}, '手动绑定信息'),
+      h('div', { class: 'form-stack' },
+        h('p', { class: 'muted' }, '无摄像头环境或 Xcode 模拟器调试时，可手动输入以下信息。'),
+        field('站点 URL', urlInput),
+        field('API Key', keyInput),
+        h('div', { class: 'row-inline' }, copyUrl, copyKey, copyPayload)));
+    const content = h('div', { class: 'form-stack' },
+      h('p', { class: 'muted' }, '用 Mote iOS App 扫描下方二维码。二维码内容包含站点地址和新创建的 write API Key。'),
+      qr,
+      h('div', { class: 'notice notice-warning' }, svgIcon('alert-circle'),
+        h('span', {}, data.warning || '二维码等同于超级管理员凭证，请勿分享或保存。')),
+      h('p', { class: 'muted' }, '此二维码不会过期；只要对应的 API Key 未被删除，扫码即可绑定。每次生成都会创建新的 Key。'),
+      manual);
+    let mobileModal = null;
+    mobileModal = openModal({
+      title: '绑定 Mote iOS App',
+      body: content,
+      size: 'lg',
+      footer: button('完成', {
+        variant: 'primary',
+        onClick: () => { if (mobileModal) mobileModal.close(); },
+      }),
+    });
+    if (urlInput.value) urlInput.focus();
+    if (urlInput.value) urlInput.select();
+  }
+
   /* System information + update */
   const info = h('dl', { class: 'info-list' },
     h('div', { class: 'info-item' }, h('dt', {}, '版本'), h('dd', { class: 'mono' }, system.version || '—')),
@@ -2332,6 +2423,21 @@ export async function settingsPage({ ctx }) {
       target: '_blank',
     }) : null);
   const systemGrid = h('div', { class: 'settings-grid' });
+  systemGrid.append(sectionCard('移动端 App', {
+    description: '扫码绑定 Mote iOS App，使用具有超级管理员权限的个人令牌。',
+    className: 'card-span-2',
+    actions: button('生成绑定二维码', {
+      variant: 'primary',
+      icon: 'key',
+      size: 'sm',
+      onClick: openMobileBind,
+    }),
+    body: h('div', { class: 'form-stack' },
+      h('div', { class: 'notice notice-warning' }, svgIcon('alert-circle'),
+        h('span', {}, '二维码等同于超级管理员凭证，绑定过程会为 App 颁发具有超级管理员权限的个人令牌。不要分享或保存绑定二维码，并妥善保管已绑定设备。')),
+      h('p', { class: 'muted' }, '每次生成都会创建一个新的 write API Key；已绑定的设备不会自动失效。'),
+      h('p', { class: 'muted' }, '在 App 中扫描二维码，或手动输入站点 URL 与 API Key。')),
+  }));
   systemGrid.append(sectionCard('系统信息', {
     description: '当前构建和运行环境。',
     className: 'card-span-2',

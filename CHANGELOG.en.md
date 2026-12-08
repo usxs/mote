@@ -4,6 +4,28 @@ All notable changes to Mote are documented here. This file mirrors
 [CHANGELOG.md](CHANGELOG.md); release notes are generated from both files so
 every GitHub Release is bilingual.
 
+## [0.6.0] - 2026-12-08
+
+### Added
+
+- **Mobile app pairing**: the admin area under **System → Mobile app** now
+  generates a one-time pairing QR code. The new
+  `POST /api/admin/mobile/bind` endpoint creates a `write` API key and returns
+  the site URL, QR payload, and security notice. The app verifies the key and
+  stores it in the Keychain after scanning or manual entry.
+- **Standalone iOS admin app**: added the native SwiftUI
+  [mote-app](https://github.com/usxs/mote-app) project with QR pairing,
+  dashboard, post and moment authoring, comment moderation, media library,
+  standalone pages, and navigation management.
+
+### Security
+
+- The pairing endpoint is restricted to an authenticated cookie session. API
+  key requests return `403 session_required`, so an existing token cannot mint
+  more tokens.
+- The key is shown in plaintext only once. The QR code is a super-admin
+  credential; revoke a pairing by deleting its API key in the admin area.
+
 ## [0.5.0] - 2026-12-08
 
 ### Added

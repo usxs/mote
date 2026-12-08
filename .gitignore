@@ -36,5 +36,8 @@ id_ecdsa*
 *.log
 coverage.out
 
+# Local iOS app checkout (maintained at github.com/usxs/mote-app)
+/ios/
+
 # MkDocs build output
 /site/

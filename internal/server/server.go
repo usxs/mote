@@ -196,6 +196,7 @@ func (s *Server) buildHandler(adminPath string) http.Handler {
 	mux.HandleFunc("GET /api/admin/api-keys", s.requireAuth(s.handleListAPIKeys, false))
 	mux.HandleFunc("POST /api/admin/api-keys", s.requireAuth(s.handleCreateAPIKey, true))
 	mux.HandleFunc("DELETE /api/admin/api-keys/{id}", s.requireAuth(s.handleDeleteAPIKey, true))
+	mux.HandleFunc("POST /api/admin/mobile/bind", s.requireAuth(s.handleMobileBind, true))
 
 	// Public read API.
 	mux.HandleFunc("GET /api/v1/site", s.handlePublicSite)

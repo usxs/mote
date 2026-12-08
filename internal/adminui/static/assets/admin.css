@@ -5640,6 +5640,27 @@ body {
   gap: 0.35rem;
 }
 
+.mobile-bind-qr {
+  width: 240px;
+  height: 240px;
+}
+
+.mobile-bind-manual {
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border);
+}
+
+.mobile-bind-manual summary {
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.mobile-bind-manual .form-stack {
+  padding-top: 0.75rem;
+}
+
 .row-inline {
   display: flex;
   align-items: center;

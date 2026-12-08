@@ -318,6 +318,50 @@ func TestFullSetupAndContentFlow(t *testing.T) {
 		t.Fatalf("api key write = %d, want 403", rec.Code)
 	}
 
+	// Mobile binding: only a browser session may mint the write key and QR.
+	code, resp, _ = c.call(http.MethodPost, "/api/admin/mobile/bind", "http://blog.example.com", nil)
+	if code != 201 {
+		t.Fatalf("mobile bind: %d %+v", code, resp.Error)
+	}
+	var mobile struct {
+		URL       string `json:"url"`
+		Key       string `json:"key"`
+		QRContent string `json:"qr_content"`
+		QRDataURL string `json:"qr_data_url"`
+		Warning   string `json:"warning"`
+		APIKey    struct {
+			Scope string `json:"scope"`
+		} `json:"api_key"`
+	}
+	_ = json.Unmarshal(resp.Data, &mobile)
+	if mobile.URL != "https://blog.example.com" || mobile.APIKey.Scope != "write" {
+		t.Fatalf("mobile bind payload = %+v", mobile)
+	}
+	if !strings.HasPrefix(mobile.Key, "msk_") || !strings.HasPrefix(mobile.QRDataURL, "data:image/png;base64,") {
+		t.Fatalf("mobile bind key/qr missing: %+v", mobile)
+	}
+	if !strings.Contains(mobile.Warning, "超级管理员") {
+		t.Fatalf("mobile bind warning = %q", mobile.Warning)
+	}
+	var qrPayload struct {
+		URL string `json:"url"`
+		Key string `json:"key"`
+	}
+	if err := json.Unmarshal([]byte(mobile.QRContent), &qrPayload); err != nil {
+		t.Fatalf("qr content is not json: %v (%q)", err, mobile.QRContent)
+	}
+	if qrPayload.URL != mobile.URL || qrPayload.Key != mobile.Key {
+		t.Fatalf("qr payload = %+v", qrPayload)
+	}
+	req = httptest.NewRequest(http.MethodPost, "/api/admin/mobile/bind", nil)
+	req.Host = "blog.example.com"
+	req.Header.Set("X-API-Key", mobile.Key)
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "session_required") {
+		t.Fatalf("api key mobile bind = %d %s", rec.Code, rec.Body.String())
+	}
+
 	// Changing the single public origin in settings must be reflected by the
 	// public site, while config.js stays same-origin and carries no API host.
 	code, resp, _ = c.call(http.MethodGet, "/api/admin/settings", "", nil)
