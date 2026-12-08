@@ -4,9 +4,27 @@ All notable changes to Mote are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project aims
 to use [Semantic Versioning](https://semver.org/).
 
-The latest release is **v0.6.0**. An English mirror is maintained in
+The latest release is **v0.6.1**. An English mirror is maintained in
 [CHANGELOG.en.md](CHANGELOG.en.md); both files are used to build bilingual
 GitHub Release notes.
+
+## [0.6.1] - 2026-12-08
+
+### Added
+
+- **移动端设备管理**：每把 App 绑定 Key 记录设备型号、IP 地址和最近访问时间；
+  后台「系统 → 移动端 App」可查看已绑定设备并一键移除。App 请求会通过
+  `X-Mote-Device` 上报系统版本与设备型号，最近访问时间每小时最多刷新一次。
+
+### Changed
+
+- 移动端 App 入口从「设置 → 系统」移到一级「系统」导航下，与系统信息、
+  安全设置等站点级配置并列。
+
+### Fixed
+
+- App 扫码绑定成功后自动关闭扫码页，不再停留在相机预览。
+- 移动端绑定页的设备列表与二维码弹窗统一使用后台设计系统与中英文文案。
 
 ## [0.6.0] - 2026-12-08
 

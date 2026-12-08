@@ -4,6 +4,25 @@ All notable changes to Mote are documented here. This file mirrors
 [CHANGELOG.md](CHANGELOG.md); release notes are generated from both files so
 every GitHub Release is bilingual.
 
+## [0.6.1] - 2026-12-08
+
+### Added
+
+- **Mobile device management**: every app pairing key now records the device
+  model, IP address and last-access time. **System → Mobile app** lists bound
+  devices and can revoke them individually. The app reports its model and OS
+  through `X-Mote-Device`; last-access time is refreshed at most hourly.
+
+### Changed
+
+- Moved the Mobile app entry from **Settings → System** to the top-level
+  **System** navigation, alongside site information and security settings.
+
+### Fixed
+
+- The pairing scanner now dismisses automatically after a successful scan.
+- The mobile pairing page follows the admin design system and bilingual copy.
+
 ## [0.6.0] - 2026-12-08
 
 ### Added
