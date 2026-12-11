@@ -1543,7 +1543,6 @@ function openMomentComments(moment, ctx) {
     class: 'input',
     rows: 3,
     maxlength: '2000',
-    placeholder: '回复瞬间或访客评论…',
   });
   let replyTo = null;
 

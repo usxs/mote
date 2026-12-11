@@ -12,6 +12,13 @@ every GitHub Release is bilingual.
   theme directory, `theme.json`, settings schema, SSR/SEO injection, frontend
   routes and the public API, with links from the README and docs index.
 
+## [0.8.5] - 2026-12-11
+
+### Fixed
+
+- Fixed the admin settings page's **Save settings** button doing nothing by removing leftover validation for pagination fields that moved to theme settings, which threw a JavaScript error on submit.
+- Removed the “Reply to moment or visitor comment…” placeholder from the moment reply box.
+
 ## [0.8.4] - 2026-12-11
 
 ### Fixed

@@ -1001,19 +1001,6 @@ export async function settingsPage({ ctx }) {
       return '站点域名格式不正确。';
     }
     setFieldError(siteURLField, '');
-    const limits = [
-      [postsPerPage, 1, 50, '首页每页文章数'],
-      [archivePerPage, 1, 100, '归档每页条数'],
-      [categoryPerPage, 1, 100, '分类页每页条数'],
-      [tagPerPage, 1, 100, '标签页每页条数'],
-    ];
-    for (const [el, min, max, label] of limits) {
-      const n = Number(el.value);
-      if (!Number.isInteger(n) || n < min || n > max) {
-        el.focus();
-        return `${label}必须是 ${min} 到 ${max} 之间的整数。`;
-      }
-    }
     if (!timezone.input.value.trim()) {
       timezone.input.focus();
       return '请填写时区，例如 Asia/Shanghai。';
