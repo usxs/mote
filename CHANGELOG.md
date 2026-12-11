@@ -4,9 +4,16 @@ All notable changes to Mote are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project aims
 to use [Semantic Versioning](https://semver.org/).
 
-The latest release is **v0.7.0**. An English mirror is maintained in
+The latest release is **v0.7.1**. An English mirror is maintained in
 [CHANGELOG.en.md](CHANGELOG.en.md); both files are used to build bilingual
 GitHub Release notes.
+
+## [0.7.1] - 2026-12-11
+
+### Fixed
+
+- **系统设置布局**：把「备份与恢复」卡片移动到「版本与更新」右侧，两张
+  卡片等宽等高；移动端仍自动切换为单列。
 
 ## [0.7.0] - 2026-12-11
 

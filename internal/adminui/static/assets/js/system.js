@@ -2458,18 +2458,6 @@ export async function settingsPage({ ctx }) {
     }
   });
 
-  systemGrid.append(sectionCard('备份与恢复', {
-    description: '导出数据库与媒体文件，或从备份压缩包恢复。',
-    className: 'card-span-2',
-    body: h('div', { class: 'form-stack' },
-      pendingNotice,
-      h('p', { class: 'muted' },
-        '备份包含数据库和 uploads 媒体文件，不包含 config.json、主题目录和可执行文件。恢复使用上传的压缩包，重启后生效。'),
-      h('div', { class: 'form-actions' }, downloadBackupLink, restoreButton, backupFileInput),
-      h('p', { class: 'muted' },
-        '重启恢复时服务会短暂停止；上传后请尽快重启 Mote，不要重复上传。压缩包上限 8 GB。')),
-  }));
-
   if (system.update_enabled === false) {
     systemGrid.append(sectionCard('版本与更新', {
       description: '当前构建未启用更新检查。',
@@ -2478,6 +2466,17 @@ export async function settingsPage({ ctx }) {
   } else {
     systemGrid.append(updatePanel(undefined));
   }
+
+  systemGrid.append(sectionCard('备份与恢复', {
+    description: '导出数据库与媒体文件，或从备份压缩包恢复。',
+    body: h('div', { class: 'form-stack' },
+      pendingNotice,
+      h('p', { class: 'muted' },
+        '备份包含数据库和 uploads 媒体文件，不包含 config.json、主题目录和可执行文件。恢复使用上传的压缩包，重启后生效。'),
+      h('div', { class: 'form-actions' }, downloadBackupLink, restoreButton, backupFileInput),
+      h('p', { class: 'muted' },
+        '重启恢复时服务会短暂停止；上传后请尽快重启 Mote，不要重复上传。压缩包上限 8 GB。')),
+  }));
 
   const systemPanel = h('div', { class: 'settings-tab-panel', hidden: true }, systemGrid);
 

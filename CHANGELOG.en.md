@@ -4,6 +4,14 @@ All notable changes to Mote are documented here. This file mirrors
 [CHANGELOG.md](CHANGELOG.md); release notes are generated from both files so
 every GitHub Release is bilingual.
 
+## [0.7.1] - 2026-12-11
+
+### Fixed
+
+- **System settings layout**: moved the **Backup & restore** card to the right
+  of **Version & updates**. Both cards now share the same width and height, and
+  the layout still collapses to one column on mobile.
+
 ## [0.7.0] - 2026-12-11
 
 ### Added
