@@ -1,0 +1,49 @@
+name: Retry release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing release tag, for example v0.8.1"
+        required: true
+        type: string
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Build release binaries
+        env:
+          VERSION: ${{ inputs.tag }}
+        run: |
+          mkdir -p dist
+          build_date=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64; do
+            GOOS="${target%/*}"
+            GOARCH="${target#*/}"
+            ext=""
+            if [ "$GOOS" = "windows" ]; then ext=".exe"; fi
+            CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" go build -trimpath \
+              -ldflags "-s -w \
+                -X github.com/usxs/mote/internal/version.Version=${VERSION} \
+                -X github.com/usxs/mote/internal/version.Commit=${GITHUB_SHA::7} \
+                -X github.com/usxs/mote/internal/version.BuildDate=${build_date}" \
+              -o "dist/mote-${GOOS}-${GOARCH}${ext}" ./cmd/mote
+          done
+      - name: Prepare release notes
+        run: bash ./scripts/release-notes.sh "${{ inputs.tag }}" > release-notes.md
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.tag }}
+          name: ${{ inputs.tag }}
+          body_path: release-notes.md
+          files: dist/*
