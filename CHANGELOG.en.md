@@ -12,6 +12,12 @@ every GitHub Release is bilingual.
   theme directory, `theme.json`, settings schema, SSR/SEO injection, frontend
   routes and the public API, with links from the README and docs index.
 
+## [0.8.4] - 2026-12-11
+
+### Fixed
+
+- Moved the owner verification badge to the upper-right of the nickname and enlarged it slightly to 14px, closer to X's verified style.
+
 ## [0.8.3] - 2026-12-11
 
 ### Fixed
