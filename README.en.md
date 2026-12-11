@@ -451,7 +451,7 @@ Formal releases are driven only by Git tags; ordinary commits do not create a re
    - build Linux/macOS/Windows binaries;
    - create a bilingual GitHub Release from both changelog sections.
 
-   The separate `docker-publish` workflow builds and pushes `ghcr.io/usxs/mote` images for `linux/amd64` and `linux/arm64`.
+   It builds and pushes `ghcr.io/usxs/mote` images for `linux/amd64` and `linux/arm64` before creating the release, and the release notes include the matching `docker pull` command. The `docker-publish` workflow keeps handling `main` builds and manual runs.
 
 If tests, builds or notes are missing, no release is published. Confirm the tag points to the intended `main` commit first.
 

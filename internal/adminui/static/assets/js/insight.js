@@ -5,7 +5,7 @@ import {
   toast, confirmDialog, formModal, openModal, emptyState, errorState, loadingState,
   formatDateTime, formatDate, formatNumber, formatRelative, statusBadge, statusLabel,
   isHttpUrl, setButtonBusy, textInput, truncate,
-} from './core.js?v=0.5.0';
+} from './core.js?v=0.6.7';
 import { themeSettingsPage } from './system.js?v=0.6.6';
 
 /* ------------------------------------------------------------------ */
@@ -825,7 +825,7 @@ export async function themesPage({ ctx }) {
             h('div', { class: 'theme-actions' },
               isActive ? button('正在使用', { icon: 'check', size: 'sm', disabled: true })
                 : button('切换到此主题', {
-                  icon: 'sun', size: 'sm', variant: 'primary',
+                  icon: 'swap', size: 'sm', variant: 'primary',
                   onClick: async (event) => {
                     const btn = event.currentTarget;
                     setButtonBusy(btn, true, '切换中…');

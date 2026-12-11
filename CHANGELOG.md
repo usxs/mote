@@ -4,9 +4,18 @@ All notable changes to Mote are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project aims
 to use [Semantic Versioning](https://semver.org/).
 
-The latest release is **v0.8.0**. An English mirror is maintained in
+The latest release is **v0.8.1**. An English mirror is maintained in
 [CHANGELOG.en.md](CHANGELOG.en.md); both files are used to build bilingual
 GitHub Release notes.
+
+## [0.8.1] - 2026-12-11
+
+### Changed
+
+- **发布流程**：`release` 工作流在发布标签时同时构建并推送
+  `linux/amd64`、`linux/arm64` 的 GHCR 镜像，Release Notes 会自动附带
+  `docker pull` 命令；`docker-publish` 继续负责 `main` 和手动构建。
+- **主题管理**：切换主题按钮的图标改为 ⇄，与切换操作更贴切。
 
 ## [0.8.0] - 2026-12-11
 

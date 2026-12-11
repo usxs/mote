@@ -5,7 +5,7 @@ import {
   toast, confirmDialog, formModal, emptyState, pagination, formatDate,
   formatDateTime, formatNumber, statusBadge, statusLabel, setButtonBusy, flashButtonSuccess,
   tsToLocalInput, localInputToTs, errorBox, isHttpUrl, labelTable,
-} from './core.js?v=0.5.0';
+} from './core.js?v=0.6.7';
 
 /* ------------------------------------------------------------------ */
 /* Local helpers                                                       */

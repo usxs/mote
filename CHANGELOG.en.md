@@ -4,6 +4,16 @@ All notable changes to Mote are documented here. This file mirrors
 [CHANGELOG.md](CHANGELOG.md); release notes are generated from both files so
 every GitHub Release is bilingual.
 
+## [0.8.1] - 2026-12-11
+
+### Changed
+
+- **Release pipeline**: the `release` workflow now builds and pushes the
+  `linux/amd64` and `linux/arm64` GHCR images for every release tag, and the
+  release notes include the matching `docker pull` command. `docker-publish`
+  keeps handling `main` builds and manual runs.
+- **Theme management**: the switch-theme button now uses the ⇄ icon.
+
 ## [0.8.0] - 2026-12-11
 
 ### Added

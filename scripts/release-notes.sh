@@ -48,5 +48,7 @@ extract_section() {
 
 zh="$(extract_section "$root/CHANGELOG.md" "CHANGELOG.md")"
 en="$(extract_section "$root/CHANGELOG.en.md" "CHANGELOG.en.md")"
+minor="${version%.*}"
 
-printf '## Mote %s\n\n### 中文\n\n%s\n\n### English\n\n%s\n' "$tag" "$zh" "$en"
+printf '## Mote %s\n\n### 中文\n\n%s\n\n### English\n\n%s\n\n### Docker\n\n```bash\ndocker pull ghcr.io/usxs/mote:%s\n```\n\n`linux/amd64` / `linux/arm64` · also tagged `%s` and `latest`.\n' \
+  "$tag" "$zh" "$en" "$version" "$minor"

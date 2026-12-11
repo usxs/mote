@@ -451,7 +451,7 @@ data/
    - 运行 `go vet` 和完整测试；
    - 构建 Linux/macOS/Windows 二进制；
    - 用中英文 CHANGELOG 生成对照版 Release Notes 并创建 GitHub Release；
-   - 由独立的 `docker-publish` 工作流构建并推送 `linux/amd64`、`linux/arm64` 的 `ghcr.io/usxs/mote` 镜像。
+   - 构建并推送 `linux/amd64`、`linux/arm64` 的 `ghcr.io/usxs/mote` 镜像，再创建 Release；Release Notes 自动附带对应版本的 `docker pull` 命令。`main` 分支和手动触发的镜像构建仍由 `docker-publish` 工作流负责。
 
 测试、构建或说明缺失时不会发布。发布前请确认 tag 指向正确的 `main` 提交。
 
