@@ -176,10 +176,12 @@ func (s *Server) handlePublicPostUnlock(w http.ResponseWriter, r *http.Request) 
 
 type publicComment struct {
 	ID        int64  `json:"id"`
-	PostID    int64  `json:"post_id"`
+	PostID    int64  `json:"post_id,omitempty"`
+	MomentID  int64  `json:"moment_id,omitempty"`
 	ParentID  *int64 `json:"parent_id"`
 	Name      string `json:"name"`
 	Content   string `json:"content"`
+	IsOwner   bool   `json:"is_owner"`
 	CreatedAt int64  `json:"created_at"`
 }
 
@@ -204,7 +206,7 @@ func (s *Server) handlePublicComments(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]publicComment, 0, len(comments))
 	for _, c := range comments {
-		out = append(out, publicComment{ID: c.ID, PostID: c.PostID, ParentID: c.ParentID, Name: c.Name, Content: c.Content, CreatedAt: c.CreatedAt})
+		out = append(out, publicComment{ID: c.ID, PostID: c.PostID, MomentID: c.MomentID, ParentID: c.ParentID, Name: c.Name, Content: c.Content, IsOwner: c.IsOwner, CreatedAt: c.CreatedAt})
 	}
 	sc, _ := s.siteSettings()
 	writeOK(w, out, map[string]any{
@@ -268,6 +270,10 @@ func (s *Server) handlePublicCommentCreate(w http.ResponseWriter, r *http.Reques
 		s.badRequest(w, "昵称长度需在 1 到 40 个字符之间")
 		return
 	}
+	if nicknameBlocked(req.Name, sc) {
+		s.badRequest(w, "该昵称不可用，请换一个")
+		return
+	}
 	if n := len([]rune(req.Content)); n < 2 || n > 2000 {
 		s.badRequest(w, "留言长度需在 2 到 2000 个字符之间")
 		return
@@ -301,9 +307,9 @@ func (s *Server) handlePublicCommentCreate(w http.ResponseWriter, r *http.Reques
 			comment.Status = "approved"
 		}
 	}
-	s.notifyNewComment(comment, post)
+	s.notifyNewComment(comment, commentNotifyTarget{Kind: "post", Title: post.Title, URL: s.postURL(post.Slug)})
 	if comment.Status == "approved" {
-		s.notifyCommentApproved(comment, post)
+		s.notifyCommentApproved(comment, commentNotifyTarget{Kind: "post", Title: post.Title, URL: s.postURL(post.Slug)})
 	}
 	message := "留言已提交，等待审核。"
 	if comment.Status == "approved" {
@@ -352,7 +358,183 @@ func (s *Server) handlePublicMoments(w http.ResponseWriter, r *http.Request) {
 		writeStoreError(w, err)
 		return
 	}
-	writeOK(w, items, nil)
+	liked, err := st.LikedMomentIDs(r.Context(), s.likeVisitor(w, r))
+	if err == nil {
+		for i := range items {
+			items[i].Liked = liked[items[i].ID]
+		}
+	}
+	sc, _ := s.siteSettings()
+	writeOK(w, items, map[string]any{
+		"comments_enabled":    sc.CommentsEnabled,
+		"moderation_required": sc.CommentsModeration,
+		"captcha_enabled":     sc.CommentsCaptcha && sc.CommentsEnabled,
+		"captcha_type":        sc.CommentsCaptchaType,
+	})
+}
+
+func (s *Server) handlePublicMomentLike(w http.ResponseWriter, r *http.Request) {
+	st := s.requireStore(w)
+	if st == nil {
+		return
+	}
+	id, ok := pathID(r, "id")
+	if !ok {
+		s.badRequest(w, "瞬间 ID 无效")
+		return
+	}
+	moment, err := st.GetMoment(r.Context(), id)
+	if err != nil {
+		notFoundOrStore(w, err)
+		return
+	}
+	if moment.Status != "published" {
+		writeFail(w, http.StatusNotFound, "not_found", "记录不存在")
+		return
+	}
+	if !s.likeLimiter.allow("like:" + clientIP(r)) {
+		writeFail(w, http.StatusTooManyRequests, "rate_limited", "操作太频繁，请稍后再试")
+		return
+	}
+	liked, count, err := st.ToggleMomentLike(r.Context(), id, s.likeVisitor(w, r))
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	writeOK(w, map[string]any{"liked": liked, "like_count": count}, nil)
+}
+
+func (s *Server) handlePublicMomentComments(w http.ResponseWriter, r *http.Request) {
+	st := s.requireStore(w)
+	if st == nil {
+		return
+	}
+	id, ok := pathID(r, "id")
+	if !ok {
+		s.badRequest(w, "瞬间 ID 无效")
+		return
+	}
+	moment, err := st.GetMoment(r.Context(), id)
+	if err != nil {
+		notFoundOrStore(w, err)
+		return
+	}
+	if moment.Status != "published" {
+		writeFail(w, http.StatusNotFound, "not_found", "记录不存在")
+		return
+	}
+	comments, err := st.ListMomentComments(r.Context(), id, true)
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	out := make([]publicComment, 0, len(comments))
+	for _, c := range comments {
+		out = append(out, publicComment{ID: c.ID, MomentID: c.MomentID, ParentID: c.ParentID, Name: c.Name, Content: c.Content, IsOwner: c.IsOwner, CreatedAt: c.CreatedAt})
+	}
+	sc, _ := s.siteSettings()
+	writeOK(w, out, map[string]any{
+		"comments_enabled":    sc.CommentsEnabled,
+		"moderation_required": sc.CommentsModeration,
+		"captcha_enabled":     sc.CommentsCaptcha && sc.CommentsEnabled,
+		"captcha_type":        sc.CommentsCaptchaType,
+	})
+}
+
+func (s *Server) handlePublicMomentCommentCreate(w http.ResponseWriter, r *http.Request) {
+	st := s.requireStore(w)
+	if st == nil {
+		return
+	}
+	sc, _ := s.siteSettings()
+	if !sc.CommentsEnabled {
+		s.forbidden(w, "comments_disabled")
+		return
+	}
+	id, ok := pathID(r, "id")
+	if !ok {
+		s.badRequest(w, "瞬间 ID 无效")
+		return
+	}
+	moment, err := st.GetMoment(r.Context(), id)
+	if err != nil {
+		notFoundOrStore(w, err)
+		return
+	}
+	if moment.Status != "published" {
+		writeFail(w, http.StatusNotFound, "not_found", "记录不存在")
+		return
+	}
+	ip := clientIP(r)
+	if !s.commentLimiter.allow("moment-comment:" + ip) {
+		writeFail(w, http.StatusTooManyRequests, "rate_limited", "留言太频繁，请稍后再试")
+		return
+	}
+	var req commentSubmission
+	if !decodeJSON(w, r, &req, 16<<10) {
+		return
+	}
+	if strings.TrimSpace(req.Website) != "" {
+		writeCreated(w, map[string]any{"status": "pending", "message": "留言已提交，等待审核。"})
+		return
+	}
+	if sc.CommentsCaptcha && !s.consumeCaptcha(req.CaptchaID, req.CaptchaCode) {
+		writeFail(w, http.StatusBadRequest, "invalid_captcha", "验证码不正确或已过期，请刷新后重试")
+		return
+	}
+	req.Name = strings.TrimSpace(req.Name)
+	req.Content = strings.TrimSpace(req.Content)
+	if n := len([]rune(req.Name)); n < 1 || n > 40 {
+		s.badRequest(w, "昵称长度需在 1 到 40 个字符之间")
+		return
+	}
+	if nicknameBlocked(req.Name, sc) {
+		s.badRequest(w, "该昵称不可用，请换一个")
+		return
+	}
+	if n := len([]rune(req.Content)); n < 2 || n > 2000 {
+		s.badRequest(w, "留言长度需在 2 到 2000 个字符之间")
+		return
+	}
+	if req.Email != "" {
+		if len(req.Email) > 160 {
+			s.badRequest(w, "邮箱地址过长")
+			return
+		}
+		if _, err := mail.ParseAddress(req.Email); err != nil {
+			s.badRequest(w, "邮箱格式不正确")
+			return
+		}
+	}
+	if req.ParentID != nil {
+		parent, err := st.GetComment(r.Context(), *req.ParentID)
+		if err != nil || parent.MomentID != moment.ID || parent.Status != "approved" {
+			s.badRequest(w, "回复的留言不存在")
+			return
+		}
+	}
+	comment, err := st.CreateMomentComment(r.Context(), moment.ID, store.CommentInput{
+		Name: req.Name, Email: req.Email, Content: req.Content, ParentID: req.ParentID,
+	}, ip, textTruncate(r.UserAgent(), 180))
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	if !sc.CommentsModeration {
+		if err := st.UpdateCommentStatus(r.Context(), comment.ID, "approved"); err == nil {
+			comment.Status = "approved"
+		}
+	}
+	target := commentNotifyTarget{Kind: "moment", Title: momentNotificationTitle(moment), URL: s.momentURL(moment.ID)}
+	s.notifyNewComment(comment, target)
+	if comment.Status == "approved" {
+		s.notifyCommentApproved(comment, target)
+	}
+	message := "留言已提交，等待审核。"
+	if comment.Status == "approved" {
+		message = "留言已发布。"
+	}
+	writeCreated(w, map[string]any{"status": comment.Status, "message": message})
 }
 
 func (s *Server) handlePublicPages(w http.ResponseWriter, r *http.Request) {

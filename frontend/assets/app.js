@@ -975,7 +975,7 @@
     }
     var request = {
       method: method,
-      credentials: 'omit',
+      credentials: 'same-origin',
       cache: opts.cache,
       signal: controller.signal,
       headers: {}
@@ -3343,16 +3343,29 @@
     return roots;
   }
 
+  function ownerBadge() {
+    var badge = el('span', 'owner-badge');
+    badge.setAttribute('role', 'img');
+    badge.setAttribute('aria-label', '站长');
+    badge.innerHTML = '<svg viewBox="0 0 1024 1024" aria-hidden="true" focusable="false">' +
+      '<path fill="currentColor" d="M820.9408 624.7936l80.5376-80.5376a44.0064 44.0064 0 0 0 0-62.2592l-80.5376-80.5376a44.06784 44.06784 0 0 1-12.9024-31.1296V256.512a44.032 44.032 0 0 0-44.032-44.032h-113.8688c-11.6736 0-22.8864-4.6592-31.1296-12.9024l-80.5376-80.5376a44.0064 44.0064 0 0 0-62.2592 0L395.776 199.6288a44.06784 44.06784 0 0 1-31.1296 12.9024H250.7776a44.032 44.032 0 0 0-44.032 44.032v113.8688c0 11.6736-4.6592 22.8864-12.9024 31.1296L113.3568 482.048a44.0064 44.0064 0 0 0 0 62.2592l80.5376 80.5376a44.06784 44.06784 0 0 1 12.9024 31.1296v113.8688a44.032 44.032 0 0 0 44.032 44.032h113.8688c11.6736 0 22.8864 4.6592 31.1296 12.9024l80.5376 80.5376a44.0064 44.0064 0 0 0 62.2592 0l80.5376-80.5376a44.06784 44.06784 0 0 1 31.1296-12.9024h113.8688a44.032 44.032 0 0 0 44.032-44.032v-113.8688a43.3152 43.3152 0 0 1 12.7488-31.1808z"/>' +
+      '<path class="owner-badge-check" d="M479.3344 634.624h-0.1024c-12.1856-0.0512-23.9104-5.12-32.3072-13.9264l-89.9584-94.6176a20.52608 20.52608 0 0 1 0.7168-28.9792 20.52608 20.52608 0 0 1 28.9792 0.7168l89.9584 94.6176c0.9216 0.9728 1.9968 1.1776 2.7136 1.1776 0.5632-0.1024 1.792-0.2048 2.7648-1.1776l167.5776-174.2848a20.52096 20.52096 0 0 1 28.9792-0.5632 20.52096 20.52096 0 0 1 0.5632 28.9792l-167.5776 174.2848a44.85632 44.85632 0 0 1-32.3072 13.7728z"/>' +
+      '</svg>';
+    return badge;
+  }
+
   function commentNode(node, formApi) {
     var comment = node.comment || {};
     var item = el('li', 'comment');
     var name = comment.name || '访客';
+    if (comment.is_owner) item.classList.add('comment-owner');
     var avatar = el('span', 'comment-avatar tone-' + toneFor(name), initialOf(name));
     avatar.setAttribute('aria-hidden', 'true');
 
     var main = el('div', 'comment-main');
     var head = el('div', 'comment-head');
     head.append(el('span', 'comment-name', name));
+    if (comment.is_owner) head.append(ownerBadge());
     var time = el('time', 'comment-time', formatDateTime(comment.created_at));
     var iso = isoDate(comment.created_at);
     if (iso) time.setAttribute('datetime', iso);
@@ -3399,7 +3412,10 @@
     container.append(list);
   }
 
-  function createCommentForm(meta, post, ctx, handlers) {
+  var commentFormSeq = 0;
+
+  function createCommentForm(meta, post, ctx, handlers, submitPath) {
+    var uid = 'comment-' + (++commentFormSeq);
     var wrap = el('div', 'comment-form-wrap');
     var title = el('h3', 'comment-form-title', '留下评论');
     var hint = el('p', 'comment-form-hint',
@@ -3414,9 +3430,9 @@
 
     var honey = el('div', 'hp-field');
     var honeyLabel = el('label', null, '网站');
-    honeyLabel.setAttribute('for', 'comment-website');
+    honeyLabel.setAttribute('for', uid + '-website');
     var honeyInput = el('input');
-    honeyInput.id = 'comment-website';
+    honeyInput.id = uid + '-website';
     honeyInput.name = 'website';
     honeyInput.type = 'text';
     honeyInput.tabIndex = -1;
@@ -3436,10 +3452,10 @@
     var row = el('div', 'form-row');
     var nameField = el('div', 'form-field');
     var nameLabel = el('label', 'form-label', '昵称 ');
-    nameLabel.setAttribute('for', 'comment-name');
+    nameLabel.setAttribute('for', uid + '-name');
     nameLabel.append(el('span', 'optional', '（必填）'));
     var nameInput = el('input', 'form-input');
-    nameInput.id = 'comment-name';
+    nameInput.id = uid + '-name';
     nameInput.name = 'name';
     nameInput.type = 'text';
     nameInput.maxLength = 40;
@@ -3447,26 +3463,26 @@
     nameInput.autocomplete = 'nickname';
     nameInput.placeholder = '怎么称呼你？';
     var nameError = el('p', 'form-error');
-    nameError.id = 'comment-name-error';
+    nameError.id = uid + '-name-error';
     nameError.setAttribute('aria-live', 'polite');
-    nameInput.setAttribute('aria-describedby', 'comment-name-error');
+    nameInput.setAttribute('aria-describedby', uid + '-name-error');
     nameField.append(nameLabel, nameInput, nameError);
 
     var emailField = el('div', 'form-field');
     var emailLabel = el('label', 'form-label', '邮箱 ');
-    emailLabel.setAttribute('for', 'comment-email');
+    emailLabel.setAttribute('for', uid + '-email');
     emailLabel.append(el('span', 'optional', '（选填，不公开）'));
     var emailInput = el('input', 'form-input');
-    emailInput.id = 'comment-email';
+    emailInput.id = uid + '-email';
     emailInput.name = 'email';
     emailInput.type = 'email';
     emailInput.maxLength = 160;
     emailInput.autocomplete = 'email';
     emailInput.placeholder = 'you@example.com';
     var emailError = el('p', 'form-error');
-    emailError.id = 'comment-email-error';
+    emailError.id = uid + '-email-error';
     emailError.setAttribute('aria-live', 'polite');
-    emailInput.setAttribute('aria-describedby', 'comment-email-error');
+    emailInput.setAttribute('aria-describedby', uid + '-email-error');
     emailField.append(emailLabel, emailInput, emailError);
 
     row.append(nameField, emailField);
@@ -3474,10 +3490,10 @@
 
     var contentField = el('div', 'form-field');
     var contentLabel = el('label', 'form-label', '评论内容 ');
-    contentLabel.setAttribute('for', 'comment-content');
+    contentLabel.setAttribute('for', uid + '-content');
     contentLabel.append(el('span', 'optional', '（2–2000 字）'));
     var contentInput = el('textarea', 'form-textarea');
-    contentInput.id = 'comment-content';
+    contentInput.id = uid + '-content';
     contentInput.name = 'content';
     contentInput.required = true;
     contentInput.maxLength = 2000;
@@ -3485,10 +3501,10 @@
     contentInput.placeholder = '写下你的想法…';
     var contentHint = el('p', 'form-hint', meta.moderation_required ? '提交后需等待审核。' : '支持纯文本，换行会保留。');
     var contentError = el('p', 'form-error');
-    contentError.id = 'comment-content-error';
+    contentError.id = uid + '-content-error';
     contentError.setAttribute('aria-live', 'polite');
-    contentInput.setAttribute('aria-describedby', 'comment-content-error comment-content-hint');
-    contentHint.id = 'comment-content-hint';
+    contentInput.setAttribute('aria-describedby', uid + '-content-error ' + uid + '-content-hint');
+    contentHint.id = uid + '-content-hint';
     contentField.append(contentLabel, contentInput, contentHint, contentError);
     form.append(contentField);
 
@@ -3658,7 +3674,7 @@
         body.captcha_answer = captchaInput.value.trim();
       }
 
-      apiFetch('/posts/' + encodeURIComponent(post.slug || '') + '/comments', {
+      apiFetch(submitPath || ('/posts/' + encodeURIComponent((post && post.slug) || '') + '/comments'), {
         method: 'POST',
         body: body,
         signal: ctx.signal
@@ -3796,7 +3812,129 @@
     return '';
   }
 
-  function buildMomentCard(moment) {
+  var activeMomentComments = null;
+
+  function momentActionIcon(name) {
+    if (name === 'heart') {
+      return '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">' +
+        '<path d="M12 20.6 4.3 13a5.1 5.1 0 0 1 7.2-7.2l.5.5.5-.5a5.1 5.1 0 0 1 7.2 7.2Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>' +
+        '</svg>';
+    }
+    return '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">' +
+      '<path d="M21 12a8.5 8.5 0 0 1-8.5 8.5H4l2.2-3.3A8.5 8.5 0 1 1 21 12Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>' +
+      '</svg>';
+  }
+
+  function initMomentComments(card, moment, ctx, meta, onCountChange, onToggle) {
+    var section = el('section', 'moment-comments');
+    section.id = 'moment-comments-' + moment.id;
+    section.hidden = true;
+
+    var head = el('div', 'moment-comments-head');
+    var title = el('h3', 'moment-comments-title', '评论');
+    var count = el('span', 'moment-comments-count', '');
+    head.append(title, count);
+
+    var listRegion = el('div', 'moment-comments-list');
+    var formRegion = el('div', 'moment-comments-form');
+    section.append(head, listRegion, formRegion);
+    card.append(section);
+
+    var formApi = null;
+    var loading = false;
+    var loaded = false;
+
+    function setCount(value) {
+      var number = Math.max(0, Number(value) || 0);
+      count.textContent = number ? '共 ' + formatNumber(number) + ' 条' : '';
+      if (onCountChange) onCountChange(number);
+    }
+
+    function showError(err) {
+      var box = el('div', 'comments-error');
+      box.append(el('span', null, friendlyError(err)));
+      var retry = el('button', 'reply-button', '重试');
+      retry.type = 'button';
+      retry.addEventListener('click', function () {
+        loaded = false;
+        load();
+      });
+      box.append(retry);
+      listRegion.replaceChildren(box);
+    }
+
+    function handleSubmitted(payload) {
+      if (!formApi) return;
+      var data = payload.data || {};
+      var message = data.message || (meta.moderation_required
+        ? '评论已提交，审核通过后显示。'
+        : '评论已提交。');
+      formApi.setStatus(message, 'success');
+      formApi.resetAfterSubmit();
+      if (data.status !== 'pending') {
+        loaded = false;
+        load();
+      }
+    }
+
+    function load() {
+      if (loading || loaded) return;
+      loading = true;
+      listRegion.replaceChildren(commentsSkeleton());
+      apiFetch('/moments/' + encodeURIComponent(moment.id) + '/comments', { signal: ctx.signal })
+        .then(function (payload) {
+          if (!isCurrent(ctx)) return;
+          var nextMeta = payload.meta || {};
+          meta = nextMeta;
+          var comments = Array.isArray(payload.data) ? payload.data : [];
+          if (nextMeta.comments_enabled !== true) {
+            setCount(0);
+            formRegion.replaceChildren();
+            listRegion.replaceChildren(el('div', 'comment-empty', '评论功能已关闭。'));
+            loaded = true;
+            return;
+          }
+          if (!formApi) {
+            formApi = createCommentForm(nextMeta, null, ctx, { onSubmitted: handleSubmitted },
+              '/moments/' + encodeURIComponent(moment.id) + '/comments');
+            formRegion.append(formApi.wrap);
+          }
+          setCount(comments.length);
+          renderCommentsInto(listRegion, comments, formApi);
+          loaded = true;
+        })
+        .catch(function (err) {
+          if (err && err.name === 'AbortError') return;
+          if (!isCurrent(ctx)) return;
+          showError(err);
+        })
+        .finally(function () {
+          loading = false;
+        });
+    }
+
+    var panel = {
+      open: function () {
+        if (activeMomentComments && activeMomentComments !== panel) activeMomentComments.close();
+        activeMomentComments = panel;
+        section.hidden = false;
+        if (onToggle) onToggle(true);
+        load();
+      },
+      close: function () {
+        section.hidden = true;
+        if (activeMomentComments === panel) activeMomentComments = null;
+        if (onToggle) onToggle(false);
+      },
+      toggle: function () {
+        if (section.hidden) panel.open();
+        else panel.close();
+      }
+    };
+    return panel;
+  }
+
+  function buildMomentCard(moment, ctx) {
     var item = el('li', 'moment-item');
 
     var rail = el('div', 'moment-rail');
@@ -3808,6 +3946,9 @@
     rail.append(time);
 
     var card = el('article', 'moment-card');
+    card.id = 'moment-' + moment.id;
+    card.setAttribute('data-moment-id', String(moment.id));
+    var meta = (ctx && ctx.momentsMeta) || {};
     var body = el('div', 'moment-body prose');
     body.innerHTML = typeof moment.content_html === 'string' ? moment.content_html : '';
     enhanceContent(body);
@@ -3847,13 +3988,79 @@
       card.append(grid);
     }
 
+    var likeCount = Math.max(0, Number(moment.like_count) || 0);
+    var commentCount = Math.max(0, Number(moment.comment_count) || 0);
+    var actions = el('div', 'moment-actions');
+    var likeButton = el('button', 'moment-action moment-like');
+    likeButton.type = 'button';
+    likeButton.innerHTML = momentActionIcon('heart');
+    var likeCountEl = el('span', 'moment-action-count', likeCount ? formatNumber(likeCount) : '赞');
+    likeButton.append(likeCountEl);
+    likeButton.classList.toggle('is-liked', moment.liked === true);
+    likeButton.setAttribute('aria-pressed', moment.liked === true ? 'true' : 'false');
+    likeButton.setAttribute('aria-label', (moment.liked ? '取消点赞' : '点赞') + '，当前 ' + likeCount + ' 人');
+
+    var commentButton = el('button', 'moment-action moment-comment-toggle');
+    commentButton.type = 'button';
+    commentButton.innerHTML = momentActionIcon('comment');
+    var commentCountEl = el('span', 'moment-action-count', commentCount ? formatNumber(commentCount) : '评论');
+    commentButton.append(commentCountEl);
+    commentButton.setAttribute('aria-expanded', 'false');
+    commentButton.setAttribute('aria-controls', 'moment-comments-' + moment.id);
+    commentButton.setAttribute('aria-label', '查看评论，当前 ' + commentCount + ' 条');
+
+    var actionStatus = el('p', 'moment-actions-status');
+    actionStatus.setAttribute('role', 'status');
+    actionStatus.setAttribute('aria-live', 'polite');
+    actions.append(likeButton, commentButton, actionStatus);
+    card.append(actions);
+
+    var commentsPanel = initMomentComments(card, moment, ctx, meta, function (value) {
+      commentCount = value;
+      commentCountEl.textContent = value ? formatNumber(value) : '评论';
+      commentButton.setAttribute('aria-label', '查看评论，当前 ' + value + ' 条');
+    }, function (open) {
+      commentButton.setAttribute('aria-expanded', open ? 'true' : 'false');
+      commentButton.classList.toggle('is-active', open);
+    });
+
+    likeButton.addEventListener('click', function () {
+      if (likeButton.disabled) return;
+      likeButton.disabled = true;
+      actionStatus.textContent = '';
+      apiFetch('/moments/' + encodeURIComponent(moment.id) + '/like', {
+        method: 'POST',
+        signal: ctx.signal
+      }).then(function (payload) {
+        if (!isCurrent(ctx)) return;
+        var data = payload.data || {};
+        var liked = data.liked === true;
+        var count = Math.max(0, Number(data.like_count) || 0);
+        moment.liked = liked;
+        moment.like_count = count;
+        likeButton.classList.toggle('is-liked', liked);
+        likeButton.setAttribute('aria-pressed', liked ? 'true' : 'false');
+        likeButton.setAttribute('aria-label', (liked ? '取消点赞' : '点赞') + '，当前 ' + count + ' 人');
+        likeCountEl.textContent = count ? formatNumber(count) : '赞';
+      }).catch(function (err) {
+        if (err && err.name === 'AbortError') return;
+        actionStatus.textContent = friendlyError(err);
+      }).finally(function () {
+        likeButton.disabled = false;
+      });
+    });
+
+    commentButton.addEventListener('click', function () {
+      commentsPanel.toggle();
+    });
+
     item.append(rail, card);
     return item;
   }
 
   /* 按站点时区的自然日分组；同一天只保留一个日期标题、一条时间轴。
      组内与组间都按发布时间倒序，日期组之间天然形成视觉分隔。 */
-  function buildMomentTimeline(moments) {
+  function buildMomentTimeline(moments, ctx) {
     var groups = [];
     var byDay = Object.create(null);
 
@@ -3906,7 +4113,7 @@
 
       var items = el('ol', 'moment-day-items');
       group.moments.forEach(function (entry) {
-        items.append(buildMomentCard(entry.moment));
+        items.append(buildMomentCard(entry.moment, ctx));
       });
       day.append(items);
       return day;
@@ -3914,9 +4121,11 @@
   }
 
   async function renderMoments(ctx) {
+    activeMomentComments = null;
     var payload = await apiFetch('/moments', { signal: ctx.signal });
     if (!isCurrent(ctx)) return;
 
+    ctx.momentsMeta = payload.meta || {};
     var moments = Array.isArray(payload.data) ? payload.data : [];
     var container = el('div', 'container');
     container.append(pageHead({
@@ -3933,7 +4142,7 @@
       container.append(empty);
     } else {
       var list = el('ol', 'moment-list');
-      buildMomentTimeline(moments).forEach(function (item) { list.append(item); });
+      buildMomentTimeline(moments, ctx).forEach(function (item) { list.append(item); });
       container.append(list);
     }
 

@@ -60,6 +60,7 @@ type Server struct {
 	snapshotAt       time.Time
 	loginLimiter     *rateLimiter
 	commentLimiter   *rateLimiter
+	likeLimiter      *rateLimiter
 	linkLimiter      *rateLimiter
 	unlockLimiter    *rateLimiter
 	setupLimiter     *rateLimiter
@@ -113,6 +114,7 @@ func New(opt Options) (*Server, error) {
 		captchas:         make(map[string]captchaEntry),
 		loginLimiter:     newRateLimiter(10, 10),
 		commentLimiter:   newRateLimiter(20, 5),
+		likeLimiter:      newRateLimiter(120, 30),
 		linkLimiter:      newRateLimiter(10, 5),
 		unlockLimiter:    newRateLimiter(8, 4),
 		setupLimiter:     newRateLimiter(30, 10),
@@ -216,6 +218,9 @@ func (s *Server) buildHandler(adminPath string) http.Handler {
 	mux.HandleFunc("GET /api/v1/categories", s.handlePublicCategories)
 	mux.HandleFunc("GET /api/v1/tags", s.handlePublicTags)
 	mux.HandleFunc("GET /api/v1/moments", s.handlePublicMoments)
+	mux.HandleFunc("POST /api/v1/moments/{id}/like", s.handlePublicMomentLike)
+	mux.HandleFunc("GET /api/v1/moments/{id}/comments", s.handlePublicMomentComments)
+	mux.HandleFunc("POST /api/v1/moments/{id}/comments", s.handlePublicMomentCommentCreate)
 	mux.HandleFunc("GET /api/v1/pages", s.handlePublicPages)
 	mux.HandleFunc("GET /api/v1/pages/{slug}", s.handlePublicPage)
 	mux.HandleFunc("GET /api/v1/nav", s.handlePublicNav)
@@ -251,6 +256,8 @@ func (s *Server) buildHandler(adminPath string) http.Handler {
 
 	mux.HandleFunc("GET /api/admin/moments", s.requireAuth(s.handleAdminListMoments, false))
 	mux.HandleFunc("GET /api/admin/moments/{id}", s.requireAuth(s.handleAdminGetMoment, false))
+	mux.HandleFunc("GET /api/admin/moments/{id}/comments", s.requireAuth(s.handleAdminMomentComments, false))
+	mux.HandleFunc("POST /api/admin/moments/{id}/comments", s.requireAuth(s.handleAdminMomentReply, true))
 	mux.HandleFunc("POST /api/admin/moments", s.requireAuth(s.handleAdminCreateMoment, true))
 	mux.HandleFunc("PUT /api/admin/moments/{id}", s.requireAuth(s.handleAdminUpdateMoment, true))
 	mux.HandleFunc("DELETE /api/admin/moments/{id}", s.requireAuth(s.handleAdminDeleteMoment, true))
@@ -276,6 +283,7 @@ func (s *Server) buildHandler(adminPath string) http.Handler {
 	mux.HandleFunc("DELETE /api/admin/links/{id}", s.requireAuth(s.requireModule("links", s.handleAdminLink), true))
 
 	mux.HandleFunc("GET /api/admin/comments", s.requireAuth(s.handleAdminListComments, false))
+	mux.HandleFunc("POST /api/admin/comments/{id}/reply", s.requireAuth(s.handleAdminCommentReply, true))
 	mux.HandleFunc("PUT /api/admin/comments/{id}", s.requireAuth(s.handleAdminUpdateComment, true))
 	mux.HandleFunc("DELETE /api/admin/comments/{id}", s.requireAuth(s.handleAdminDeleteComment, true))
 

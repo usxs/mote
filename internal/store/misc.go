@@ -20,7 +20,8 @@ func scanMoment(sc rowScanner) (*Moment, error) {
 		m      Moment
 		images string
 	)
-	if err := sc.Scan(&m.ID, &m.Content, &m.ContentHTML, &images, &m.Status, &m.CreatedAt, &m.UpdatedAt); err != nil {
+	if err := sc.Scan(&m.ID, &m.Content, &m.ContentHTML, &images, &m.Status, &m.CreatedAt, &m.UpdatedAt,
+		&m.LikeCount, &m.CommentCount, &m.PendingCommentCount); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}
@@ -32,6 +33,11 @@ func scanMoment(sc rowScanner) (*Moment, error) {
 	}
 	return &m, nil
 }
+
+const momentSelectColumns = `m.id, m.content, m.content_html, m.images, m.status, m.created_at, m.updated_at,
+	(SELECT COUNT(*) FROM moment_likes l WHERE l.moment_id = m.id) AS like_count,
+	(SELECT COUNT(*) FROM comments c WHERE c.moment_id = m.id AND c.status = 'approved') AS comment_count,
+	(SELECT COUNT(*) FROM comments c WHERE c.moment_id = m.id AND c.status = 'pending') AS pending_comment_count`
 
 func normalizeImages(images []string) []string {
 	out := make([]string, 0, len(images))
@@ -52,11 +58,11 @@ func normalizeImages(images []string) []string {
 
 // ListMoments returns moments, newest first.
 func (s *Store) ListMoments(ctx context.Context, public bool) ([]Moment, error) {
-	query := `SELECT id, content, content_html, images, status, created_at, updated_at FROM moments`
+	query := `SELECT ` + momentSelectColumns + ` FROM moments m`
 	if public {
-		query += ` WHERE status = 'published'`
+		query += ` WHERE m.status = 'published'`
 	}
-	query += ` ORDER BY created_at DESC LIMIT 200`
+	query += ` ORDER BY m.created_at DESC LIMIT 200`
 	rows, err := s.db.QueryContext(ctx, query)
 	if err != nil {
 		return nil, err
@@ -76,7 +82,63 @@ func (s *Store) ListMoments(ctx context.Context, public bool) ([]Moment, error) 
 // GetMoment returns one moment by id.
 func (s *Store) GetMoment(ctx context.Context, id int64) (*Moment, error) {
 	return scanMoment(s.db.QueryRowContext(ctx,
-		`SELECT id, content, content_html, images, status, created_at, updated_at FROM moments WHERE id = ?`, id))
+		`SELECT `+momentSelectColumns+` FROM moments m WHERE m.id = ?`, id))
+}
+
+// LikedMomentIDs returns the moment ids this anonymous visitor has liked.
+func (s *Store) LikedMomentIDs(ctx context.Context, visitorHash string) (map[int64]bool, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT moment_id FROM moment_likes WHERE visitor_hash = ?`, visitorHash)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64]bool{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out[id] = true
+	}
+	return out, rows.Err()
+}
+
+// ToggleMomentLike adds or removes one anonymous like and returns the new state.
+func (s *Store) ToggleMomentLike(ctx context.Context, momentID int64, visitorHash string) (bool, int64, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, 0, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var id int64
+	err = tx.QueryRowContext(ctx,
+		`SELECT id FROM moment_likes WHERE moment_id = ? AND visitor_hash = ?`, momentID, visitorHash).Scan(&id)
+	liked := false
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		if _, err := tx.ExecContext(ctx,
+			`INSERT INTO moment_likes (moment_id, visitor_hash, created_at) VALUES (?, ?, ?)`,
+			momentID, visitorHash, time.Now().Unix()); err != nil {
+			return false, 0, err
+		}
+		liked = true
+	case err != nil:
+		return false, 0, err
+	default:
+		if _, err := tx.ExecContext(ctx, `DELETE FROM moment_likes WHERE id = ?`, id); err != nil {
+			return false, 0, err
+		}
+	}
+
+	var count int64
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM moment_likes WHERE moment_id = ?`, momentID).Scan(&count); err != nil {
+		return false, 0, err
+	}
+	if err := tx.Commit(); err != nil {
+		return false, 0, err
+	}
+	return liked, count, nil
 }
 
 // CreateMoment inserts a moment.
@@ -250,7 +312,7 @@ func (s *Store) DeletePage(ctx context.Context, id int64) error {
 // ListPostComments returns approved comments for one post.
 func (s *Store) ListPostComments(ctx context.Context, postID int64) ([]Comment, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT id, post_id, parent_id, name, email, content, status, ip, user_agent, created_at
+		SELECT id, post_id, moment_id, parent_id, name, email, content, status, ip, user_agent, is_owner, created_at
 		FROM comments WHERE post_id = ? AND status = 'approved' ORDER BY created_at ASC`, postID)
 	if err != nil {
 		return nil, err
@@ -258,16 +320,37 @@ func (s *Store) ListPostComments(ctx context.Context, postID int64) ([]Comment, 
 	defer rows.Close()
 	out := []Comment{}
 	for rows.Next() {
-		c := Comment{}
-		var parent sql.NullInt64
-		if err := rows.Scan(&c.ID, &c.PostID, &parent, &c.Name, &c.Email, &c.Content, &c.Status, &c.IP, &c.UserAgent, &c.CreatedAt); err != nil {
+		c, err := scanComment(rows, "post")
+		if err != nil {
 			return nil, err
 		}
-		if parent.Valid {
-			v := parent.Int64
-			c.ParentID = &v
+		out = append(out, *c)
+	}
+	return out, rows.Err()
+}
+
+// ListMomentComments returns comments for one moment. When public is true only
+// approved comments are returned.
+func (s *Store) ListMomentComments(ctx context.Context, momentID int64, public bool) ([]Comment, error) {
+	query := `
+		SELECT id, post_id, moment_id, parent_id, name, email, content, status, ip, user_agent, is_owner, created_at
+		FROM comments WHERE moment_id = ?`
+	if public {
+		query += ` AND status = 'approved'`
+	}
+	query += ` ORDER BY created_at ASC`
+	rows, err := s.db.QueryContext(ctx, query, momentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Comment{}
+	for rows.Next() {
+		c, err := scanComment(rows, "moment")
+		if err != nil {
+			return nil, err
 		}
-		out = append(out, c)
+		out = append(out, *c)
 	}
 	return out, rows.Err()
 }
@@ -280,7 +363,7 @@ func (s *Store) CountApprovedComments(ctx context.Context, postID int64) (int64,
 }
 
 // ListComments is the admin inbox.
-func (s *Store) ListComments(ctx context.Context, status string, page, limit int) ([]Comment, PageMeta, error) {
+func (s *Store) ListComments(ctx context.Context, status, target string, page, limit int) ([]Comment, PageMeta, error) {
 	page, limit = NormalizePage(page, limit)
 	clauses := []string{"1=1"}
 	args := []any{}
@@ -289,6 +372,12 @@ func (s *Store) ListComments(ctx context.Context, status string, page, limit int
 		clauses = append(clauses, "c.status = ?")
 		args = append(args, status)
 	}
+	switch target {
+	case "post":
+		clauses = append(clauses, "c.post_id IS NOT NULL")
+	case "moment":
+		clauses = append(clauses, "c.moment_id IS NOT NULL")
+	}
 	where := strings.Join(clauses, " AND ")
 	var total int
 	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM comments c WHERE `+where, args...).Scan(&total); err != nil {
@@ -296,9 +385,12 @@ func (s *Store) ListComments(ctx context.Context, status string, page, limit int
 	}
 	args = append(args, limit, (page-1)*limit)
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT c.id, c.post_id, p.title, p.slug, c.parent_id, c.name, c.email, c.content,
-			c.status, c.ip, c.user_agent, c.created_at
-		FROM comments c LEFT JOIN posts p ON p.id = c.post_id
+		SELECT c.id, c.post_id, c.moment_id, COALESCE(p.title, ''), COALESCE(m.content, ''),
+			COALESCE(p.slug, ''), c.parent_id, c.name, c.email, c.content,
+			c.status, c.ip, c.user_agent, c.is_owner, c.created_at
+		FROM comments c
+		LEFT JOIN posts p ON p.id = c.post_id
+		LEFT JOIN moments m ON m.id = c.moment_id
 		WHERE `+where+` ORDER BY c.created_at DESC LIMIT ? OFFSET ?`, args...)
 	if err != nil {
 		return nil, PageMeta{}, err
@@ -307,38 +399,93 @@ func (s *Store) ListComments(ctx context.Context, status string, page, limit int
 	out := []Comment{}
 	for rows.Next() {
 		var (
-			c        Comment
-			parent   sql.NullInt64
-			postSlug sql.NullString
+			c             Comment
+			postID        sql.NullInt64
+			momentID      sql.NullInt64
+			postTitle     string
+			momentContent string
+			postSlug      string
+			parent        sql.NullInt64
+			isOwner       int
 		)
-		if err := rows.Scan(&c.ID, &c.PostID, &c.PostTitle, &postSlug, &parent, &c.Name, &c.Email,
-			&c.Content, &c.Status, &c.IP, &c.UserAgent, &c.CreatedAt); err != nil {
+		if err := rows.Scan(&c.ID, &postID, &momentID, &postTitle, &momentContent, &postSlug,
+			&parent, &c.Name, &c.Email, &c.Content, &c.Status, &c.IP, &c.UserAgent, &isOwner, &c.CreatedAt); err != nil {
 			return nil, PageMeta{}, err
 		}
+		c.PostID = postID.Int64
+		c.MomentID = momentID.Int64
+		c.PostTitle = postTitle
+		c.PostSlug = postSlug
+		c.IsOwner = isOwner != 0
 		if parent.Valid {
 			v := parent.Int64
 			c.ParentID = &v
 		}
-		c.PostSlug = postSlug.String
+		if c.MomentID != 0 {
+			c.TargetType = "moment"
+			c.MomentPreview = textutil.TruncateRunes(strings.TrimSpace(momentContent), 80)
+		} else {
+			c.TargetType = "post"
+		}
 		out = append(out, c)
 	}
 	return out, PageMeta{Page: page, Limit: limit, Total: total, TotalPages: PageCount(total, limit)}, rows.Err()
 }
 
-// CreateComment stores a submission as pending moderation.
+// CreateComment stores a public post submission as pending moderation.
 func (s *Store) CreateComment(ctx context.Context, postID int64, in CommentInput, ip, userAgent string) (*Comment, error) {
+	return s.createComment(ctx, postID, 0, in.ParentID, in.Name, in.Email, in.Content, "pending", ip, userAgent, false)
+}
+
+// CreateMomentComment stores a public moment submission as pending moderation.
+func (s *Store) CreateMomentComment(ctx context.Context, momentID int64, in CommentInput, ip, userAgent string) (*Comment, error) {
+	return s.createComment(ctx, 0, momentID, in.ParentID, in.Name, in.Email, in.Content, "pending", ip, userAgent, false)
+}
+
+// CreateOwnerReply stores an auto-approved comment written by the site owner.
+func (s *Store) CreateOwnerReply(ctx context.Context, postID, momentID int64, parentID *int64, name, content string) (*Comment, error) {
+	return s.createComment(ctx, postID, momentID, parentID, name, "", content, "approved", "", "owner", true)
+}
+
+func (s *Store) createComment(ctx context.Context, postID, momentID int64, parentID *int64, name, email, content, status, ip, userAgent string, isOwner bool) (*Comment, error) {
+	postValue, momentValue := any(nil), any(nil)
+	if postID > 0 {
+		postValue = postID
+	}
+	if momentID > 0 {
+		momentValue = momentID
+	}
+	ownerValue := 0
+	if isOwner {
+		ownerValue = 1
+	}
 	now := time.Now().Unix()
 	res, err := s.db.ExecContext(ctx, `
-		INSERT INTO comments (post_id, parent_id, name, email, content, status, ip, user_agent, created_at)
-		VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, ?)`,
-		postID, in.ParentID, strings.TrimSpace(textutil.TruncateRunes(in.Name, 60)), strings.TrimSpace(in.Email),
-		strings.TrimSpace(textutil.TruncateRunes(in.Content, 4000)), ip, userAgent, now)
+		INSERT INTO comments (post_id, moment_id, parent_id, name, email, content, status, is_owner, ip, user_agent, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		postValue, momentValue, parentID, strings.TrimSpace(textutil.TruncateRunes(name, 60)), strings.TrimSpace(email),
+		strings.TrimSpace(textutil.TruncateRunes(content, 4000)), status, ownerValue, ip, userAgent, now)
 	if err != nil {
 		return nil, err
 	}
 	id, _ := res.LastInsertId()
-	return &Comment{ID: id, PostID: postID, ParentID: in.ParentID, Name: in.Name, Email: in.Email,
-		Content: in.Content, Status: "pending", IP: ip, UserAgent: userAgent, CreatedAt: now}, nil
+	targetType := "post"
+	if momentID > 0 {
+		targetType = "moment"
+	}
+	return &Comment{ID: id, PostID: postID, MomentID: momentID, TargetType: targetType, ParentID: parentID,
+		Name: name, Email: email, Content: content, Status: status, IsOwner: isOwner, IP: ip, UserAgent: userAgent, CreatedAt: now}, nil
+}
+
+// RenameOwnerReplies keeps historical owner replies in sync with the current
+// owner nickname.
+func (s *Store) RenameOwnerReplies(ctx context.Context, name string) error {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return nil
+	}
+	_, err := s.db.ExecContext(ctx, `UPDATE comments SET name = ? WHERE is_owner = 1`, name)
+	return err
 }
 
 // UpdateCommentStatus moderates a comment.
@@ -589,17 +736,56 @@ func (s *Store) Archive(ctx context.Context) ([]ArchiveBucket, error) {
 // GetComment returns one comment by id.
 func (s *Store) GetComment(ctx context.Context, id int64) (*Comment, error) {
 	c := Comment{}
-	var parent sql.NullInt64
+	var (
+		postID   sql.NullInt64
+		momentID sql.NullInt64
+		parent   sql.NullInt64
+		isOwner  int
+	)
 	err := s.db.QueryRowContext(ctx, `
-		SELECT id, post_id, parent_id, name, email, content, status, ip, user_agent, created_at
-		FROM comments WHERE id = ?`, id).Scan(&c.ID, &c.PostID, &parent, &c.Name, &c.Email,
-		&c.Content, &c.Status, &c.IP, &c.UserAgent, &c.CreatedAt)
+		SELECT id, post_id, moment_id, parent_id, name, email, content, status, ip, user_agent, is_owner, created_at
+		FROM comments WHERE id = ?`, id).Scan(&c.ID, &postID, &momentID, &parent, &c.Name, &c.Email,
+		&c.Content, &c.Status, &c.IP, &c.UserAgent, &isOwner, &c.CreatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
 	if err != nil {
 		return nil, err
 	}
+	c.PostID = postID.Int64
+	c.MomentID = momentID.Int64
+	c.IsOwner = isOwner != 0
+	if c.MomentID != 0 {
+		c.TargetType = "moment"
+	} else {
+		c.TargetType = "post"
+	}
+	if parent.Valid {
+		v := parent.Int64
+		c.ParentID = &v
+	}
+	return &c, nil
+}
+
+// scanComment reads the common comment column list.
+func scanComment(sc rowScanner, targetType string) (*Comment, error) {
+	c := Comment{TargetType: targetType}
+	var (
+		postID   sql.NullInt64
+		momentID sql.NullInt64
+		parent   sql.NullInt64
+		isOwner  int
+	)
+	if err := sc.Scan(&c.ID, &postID, &momentID, &parent, &c.Name, &c.Email, &c.Content,
+		&c.Status, &c.IP, &c.UserAgent, &isOwner, &c.CreatedAt); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	c.PostID = postID.Int64
+	c.MomentID = momentID.Int64
+	c.IsOwner = isOwner != 0
 	if parent.Valid {
 		v := parent.Int64
 		c.ParentID = &v

@@ -4,7 +4,7 @@ All notable changes to Mote are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project aims
 to use [Semantic Versioning](https://semver.org/).
 
-The latest release is **v0.8.1**. An English mirror is maintained in
+The latest release is **v0.8.2**. An English mirror is maintained in
 [CHANGELOG.en.md](CHANGELOG.en.md); both files are used to build bilingual
 GitHub Release notes.
 
@@ -15,6 +15,19 @@ GitHub Release notes.
 - **主题开发指南**：新增 `docs/theme-development.md`，覆盖主题目录、
   `theme.json`、设置表单 schema、SSR/SEO 注入、前台路由和公开 API，并在
   README 与文档首页添加入口。
+
+## [0.8.2] - 2026-12-11
+
+### Added
+
+- **瞬间互动**：瞬间支持匿名点赞（同一浏览器一票，可取消）和评论；评论复用文章评论的审核、验证码、蜜罐、频率限制与邮件通知。站长可在网页后台和移动端 App 查看点赞数、评论数与待审数，展开评论并直接回复。
+- **站长认证与昵称保护**：站长回复自动通过，并在前台、后台与 App 中于昵称旁显示 X 风格认证对勾。后台新增「站长昵称」（修改会同步历史站长回复）和敏感昵称黑名单，内置 `admin`、`webmaster`、`站长`、`管理员` 等词，支持自定义；匹配时忽略大小写、全角字符与零宽字符。
+- **配套 App 0.3.0**：iOS / iPadOS / Android 客户端支持瞬间点赞数、评论数、待审数和站长回复。
+
+### Changed
+
+- 后台评论列表按文章 / 瞬间筛选，并显示评论所属的文章标题或瞬间摘要。
+- 评论通知模板的目标名称与链接会区分文章和瞬间。
 
 ## [0.8.1] - 2026-12-11
 

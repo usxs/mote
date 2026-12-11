@@ -12,6 +12,19 @@ every GitHub Release is bilingual.
   theme directory, `theme.json`, settings schema, SSR/SEO injection, frontend
   routes and the public API, with links from the README and docs index.
 
+## [0.8.2] - 2026-12-11
+
+### Added
+
+- **Moment interactions**: moments now support anonymous likes (one per browser, toggleable) and comments. Moment comments reuse the article comment pipeline for moderation, captcha, honeypot, rate limiting and email notifications. The owner can see like, comment and pending counts, expand comments and reply directly from the web admin and the mobile app.
+- **Owner verification and nickname protection**: owner replies are auto-approved and show an X-style verified check next to the name on the site, in the admin and in the app. Settings now include an **Owner nickname** (renaming syncs historical owner replies) and a sensitive-nickname blocklist with built-in terms such as `admin`, `webmaster`, `站长` and `管理员`, plus custom entries. Matching ignores case, full-width characters and zero-width characters.
+- **Companion app 0.3.0**: the iOS, iPadOS and Android clients show moment like, comment and pending counts and support owner replies.
+
+### Changed
+
+- The admin comment inbox can filter by article or moment and shows the related article title or moment excerpt.
+- Comment notification templates now distinguish between articles and moments in their target title and link.
+
 ## [0.8.1] - 2026-12-11
 
 ### Changed

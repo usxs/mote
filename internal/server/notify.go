@@ -154,9 +154,29 @@ func (s *Server) sendTemplateMail(cfg notify.Config, to, scene string, values ma
 	}
 }
 
+// commentNotifyTarget is the article or moment a comment belongs to.
+type commentNotifyTarget struct {
+	Kind  string
+	Title string
+	URL   string
+}
+
+func commentNotifyAction(target commentNotifyTarget, english bool) string {
+	if target.Kind == "moment" {
+		if english {
+			return "View the moment and comments"
+		}
+		return "查看瞬间与评论"
+	}
+	if english {
+		return "Read the post and comment"
+	}
+	return "查看文章与评论"
+}
+
 // notifyNewComment informs the site owner about every new submission.
-func (s *Server) notifyNewComment(comment *store.Comment, post *store.Post) {
-	if comment == nil || post == nil {
+func (s *Server) notifyNewComment(comment *store.Comment, target commentNotifyTarget) {
+	if comment == nil || target.URL == "" {
 		return
 	}
 	cfg := s.notifyConfig()
@@ -164,15 +184,14 @@ func (s *Server) notifyNewComment(comment *store.Comment, post *store.Post) {
 		return
 	}
 	c := *comment
-	url := s.postURL(post.Slug)
+	url := target.URL
 	english := s.notificationLanguage() == "en"
 	status := "新评论待审核"
 	recipient := "站长"
-	actionLabel := "查看文章与评论"
+	actionLabel := commentNotifyAction(target, english)
 	if english {
 		status = "New comment pending"
 		recipient = "Site owner"
-		actionLabel = "Read the post and comment"
 	}
 	if c.Status == "approved" {
 		status = "新评论已发布"
@@ -184,7 +203,7 @@ func (s *Server) notifyNewComment(comment *store.Comment, post *store.Post) {
 		"comment_name":    c.Name,
 		"recipient_name":  recipient,
 		"comment_content": c.Content,
-		"post_title":      post.Title,
+		"post_title":      target.Title,
 		"post_url":        url,
 		"action_url":      url,
 		"action_label":    actionLabel,
@@ -209,8 +228,8 @@ func (s *Server) notifyNewComment(comment *store.Comment, post *store.Post) {
 
 // notifyCommentApproved sends the author confirmation and, for a reply, tells
 // the parent author. Both messages are deliberately best-effort.
-func (s *Server) notifyCommentApproved(comment *store.Comment, post *store.Post) {
-	if comment == nil || post == nil {
+func (s *Server) notifyCommentApproved(comment *store.Comment, target commentNotifyTarget) {
+	if comment == nil || target.URL == "" {
 		return
 	}
 	cfg := s.notifyConfig()
@@ -224,13 +243,12 @@ func (s *Server) notifyCommentApproved(comment *store.Comment, post *store.Post)
 			parent = p
 		}
 	}
-	url := s.postURL(post.Slug)
+	url := target.URL
 	english := s.notificationLanguage() == "en"
-	actionLabel := "查看文章与评论"
+	actionLabel := commentNotifyAction(target, english)
 	statusLabel := "评论已通过"
 	replyLabel := "收到回复"
 	if english {
-		actionLabel = "Read the post and comment"
 		statusLabel = "Comment approved"
 		replyLabel = "New reply"
 	}
@@ -238,7 +256,7 @@ func (s *Server) notifyCommentApproved(comment *store.Comment, post *store.Post)
 		"comment_name":    c.Name,
 		"recipient_name":  c.Name,
 		"comment_content": c.Content,
-		"post_title":      post.Title,
+		"post_title":      target.Title,
 		"post_url":        url,
 		"action_url":      url,
 		"action_label":    actionLabel,

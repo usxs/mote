@@ -1700,6 +1700,32 @@ a.tag:hover {
   font-weight: 700;
 }
 
+.comment-owner .comment-name {
+  color: var(--accent-strong);
+}
+
+.owner-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 1.25em;
+  height: 1.25em;
+  margin-left: 4px;
+  color: var(--accent);
+  vertical-align: -0.18em;
+}
+
+.owner-badge svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.owner-badge-check {
+  fill: var(--accent-contrast);
+}
+
 .comment-time {
   color: var(--muted-2);
   font-size: 12px;
@@ -2116,6 +2142,152 @@ a.tag:hover {
 
 .moment-images[data-count="1"] .moment-image-error {
   aspect-ratio: 16 / 9;
+}
+
+/* ---------- Moment interactions ---------- */
+
+.moment-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.moment-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.moment-action svg {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+}
+
+.moment-action:hover,
+.moment-action:focus-visible {
+  color: var(--accent);
+}
+
+.moment-action:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.moment-action:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.moment-like.is-liked {
+  color: var(--accent);
+}
+
+.moment-like.is-liked svg path {
+  fill: currentColor;
+}
+
+.moment-comment-toggle.is-active {
+  color: var(--accent);
+}
+
+.moment-action-count {
+  min-width: 1ch;
+  font-variant-numeric: tabular-nums;
+}
+
+.moment-actions-status {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--accent-strong);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.moment-actions-status:empty {
+  display: none;
+}
+
+.moment-comments {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px dashed var(--border-strong);
+}
+
+.moment-comments-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.moment-comments-title {
+  font-size: 14px;
+  font-weight: 750;
+}
+
+.moment-comments-count {
+  color: var(--muted-2);
+  font-size: 12px;
+}
+
+.moment-comments .comment-list {
+  gap: 12px;
+}
+
+.moment-comments .comment {
+  gap: 10px;
+}
+
+.moment-comments .comment-avatar {
+  flex-basis: 30px;
+  width: 30px;
+  height: 30px;
+  font-size: 12px;
+}
+
+.moment-comments .comment-main {
+  padding: 10px 12px;
+  background: var(--surface-2);
+}
+
+.moment-comments .comment-text {
+  font-size: 13.5px;
+  line-height: 1.7;
+}
+
+.moment-comments .comment-children {
+  padding-left: 12px;
+}
+
+.moment-comments .comment-form-wrap {
+  margin-top: 18px;
+  padding: 16px;
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+
+.moment-comments .comment-form-title {
+  font-size: 15px;
+}
+
+.moment-comments .comment-form-hint {
+  margin-bottom: 14px;
+  font-size: 12px;
 }
 
 /* ---------- Navigation page ---------- */

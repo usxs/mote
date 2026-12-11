@@ -36,6 +36,8 @@ type SiteConfig struct {
 	CommentsModeration  bool        `json:"comments_moderation"`
 	CommentsCaptcha     bool        `json:"comments_captcha"`
 	CommentsCaptchaType string      `json:"comments_captcha_type"`
+	OwnerNickname       string      `json:"owner_nickname"`
+	BlockedNicknames    string      `json:"blocked_nicknames"`
 	PostsPerPage        int         `json:"posts_per_page"`
 	ArchivePerPage      int         `json:"archive_per_page"`
 	CategoryPerPage     int         `json:"category_per_page"`
@@ -89,6 +91,7 @@ func defaultSiteConfig() SiteConfig {
 		CommentsModeration:  true,
 		CommentsCaptcha:     false,
 		CommentsCaptchaType: "math",
+		OwnerNickname:       "站长",
 		PostsPerPage:        10,
 		ArchivePerPage:      30,
 		CategoryPerPage:     10,
@@ -146,6 +149,8 @@ func (s *Server) siteSettings() (SiteConfig, error) {
 	sc.CommentsModeration = boolSetting(st, "site.comments_moderation", sc.CommentsModeration)
 	sc.CommentsCaptcha = boolSetting(st, "site.comments_captcha", sc.CommentsCaptcha)
 	sc.CommentsCaptchaType = st.Setting("site.comments_captcha_type", sc.CommentsCaptchaType)
+	sc.OwnerNickname = st.Setting("site.owner_nickname", sc.OwnerNickname)
+	sc.BlockedNicknames = st.Setting("site.blocked_nicknames", sc.BlockedNicknames)
 	sc.SlugStrategy = st.Setting("site.slug_strategy", sc.SlugStrategy)
 	sc.DefaultCover = boolSetting(st, "site.default_cover", sc.DefaultCover)
 	sc.BlockedIPs = st.Setting("site.blocked_ips", sc.BlockedIPs)
@@ -198,6 +203,11 @@ func (sc SiteConfig) normalized() SiteConfig {
 	sc.Stats.Umami = sc.Stats.Umami.normalized()
 	sc.Stats.UptimeKumaURL = strings.TrimRight(strings.TrimSpace(sc.Stats.UptimeKumaURL), "/")
 	sc.BlockedIPs = strings.TrimSpace(sc.BlockedIPs)
+	sc.OwnerNickname = strings.TrimSpace(sc.OwnerNickname)
+	if sc.OwnerNickname == "" {
+		sc.OwnerNickname = "站长"
+	}
+	sc.BlockedNicknames = strings.TrimSpace(sc.BlockedNicknames)
 	if sc.Language == "" {
 		sc.Language = "zh-CN"
 	}
@@ -329,6 +339,12 @@ func (sc SiteConfig) validateLegacy() error {
 	default:
 		return fmt.Errorf("验证码类型无效")
 	}
+	if n := len([]rune(sc.OwnerNickname)); n < 1 || n > 40 {
+		return fmt.Errorf("站长昵称长度需在 1 到 40 个字符之间")
+	}
+	if len([]rune(sc.BlockedNicknames)) > 2000 {
+		return fmt.Errorf("额外屏蔽昵称不能超过 2000 个字符")
+	}
 	for _, dst := range []int{sc.ArchivePerPage, sc.CategoryPerPage, sc.TagPerPage} {
 		if dst < 1 || dst > 100 {
 			return fmt.Errorf("列表每页条数必须在 1 到 100 之间")
@@ -371,6 +387,8 @@ func siteSettingsMap(sc SiteConfig) map[string]string {
 		"site.comments_moderation":   boolString(sc.CommentsModeration),
 		"site.comments_captcha":      boolString(sc.CommentsCaptcha),
 		"site.comments_captcha_type": sc.CommentsCaptchaType,
+		"site.owner_nickname":        sc.OwnerNickname,
+		"site.blocked_nicknames":     sc.BlockedNicknames,
 		"site.posts_per_page":        strconv.Itoa(sc.PostsPerPage),
 		"site.archive_per_page":      strconv.Itoa(sc.ArchivePerPage),
 		"site.category_per_page":     strconv.Itoa(sc.CategoryPerPage),
@@ -465,8 +483,12 @@ func (s *Server) saveSiteSettings(ctx context.Context, sc SiteConfig) error {
 	if st == nil {
 		return fmt.Errorf("数据库尚未初始化")
 	}
+	previous, _ := s.siteSettings()
 	if err := st.SetSettings(ctx, siteSettingsMap(sc)); err != nil {
 		return err
+	}
+	if previous.OwnerNickname != sc.OwnerNickname {
+		_ = st.RenameOwnerReplies(ctx, sc.OwnerNickname)
 	}
 	// Keep the bootstrap record in sync so the setup status view and generated
 	// frontend bundles never point at an old domain.

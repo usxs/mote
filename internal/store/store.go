@@ -226,6 +226,14 @@ func (s *Store) Migrate(ctx context.Context) error {
 			return fmt.Errorf("record schema version 7: %w", err)
 		}
 	}
+	if current < 8 {
+		if err := s.migrateV8(ctx); err != nil {
+			return err
+		}
+		if _, err := s.db.ExecContext(ctx, `INSERT INTO schema_migrations (version, applied_at) VALUES (8, ?)`, time.Now().Unix()); err != nil {
+			return fmt.Errorf("record schema version 8: %w", err)
+		}
+	}
 	return nil
 }
 
@@ -250,6 +258,160 @@ func (s *Store) migrateV7(ctx context.Context) error {
 		if err != nil && !strings.Contains(strings.ToLower(err.Error()), "duplicate column") {
 			return fmt.Errorf("add api_keys.%s: %w", col.name, err)
 		}
+	}
+	return nil
+}
+
+// migrateV8 lets comments target moments, records whether a reply came from
+// the site owner, and adds anonymous moment likes.
+func (s *Store) migrateV8(ctx context.Context) error {
+	if s.dialect == "mysql" {
+		return s.migrateV8MySQL(ctx)
+	}
+	return s.migrateV8SQLite(ctx)
+}
+
+func (s *Store) migrateV8MySQL(ctx context.Context) error {
+	columns := []string{
+		`ALTER TABLE comments MODIFY COLUMN post_id BIGINT NULL`,
+		`ALTER TABLE comments ADD COLUMN moment_id BIGINT NULL`,
+		`ALTER TABLE comments ADD COLUMN is_owner TINYINT NOT NULL DEFAULT 0`,
+	}
+	for _, stmt := range columns {
+		if _, err := s.db.ExecContext(ctx, stmt); err != nil {
+			msg := strings.ToLower(err.Error())
+			if strings.Contains(msg, "duplicate column") || strings.Contains(msg, "duplicate key name") {
+				continue
+			}
+			return fmt.Errorf("migrate v8 comments: %w", err)
+		}
+	}
+	extras := []string{
+		`ALTER TABLE comments ADD INDEX idx_comments_moment (moment_id, status, created_at)`,
+		`ALTER TABLE comments ADD INDEX idx_comments_parent (parent_id, created_at)`,
+		`ALTER TABLE comments ADD CONSTRAINT fk_comments_moment FOREIGN KEY (moment_id) REFERENCES moments(id) ON DELETE CASCADE`,
+	}
+	for _, stmt := range extras {
+		if _, err := s.db.ExecContext(ctx, stmt); err != nil {
+			msg := strings.ToLower(err.Error())
+			if strings.Contains(msg, "duplicate key name") || strings.Contains(msg, "duplicate foreign key") || strings.Contains(msg, "Duplicate") {
+				continue
+			}
+			return fmt.Errorf("migrate v8 comments index: %w", err)
+		}
+	}
+	_, err := s.db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS moment_likes (
+		id BIGINT PRIMARY KEY AUTO_INCREMENT,
+		moment_id BIGINT NOT NULL,
+		visitor_hash VARCHAR(64) NOT NULL,
+		created_at BIGINT NOT NULL DEFAULT 0,
+		UNIQUE KEY uk_moment_likes (moment_id, visitor_hash),
+		KEY idx_moment_likes_moment (moment_id),
+		CONSTRAINT fk_moment_likes_moment FOREIGN KEY (moment_id) REFERENCES moments(id) ON DELETE CASCADE
+	) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`)
+	if err != nil {
+		return fmt.Errorf("create moment_likes: %w", err)
+	}
+	return nil
+}
+
+func (s *Store) migrateV8SQLite(ctx context.Context) error {
+	conn, err := s.db.Conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	if _, err := conn.ExecContext(ctx, `PRAGMA foreign_keys = OFF`); err != nil {
+		return fmt.Errorf("disable foreign keys: %w", err)
+	}
+	defer func() { _, _ = conn.ExecContext(context.Background(), `PRAGMA foreign_keys = ON`) }()
+
+	tx, err := conn.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	hasMoment, hasOwner := false, false
+	rows, err := tx.QueryContext(ctx, `PRAGMA table_info(comments)`)
+	if err != nil {
+		return fmt.Errorf("inspect comments: %w", err)
+	}
+	for rows.Next() {
+		var (
+			cid, notNull, pk int
+			name, typ        string
+			dflt             sql.NullString
+		)
+		if err := rows.Scan(&cid, &name, &typ, &notNull, &dflt, &pk); err != nil {
+			rows.Close()
+			return err
+		}
+		if name == "moment_id" {
+			hasMoment = true
+		}
+		if name == "is_owner" {
+			hasOwner = true
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+
+	if !hasMoment || !hasOwner {
+		statements := []string{
+			`CREATE TABLE comments_v8 (
+				id INTEGER PRIMARY KEY AUTOINCREMENT,
+				post_id INTEGER,
+				moment_id INTEGER,
+				parent_id INTEGER,
+				name TEXT NOT NULL,
+				email TEXT NOT NULL DEFAULT '',
+				content TEXT NOT NULL,
+				status TEXT NOT NULL DEFAULT 'pending',
+				is_owner INTEGER NOT NULL DEFAULT 0,
+				ip TEXT NOT NULL DEFAULT '',
+				user_agent TEXT NOT NULL DEFAULT '',
+				created_at INTEGER NOT NULL DEFAULT 0,
+				FOREIGN KEY (post_id) REFERENCES posts(id) ON DELETE CASCADE,
+				FOREIGN KEY (moment_id) REFERENCES moments(id) ON DELETE CASCADE,
+				FOREIGN KEY (parent_id) REFERENCES comments(id) ON DELETE CASCADE
+			)`,
+			`INSERT INTO comments_v8 (id, post_id, moment_id, parent_id, name, email, content, status, is_owner, ip, user_agent, created_at)
+				SELECT id, post_id, NULL, parent_id, name, email, content, status, 0, ip, user_agent, created_at FROM comments`,
+			`DROP TABLE comments`,
+			`ALTER TABLE comments_v8 RENAME TO comments`,
+			`CREATE INDEX idx_comments_post ON comments (post_id, status, created_at)`,
+			`CREATE INDEX idx_comments_status ON comments (status, created_at)`,
+			`CREATE INDEX idx_comments_moment ON comments (moment_id, status, created_at)`,
+			`CREATE INDEX idx_comments_parent ON comments (parent_id, created_at)`,
+		}
+		for _, stmt := range statements {
+			if _, err := tx.ExecContext(ctx, stmt); err != nil {
+				return fmt.Errorf("migrate v8 comments: %w", err)
+			}
+		}
+	}
+
+	statements := []string{
+		`CREATE TABLE IF NOT EXISTS moment_likes (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			moment_id INTEGER NOT NULL,
+			visitor_hash TEXT NOT NULL,
+			created_at INTEGER NOT NULL DEFAULT 0,
+			UNIQUE (moment_id, visitor_hash),
+			FOREIGN KEY (moment_id) REFERENCES moments(id) ON DELETE CASCADE
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_moment_likes_moment ON moment_likes (moment_id)`,
+	}
+	for _, stmt := range statements {
+		if _, err := tx.ExecContext(ctx, stmt); err != nil {
+			return fmt.Errorf("migrate v8 moment_likes: %w", err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return err
 	}
 	return nil
 }

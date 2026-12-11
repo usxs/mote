@@ -872,14 +872,120 @@ func (s *Server) handleAdminListComments(w http.ResponseWriter, r *http.Request)
 		s.badRequest(w, "评论状态无效")
 		return
 	}
+	target := strings.TrimSpace(r.URL.Query().Get("target"))
+	if target != "" && target != "post" && target != "moment" {
+		s.badRequest(w, "评论目标无效")
+		return
+	}
 	page := queryInt(r, "page", 1, 1, 100000)
 	limit := queryInt(r, "limit", 20, 1, 100)
-	items, meta, err := st.ListComments(r.Context(), status, page, limit)
+	items, meta, err := st.ListComments(r.Context(), status, target, page, limit)
 	if err != nil {
 		writeStoreError(w, err)
 		return
 	}
 	writeOK(w, items, map[string]any{"pagination": meta})
+}
+
+type commentReplyRequest struct {
+	Content  string `json:"content"`
+	ParentID *int64 `json:"parent_id"`
+}
+
+func (s *Server) handleAdminCommentReply(w http.ResponseWriter, r *http.Request) {
+	st := s.requireStore(w)
+	if st == nil {
+		return
+	}
+	id, ok := pathID(r, "id")
+	if !ok {
+		s.badRequest(w, "评论 ID 无效")
+		return
+	}
+	comment, err := st.GetComment(r.Context(), id)
+	if err != nil {
+		notFoundOrStore(w, err)
+		return
+	}
+	var req commentReplyRequest
+	if !decodeJSON(w, r, &req, 16<<10) {
+		return
+	}
+	req.Content = strings.TrimSpace(req.Content)
+	if n := len([]rune(req.Content)); n < 1 || n > 2000 {
+		s.badRequest(w, "回复长度需在 1 到 2000 个字符之间")
+		return
+	}
+	sc, _ := s.siteSettings()
+	reply, err := st.CreateOwnerReply(r.Context(), comment.PostID, comment.MomentID, &comment.ID, sc.OwnerNickname, req.Content)
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	if target, err := s.commentNotifyTargetFor(r.Context(), comment); err == nil {
+		s.notifyCommentApproved(reply, target)
+	}
+	writeCreated(w, reply)
+}
+
+func (s *Server) handleAdminMomentComments(w http.ResponseWriter, r *http.Request) {
+	st := s.requireStore(w)
+	if st == nil {
+		return
+	}
+	id, ok := pathID(r, "id")
+	if !ok {
+		s.badRequest(w, "瞬间 ID 无效")
+		return
+	}
+	items, err := st.ListMomentComments(r.Context(), id, false)
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	writeOK(w, items, nil)
+}
+
+func (s *Server) handleAdminMomentReply(w http.ResponseWriter, r *http.Request) {
+	st := s.requireStore(w)
+	if st == nil {
+		return
+	}
+	id, ok := pathID(r, "id")
+	if !ok {
+		s.badRequest(w, "瞬间 ID 无效")
+		return
+	}
+	moment, err := st.GetMoment(r.Context(), id)
+	if err != nil {
+		notFoundOrStore(w, err)
+		return
+	}
+	var req commentReplyRequest
+	if !decodeJSON(w, r, &req, 16<<10) {
+		return
+	}
+	req.Content = strings.TrimSpace(req.Content)
+	if n := len([]rune(req.Content)); n < 1 || n > 2000 {
+		s.badRequest(w, "回复长度需在 1 到 2000 个字符之间")
+		return
+	}
+	if req.ParentID != nil {
+		parent, err := st.GetComment(r.Context(), *req.ParentID)
+		if err != nil || parent.MomentID != moment.ID {
+			s.badRequest(w, "回复的留言不存在")
+			return
+		}
+	}
+	sc, _ := s.siteSettings()
+	reply, err := st.CreateOwnerReply(r.Context(), 0, moment.ID, req.ParentID, sc.OwnerNickname, req.Content)
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	target := commentNotifyTarget{Kind: "moment", Title: momentNotificationTitle(moment), URL: s.momentURL(moment.ID)}
+	s.notifyCommentApproved(reply, target)
+	writeCreated(w, reply)
 }
 
 type commentStatusRequest struct {
@@ -913,8 +1019,8 @@ func (s *Server) handleAdminUpdateComment(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if req.Status == "approved" && before != nil && before.Status != "approved" {
-		if post, err := st.GetPostByID(r.Context(), before.PostID); err == nil {
-			s.notifyCommentApproved(before, post)
+		if target, err := s.commentNotifyTargetFor(r.Context(), before); err == nil {
+			s.notifyCommentApproved(before, target)
 		}
 	}
 	writeOK(w, map[string]any{"updated": true, "status": req.Status}, nil)

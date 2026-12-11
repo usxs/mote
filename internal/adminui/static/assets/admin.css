@@ -7401,3 +7401,115 @@ a.rank-name:hover { color: var(--accent); }
     position: static;
   }
 }
+
+/* 瞬间互动与站长认证 */
+.owner-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  margin-left: 4px;
+  color: var(--accent);
+  vertical-align: -2px;
+  flex: none;
+}
+
+.owner-badge svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.owner-badge-check {
+  fill: var(--surface);
+}
+
+.cell-name {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.moment-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+
+.moment-stat.is-pending {
+  color: var(--warning);
+}
+
+.moment-updated {
+  margin-left: auto;
+}
+
+.admin-comment-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.admin-comment-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+
+.admin-comment-item.is-child {
+  margin-left: 22px;
+  border-left: 2px solid var(--accent-ring);
+}
+
+.admin-comment-main {
+  min-width: 0;
+  flex: 1;
+}
+
+.admin-comment-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.admin-comment-head strong {
+  color: var(--text);
+  font-size: 13px;
+}
+
+.admin-comment-content {
+  margin: 5px 0 0;
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.admin-comment-actions {
+  flex: none;
+}
+
+.admin-reply-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.admin-reply-hint {
+  margin: 0;
+}
+
+.admin-reply-actions {
+  display: flex;
+  justify-content: flex-end;
+}

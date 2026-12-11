@@ -2,9 +2,9 @@
 
 import {
   api, h, svgIcon, button, linkButton, field, setFieldError, checkboxField,
-  toast, confirmDialog, formModal, emptyState, pagination, formatDate,
+  toast, confirmDialog, formModal, openModal, emptyState, pagination, formatDate,
   formatDateTime, formatNumber, statusBadge, statusLabel, setButtonBusy, flashButtonSuccess,
-  tsToLocalInput, localInputToTs, errorBox, isHttpUrl, labelTable,
+  tsToLocalInput, localInputToTs, errorBox, isHttpUrl, labelTable, truncate,
 } from './core.js?v=0.6.7';
 
 /* ------------------------------------------------------------------ */
@@ -1525,6 +1525,124 @@ function openMomentModal(moment, ctx) {
   });
 }
 
+const OWNER_BADGE_SVG = '<svg viewBox="0 0 1024 1024" aria-hidden="true" focusable="false">' +
+  '<path fill="currentColor" d="M820.9408 624.7936l80.5376-80.5376a44.0064 44.0064 0 0 0 0-62.2592l-80.5376-80.5376a44.06784 44.06784 0 0 1-12.9024-31.1296V256.512a44.032 44.032 0 0 0-44.032-44.032h-113.8688c-11.6736 0-22.8864-4.6592-31.1296-12.9024l-80.5376-80.5376a44.0064 44.0064 0 0 0-62.2592 0L395.776 199.6288a44.06784 44.06784 0 0 1-31.1296 12.9024H250.7776a44.032 44.032 0 0 0-44.032 44.032v113.8688c0 11.6736-4.6592 22.8864-12.9024 31.1296L113.3568 482.048a44.0064 44.0064 0 0 0 0 62.2592l80.5376 80.5376a44.06784 44.06784 0 0 1 12.9024 31.1296v113.8688a44.032 44.032 0 0 0 44.032 44.032h113.8688c11.6736 0 22.8864 4.6592 31.1296 12.9024l80.5376 80.5376a44.0064 44.0064 0 0 0 62.2592 0l80.5376-80.5376a44.06784 44.06784 0 0 1 31.1296-12.9024h113.8688a44.032 44.032 0 0 0 44.032-44.032v-113.8688a43.3152 43.3152 0 0 1 12.7488-31.1808z"/>' +
+  '<path class="owner-badge-check" d="M479.3344 634.624h-0.1024c-12.1856-0.0512-23.9104-5.12-32.3072-13.9264l-89.9584-94.6176a20.52608 20.52608 0 0 1 0.7168-28.9792 20.52608 20.52608 0 0 1 28.9792 0.7168l89.9584 94.6176c0.9216 0.9728 1.9968 1.1776 2.7136 1.1776 0.5632-0.1024 1.792-0.2048 2.7648-1.1776l167.5776-174.2848a20.52096 20.52096 0 0 1 28.9792-0.5632 20.52096 20.52096 0 0 1 0.5632 28.9792l-167.5776 174.2848a44.85632 44.85632 0 0 1-32.3072 13.7728z"/>' +
+  '</svg>';
+
+function ownerBadge() {
+  const badge = h('span', { class: 'owner-badge', role: 'img', 'aria-label': '站长', title: '站长' });
+  badge.innerHTML = OWNER_BADGE_SVG;
+  return badge;
+}
+
+function openMomentComments(moment, ctx) {
+  const list = h('div', { class: 'admin-comment-list' }, h('p', { class: 'muted small' }, '正在加载评论…'));
+  const replyHint = h('p', { class: 'muted small admin-reply-hint' }, '直接发送将作为新评论；点击某条评论的“回复”可回复该访客。');
+  const replyInput = h('textarea', {
+    class: 'input',
+    rows: 3,
+    maxlength: '2000',
+    placeholder: '回复瞬间或访客评论…',
+  });
+  let replyTo = null;
+
+  const resetReply = () => {
+    replyTo = null;
+    replyHint.textContent = '直接发送将作为新评论；点击某条评论的“回复”可回复该访客。';
+  };
+
+  const body = h('div', { class: 'form-stack' }, list,
+    h('div', { class: 'admin-reply-box' }, replyHint, replyInput,
+      h('div', { class: 'admin-reply-actions' }, null)));
+
+  let loadComments = async () => {};
+
+  const submit = button('发送', {
+    variant: 'primary',
+    icon: 'message',
+    onClick: async () => {
+      const content = replyInput.value.trim();
+      if (!content) {
+        toast('请输入回复内容', 'error');
+        return;
+      }
+      submit.disabled = true;
+      try {
+        if (replyTo) {
+          await api(`/api/admin/comments/${encodeURIComponent(replyTo.id)}/reply`, {
+            method: 'POST',
+            body: { content },
+          });
+        } else {
+          await api(`/api/admin/moments/${encodeURIComponent(moment.id)}/comments`, {
+            method: 'POST',
+            body: { content },
+          });
+        }
+        replyInput.value = '';
+        resetReply();
+        toast('回复已发布', 'success');
+        await loadComments();
+        ctx.reload();
+      } catch (err) {
+        toast(err.message, 'error');
+      } finally {
+        submit.disabled = false;
+      }
+    },
+  });
+  body.querySelector('.admin-reply-actions').append(submit);
+
+  const modal = openModal({
+    title: '瞬间评论',
+    body,
+    size: 'lg',
+    onClose: resetReply,
+  });
+
+  const titleEl = modal.panel.querySelector('.modal-title');
+  loadComments = async () => {
+    list.replaceChildren(h('p', { class: 'muted small' }, '正在加载评论…'));
+    try {
+      const items = await api(`/api/admin/moments/${encodeURIComponent(moment.id)}/comments`);
+      const comments = Array.isArray(items) ? items : (Array.isArray(items?.data) ? items.data : []);
+      const pending = comments.filter((comment) => comment.status === 'pending').length;
+      titleEl.textContent = `瞬间评论 · ${formatNumber(comments.length)} 条${pending ? `（${formatNumber(pending)} 条待审）` : ''}`;
+      if (!comments.length) {
+        list.replaceChildren(h('p', { class: 'muted small' }, '还没有评论。'));
+        return;
+      }
+      list.replaceChildren(...comments.map((comment) => {
+        const head = h('div', { class: 'admin-comment-head' },
+          h('strong', {}, comment.name || '访客'),
+          comment.is_owner ? ownerBadge() : null,
+          comment.status === 'pending' ? h('span', { class: 'badge badge-pending' }, '待审') : null,
+          h('span', { class: 'muted small' }, formatDateTime(comment.created_at)));
+        const actions = h('div', { class: 'admin-comment-actions' },
+          button('回复', {
+            variant: 'ghost',
+            size: 'sm',
+            icon: 'message',
+            onClick: () => {
+              replyTo = comment;
+              replyHint.textContent = `正在回复 ${comment.name || '访客'}：${truncate(comment.content || '', 40)}`;
+              replyInput.focus();
+              replyInput.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+            },
+          }));
+        return h('div', { class: `admin-comment-item${comment.parent_id ? ' is-child' : ''}` },
+          h('div', { class: 'admin-comment-main' }, head,
+            h('p', { class: 'admin-comment-content' }, comment.content || '')),
+          actions);
+      }));
+    } catch (err) {
+      list.replaceChildren(h('p', { class: 'form-error' }, err.message));
+    }
+  };
+  loadComments();
+}
+
 export async function momentsPage({ ctx }) {
   const res = await api('/api/admin/moments');
   const moments = Array.isArray(res.data) ? res.data : [];
@@ -1555,6 +1673,7 @@ export async function momentsPage({ ctx }) {
             statusBadge(moment.status),
             h('span', { class: 'muted small moment-meta-time' }, formatDateTime(moment.created_at))),
           h('div', { class: 'cell-actions moment-actions' },
+            rowAction('message', '查看评论', () => openMomentComments(moment, ctx)),
             rowAction('edit', '编辑瞬间', () => openMomentModal(moment, ctx)),
             rowAction('trash', '删除瞬间', async () => {
               const ok = await confirmDialog({
@@ -1581,7 +1700,12 @@ export async function momentsPage({ ctx }) {
           }, h('img', { src, alt: '', loading: 'lazy' }))))
           : null,
         h('div', { class: 'moment-foot muted small' },
-          `最后更新 ${formatDateTime(moment.updated_at)}`)));
+          h('span', { class: 'moment-stat' }, `${formatNumber(moment.like_count || 0)} 人点赞`),
+          h('span', { class: 'moment-stat' }, `${formatNumber(moment.comment_count || 0)} 条评论`),
+          moment.pending_comment_count
+            ? h('span', { class: 'moment-stat is-pending' }, `${formatNumber(moment.pending_comment_count)} 条待审`)
+            : null,
+          h('span', { class: 'moment-updated' }, `最后更新 ${formatDateTime(moment.updated_at)}`))));
   }));
 
   root.append(list);

@@ -17,6 +17,17 @@ function option(value, label, selected = false) {
   return h('option', { value, selected }, label);
 }
 
+const OWNER_BADGE_SVG = '<svg viewBox="0 0 1024 1024" aria-hidden="true" focusable="false">' +
+  '<path fill="currentColor" d="M820.9408 624.7936l80.5376-80.5376a44.0064 44.0064 0 0 0 0-62.2592l-80.5376-80.5376a44.06784 44.06784 0 0 1-12.9024-31.1296V256.512a44.032 44.032 0 0 0-44.032-44.032h-113.8688c-11.6736 0-22.8864-4.6592-31.1296-12.9024l-80.5376-80.5376a44.0064 44.0064 0 0 0-62.2592 0L395.776 199.6288a44.06784 44.06784 0 0 1-31.1296 12.9024H250.7776a44.032 44.032 0 0 0-44.032 44.032v113.8688c0 11.6736-4.6592 22.8864-12.9024 31.1296L113.3568 482.048a44.0064 44.0064 0 0 0 0 62.2592l80.5376 80.5376a44.06784 44.06784 0 0 1 12.9024 31.1296v113.8688a44.032 44.032 0 0 0 44.032 44.032h113.8688c11.6736 0 22.8864 4.6592 31.1296 12.9024l80.5376 80.5376a44.0064 44.0064 0 0 0 62.2592 0l80.5376-80.5376a44.06784 44.06784 0 0 1 31.1296-12.9024h113.8688a44.032 44.032 0 0 0 44.032-44.032v-113.8688a43.3152 43.3152 0 0 1 12.7488-31.1808z"/>' +
+  '<path class="owner-badge-check" d="M479.3344 634.624h-0.1024c-12.1856-0.0512-23.9104-5.12-32.3072-13.9264l-89.9584-94.6176a20.52608 20.52608 0 0 1 0.7168-28.9792 20.52608 20.52608 0 0 1 28.9792 0.7168l89.9584 94.6176c0.9216 0.9728 1.9968 1.1776 2.7136 1.1776 0.5632-0.1024 1.792-0.2048 2.7648-1.1776l167.5776-174.2848a20.52096 20.52096 0 0 1 28.9792-0.5632 20.52096 20.52096 0 0 1 0.5632 28.9792l-167.5776 174.2848a44.85632 44.85632 0 0 1-32.3072 13.7728z"/>' +
+  '</svg>';
+
+function ownerBadge() {
+  const badge = h('span', { class: 'owner-badge', role: 'img', 'aria-label': '站长', title: '站长' });
+  badge.innerHTML = OWNER_BADGE_SVG;
+  return badge;
+}
+
 function sectionCard(title, { description = '', actions = null, body = null, className = '' } = {}) {
   return h('section', { class: `card settings-section ${className}`.trim() },
     h('div', { class: 'card-header' },
@@ -47,9 +58,10 @@ function inlineError(message) {
 /* Comments                                                            */
 /* ------------------------------------------------------------------ */
 
-function commentsHash({ page = 1, status = '' } = {}) {
+function commentsHash({ page = 1, status = '', target = '' } = {}) {
   const params = new URLSearchParams();
   if (status) params.set('status', status);
+  if (target) params.set('target', target);
   if (page > 1) params.set('page', String(page));
   const query = params.toString();
   return `#/comments${query ? `?${query}` : ''}`;
@@ -58,8 +70,10 @@ function commentsHash({ page = 1, status = '' } = {}) {
 export async function commentsPage({ query, ctx }) {
   const page = Math.max(1, parseInt(query.get('page') || '1', 10) || 1);
   const status = query.get('status') || '';
+  const target = query.get('target') || '';
   const params = new URLSearchParams({ page: String(page), limit: '20' });
   if (status) params.set('status', status);
+  if (target) params.set('target', target);
 
   const res = await api(`/api/admin/comments?${params.toString()}`);
   const comments = Array.isArray(res.data) ? res.data : [];
@@ -72,12 +86,20 @@ export async function commentsPage({ query, ctx }) {
     option('spam', '垃圾评论', status === 'spam'),
     option('rejected', '已拒绝', status === 'rejected'));
   statusSelect.addEventListener('change', () => {
-    location.hash = commentsHash({ status: statusSelect.value });
+    location.hash = commentsHash({ status: statusSelect.value, target });
+  });
+
+  const targetSelect = h('select', { class: 'input input-sm', 'aria-label': '按评论目标筛选' },
+    option('', '全部来源', target === ''),
+    option('post', '文章', target === 'post'),
+    option('moment', '瞬间', target === 'moment'));
+  targetSelect.addEventListener('change', () => {
+    location.hash = commentsHash({ status, target: targetSelect.value });
   });
 
   const root = h('div', { class: 'page-stack' });
   root.append(h('div', { class: 'toolbar card' },
-    h('div', { class: 'toolbar-filters' }, statusSelect,
+    h('div', { class: 'toolbar-filters' }, statusSelect, targetSelect,
       h('span', { class: 'toolbar-count' }, meta.total ? `共 ${formatNumber(meta.total)} 条` : '')),
     h('div', { class: 'toolbar-actions' },
       button('刷新', { icon: 'refresh', size: 'sm', onClick: () => ctx.reload() }))));
@@ -127,12 +149,47 @@ export async function commentsPage({ query, ctx }) {
     }
   }
 
+  function openReplyModal(comment) {
+    const input = h('textarea', {
+      class: 'input',
+      rows: 5,
+      maxlength: '2000',
+      placeholder: '写下回复…',
+      required: true,
+    });
+    const content = h('div', { class: 'form-stack' },
+      h('p', { class: 'muted small' },
+        `回复 ${comment.name || '匿名访客'}：${truncate(comment.content || '', 80)}`),
+      field('回复内容', input, { required: true, hint: '回复会立即公开显示，并标记为站长。' }));
+    return formModal({
+      title: '回复评论',
+      content,
+      size: 'lg',
+      submitLabel: '发送回复',
+      onSubmit: async () => {
+        const text = input.value.trim();
+        if (!text) throw new Error('请输入回复内容。');
+        try {
+          await api(`/api/admin/comments/${encodeURIComponent(comment.id)}/reply`, {
+            method: 'POST',
+            body: { content: text },
+          });
+          toast('回复已发布', 'success');
+        } catch (err) {
+          toast(err.message, 'error');
+          throw err;
+        }
+        ctx.reload();
+      },
+    });
+  }
+
   const table = h('table', { class: 'data-table comments-table' },
     h('thead', {},
       h('tr', {},
         h('th', { scope: 'col' }, '评论者'),
         h('th', { scope: 'col' }, '内容'),
-        h('th', { scope: 'col' }, '文章'),
+        h('th', { scope: 'col' }, '目标'),
         h('th', { scope: 'col' }, '状态'),
         h('th', { scope: 'col' }, '时间'),
         h('th', { scope: 'col', class: 'actions-col' }, '操作'))),
@@ -149,26 +206,36 @@ export async function commentsPage({ query, ctx }) {
       const remove = rowAction('trash', '删除评论', (event) => {
         removeComment(comment, event.currentTarget);
       }, { variant: 'danger' });
+      const reply = rowAction('message', '回复评论', () => openReplyModal(comment));
+      const isMoment = comment.target_type === 'moment' || Boolean(comment.moment_id);
+      const targetTitle = isMoment ? '瞬间' : comment.post_title || `文章 #${comment.post_id}`;
       return h('tr', {},
         h('td', {},
-          h('div', { class: 'cell-strong' }, comment.name || '匿名访客'),
+          h('div', { class: 'cell-name' },
+            h('span', { class: 'cell-strong' }, comment.name || '匿名访客'),
+            comment.is_owner ? ownerBadge() : null),
           comment.email ? h('div', { class: 'row-sub' }, comment.email) : null,
           comment.ip ? h('div', { class: 'row-sub mono' }, comment.ip) : null),
         h('td', { class: 'comment-cell' },
           h('p', { class: 'comment-text' }, truncate(comment.content || '', 180))),
         h('td', {},
-          h('div', { class: 'cell-strong' }, comment.post_title || `文章 #${comment.post_id}`),
+          h('div', { class: 'cell-strong' },
+            targetTitle,
+            isMoment && comment.moment_id ? ` #${comment.moment_id}` : ''),
+          isMoment && comment.moment_preview
+            ? h('div', { class: 'row-sub' }, truncate(comment.moment_preview, 42))
+            : null,
           comment.parent_id ? h('div', { class: 'row-sub' }, `回复 #${comment.parent_id}`) : null),
         h('td', {}, statusBadge(comment.status)),
         h('td', { class: 'nowrap muted' }, formatDateTime(comment.created_at)),
         h('td', { class: 'actions-col' },
-          h('div', { class: 'cell-actions' }, approve, reject, spam, remove)));
+          h('div', { class: 'cell-actions' }, reply, approve, reject, spam, remove)));
     })));
 
   labelTable(table);
   root.append(h('div', { class: 'card' }, h('div', { class: 'table-wrap' }, table)));
   const pager = pagination(meta, (nextPage) => {
-    location.hash = commentsHash({ page: nextPage, status });
+    location.hash = commentsHash({ page: nextPage, status, target });
   });
   if (pager) root.append(pager);
   return root;
@@ -715,6 +782,16 @@ export async function settingsPage({ ctx }) {
     option('numeric', '数字验证码', site.comments_captcha_type === 'numeric'),
     option('alphanumeric', '字母数字验证码', site.comments_captcha_type === 'alphanumeric'),
     option('turnstile', 'Cloudflare Turnstile', site.comments_captcha_type === 'turnstile'));
+  const ownerNicknameInput = textInput(site.owner_nickname || '站长', {
+    maxlength: '40',
+    placeholder: '站长',
+  });
+  const blockedNicknamesInput = h('textarea', {
+    class: 'input',
+    rows: 4,
+    spellcheck: 'false',
+    placeholder: 'admin\nwebmaster\n管理员',
+  }, site.blocked_nicknames || '');
   const slugStrategy = h('select', { class: 'input' },
     option('title', '标题别名（默认）', (site.slug_strategy || 'title') === 'title'),
     option('date', '日期 + 标题', site.slug_strategy === 'date'),
@@ -841,6 +918,8 @@ export async function settingsPage({ ctx }) {
       comments_moderation: commentsModeration.control.checked,
       comments_captcha: captchaEnabled.control.checked,
       comments_captcha_type: captchaType.value,
+      owner_nickname: ownerNicknameInput.value.trim(),
+      blocked_nicknames: blockedNicknamesInput.value,
       posts_per_page: Number(site.posts_per_page) || 10,
       archive_per_page: Number(site.archive_per_page) || 30,
       category_per_page: Number(site.category_per_page) || 10,
@@ -1048,13 +1127,19 @@ export async function settingsPage({ ctx }) {
     }),
   ], '数据统计设置已保存');
 
-  const commentsForm = siteFormCard('评论设置', '审核策略与访客验证。', [
+  const commentsForm = siteFormCard('评论设置', '审核策略、站长身份与访客验证。', [
     h('div', { class: 'form-grid' }, commentsEnabled, commentsModeration),
     h('div', { class: 'form-grid' },
       captchaEnabled,
       field('验证码类型', captchaType, {
         hint: '算术题与字符验证码由 Mote 自行生成；Cloudflare Turnstile 需在服务端配置密钥。',
       })),
+    field('站长昵称', ownerNicknameInput, {
+      hint: '站长回复时显示的名称，修改后历史站长回复会同步更新。',
+    }),
+    field('屏蔽昵称', blockedNicknamesInput, {
+      hint: '每行一个，不区分大小写；访客使用这些昵称留言会被拒绝。',
+    }),
   ], '评论设置已保存');
 
   const seoForm = siteFormCard('SEO 与索引', '搜索引擎、社交分享和站点验证。未填写的项目会自动回退到站点标题、描述和 Logo。', [

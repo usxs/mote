@@ -78,13 +78,17 @@ type PostInput struct {
 
 // Moment is a short, social-style update.
 type Moment struct {
-	ID          int64    `json:"id"`
-	Content     string   `json:"content,omitempty"`
-	ContentHTML string   `json:"content_html,omitempty"`
-	Images      []string `json:"images"`
-	Status      string   `json:"status"`
-	CreatedAt   int64    `json:"created_at"`
-	UpdatedAt   int64    `json:"updated_at"`
+	ID                  int64    `json:"id"`
+	Content             string   `json:"content,omitempty"`
+	ContentHTML         string   `json:"content_html,omitempty"`
+	Images              []string `json:"images"`
+	Status              string   `json:"status"`
+	CreatedAt           int64    `json:"created_at"`
+	UpdatedAt           int64    `json:"updated_at"`
+	LikeCount           int64    `json:"like_count"`
+	CommentCount        int64    `json:"comment_count"`
+	PendingCommentCount int64    `json:"pending_comment_count,omitempty"`
+	Liked               bool     `json:"liked,omitempty"`
 }
 
 // MomentInput is the writable moment shape.
@@ -167,25 +171,31 @@ type NavReorder struct {
 	ItemIDs  []int64 `json:"item_ids"`
 }
 
-// Comment is a public comment or a pending submission.
+// Comment is a public comment or a pending submission. A comment targets
+// either a post or a moment; exactly one of PostID/MomentID is set.
 type Comment struct {
-	ID        int64  `json:"id"`
-	PostID    int64  `json:"post_id"`
-	PostTitle string `json:"post_title,omitempty"`
-	PostSlug  string `json:"post_slug,omitempty"`
-	ParentID  *int64 `json:"parent_id"`
-	Name      string `json:"name"`
-	Email     string `json:"email,omitempty"`
-	Content   string `json:"content"`
-	Status    string `json:"status"`
-	IP        string `json:"ip,omitempty"`
-	UserAgent string `json:"user_agent,omitempty"`
-	CreatedAt int64  `json:"created_at"`
+	ID            int64  `json:"id"`
+	PostID        int64  `json:"post_id,omitempty"`
+	MomentID      int64  `json:"moment_id,omitempty"`
+	TargetType    string `json:"target_type,omitempty"`
+	PostTitle     string `json:"post_title,omitempty"`
+	PostSlug      string `json:"post_slug,omitempty"`
+	MomentPreview string `json:"moment_preview,omitempty"`
+	ParentID      *int64 `json:"parent_id"`
+	Name          string `json:"name"`
+	Email         string `json:"email,omitempty"`
+	Content       string `json:"content"`
+	Status        string `json:"status"`
+	IsOwner       bool   `json:"is_owner"`
+	IP            string `json:"ip,omitempty"`
+	UserAgent     string `json:"user_agent,omitempty"`
+	CreatedAt     int64  `json:"created_at"`
 }
 
 // CommentInput is a public submission.
 type CommentInput struct {
 	PostID   int64  `json:"-"`
+	MomentID int64  `json:"-"`
 	ParentID *int64 `json:"parent_id"`
 	Name     string `json:"name"`
 	Email    string `json:"email"`
