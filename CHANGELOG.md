@@ -8,6 +8,14 @@ The latest release is **v0.8.1**. An English mirror is maintained in
 [CHANGELOG.en.md](CHANGELOG.en.md); both files are used to build bilingual
 GitHub Release notes.
 
+## [Unreleased]
+
+### Added
+
+- **主题开发指南**：新增 `docs/theme-development.md`，覆盖主题目录、
+  `theme.json`、设置表单 schema、SSR/SEO 注入、前台路由和公开 API，并在
+  README 与文档首页添加入口。
+
 ## [0.8.1] - 2026-12-11
 
 ### Changed

@@ -26,6 +26,7 @@ docker run -d --name mote -p 8787:8787 -v mote-data:/data ghcr.io/usxs/mote:late
 | [配置说明](configuration.md) | 环境变量、`config.json`、目录结构 |
 | [导航与图标](navigation.md) | 折叠分组、图标优先级与兼容策略 |
 | [前端模板](frontend.md) | 同域静态前端、`config.js`、用 AI 重写前端 |
+| [主题开发](theme-development.md) | 主题目录、`theme.json`、设置表单、SSR/SEO 注入与公开 API |
 | [API](api.md) | 认证、分页、错误码、OpenAPI |
 | [更新检查](updates.md) | 更新提醒的边界与关闭方式 |
 | [开发](development.md) | 本地运行、测试、目录结构 |

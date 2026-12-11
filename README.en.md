@@ -286,6 +286,8 @@ Rules:
 - When `index.html` contains `<main id="main">`, the backend injects SSR content and SEO tags just like the default theme; without it, the file is served as a plain static page.
 - External theme assets use `no-cache`; refresh after switching or updating files. The default theme keeps long-lived caching.
 
+Full theme development guide (directory layout, `theme.json`, settings schema, SSR/SEO injection and the public API reference): [docs/theme-development.md](docs/theme-development.md).
+
 **Admin → System → Themes** lists, activates and deletes external themes, and installs `.zip` packages. A package may be the theme root or a wrapper directory containing one theme. Installation rejects Zip Slip path traversal, absolute paths, symlinks, too many files and oversized archives. Default limits: 30 MB archive, 10 MB per file, 80 MB extracted, 1000 files. Deleting the active theme falls back to the built-in default.
 
 ### Theme settings

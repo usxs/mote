@@ -4,6 +4,14 @@ All notable changes to Mote are documented here. This file mirrors
 [CHANGELOG.md](CHANGELOG.md); release notes are generated from both files so
 every GitHub Release is bilingual.
 
+## [Unreleased]
+
+### Added
+
+- **Theme development guide**: added `docs/theme-development.md` covering the
+  theme directory, `theme.json`, settings schema, SSR/SEO injection, frontend
+  routes and the public API, with links from the README and docs index.
+
 ## [0.8.1] - 2026-12-11
 
 ### Changed
