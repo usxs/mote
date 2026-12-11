@@ -3364,8 +3364,10 @@
 
     var main = el('div', 'comment-main');
     var head = el('div', 'comment-head');
-    head.append(el('span', 'comment-name', name));
-    if (comment.is_owner) head.append(ownerBadge());
+    var author = el('span', 'comment-author');
+    author.append(el('span', 'comment-name', name));
+    if (comment.is_owner) author.append(ownerBadge());
+    head.append(author);
     var time = el('time', 'comment-time', formatDateTime(comment.created_at));
     var iso = isoDate(comment.created_at);
     if (iso) time.setAttribute('datetime', iso);

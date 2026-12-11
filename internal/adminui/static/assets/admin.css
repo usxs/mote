@@ -7407,11 +7407,9 @@ a.rank-name:hover { color: var(--accent); }
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 14px;
-  height: 14px;
-  margin-left: 4px;
+  width: 13px;
+  height: 13px;
   color: var(--accent);
-  vertical-align: -2px;
   flex: none;
 }
 

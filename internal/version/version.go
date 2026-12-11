@@ -9,7 +9,7 @@ import (
 
 // These values are overridden at build time with -ldflags.
 var (
-	Version   = "0.8.2"
+	Version   = "0.8.3"
 	Commit    = "none"
 	BuildDate = "unknown"
 )
