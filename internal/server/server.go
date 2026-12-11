@@ -200,6 +200,7 @@ func (s *Server) buildHandler(adminPath string) http.Handler {
 
 	// Public read API.
 	mux.HandleFunc("GET /api/v1/site", s.handlePublicSite)
+	mux.HandleFunc("GET /api/v1/theme", s.handlePublicThemeSettings)
 	mux.HandleFunc("GET /api/v1/i18n/en", s.handleEnglishDictionary)
 	mux.HandleFunc("GET /api/v1/snapshot", s.handlePublicSnapshot)
 	mux.HandleFunc("GET /api/v1/captcha", s.handlePublicCaptcha)
@@ -295,6 +296,8 @@ func (s *Server) buildHandler(adminPath string) http.Handler {
 	mux.HandleFunc("POST /api/admin/themes/{id}/activate", s.requireAuth(s.handleAdminThemeActivate, true))
 	mux.HandleFunc("DELETE /api/admin/themes/{id}", s.requireAuth(s.handleAdminTheme, true))
 	mux.HandleFunc("GET /api/admin/themes/{id}/preview", s.requireAuth(s.handleAdminThemePreview, false))
+	mux.HandleFunc("GET /api/admin/theme-settings", s.requireAuth(s.handleAdminGetThemeSettings, false))
+	mux.HandleFunc("PUT /api/admin/theme-settings", s.requireAuth(s.handleAdminSaveThemeSettings, true))
 
 	mux.HandleFunc("GET /api/admin/probe", s.requireAuth(s.requireModule("probe", s.handleAdminProbeSettings), false))
 	mux.HandleFunc("PUT /api/admin/probe", s.requireAuth(s.requireModule("probe", s.handleAdminProbeSettings), true))

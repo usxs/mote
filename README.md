@@ -32,7 +32,7 @@ Mote 是一个 **单二进制、零构建前端、开箱即用** 的内容系统
 ### 模块、主题与友链
 
 - **内置模块开关**：友链、探针、站点监测、数据统计默认开启，可在 **后台 → 系统 → 模块管理** 单独关闭。关闭后侧边栏与前台导航入口同步隐藏，相关页面和 API 返回 404；站点监测的后台调度器会取消并等待退出，重新开启时自动恢复，不会空转。
-- **可换主题**：内置默认主题始终作为兜底；放在 `themes/<theme-id>/` 的外部主题会被自动识别。后台 **主题管理** 支持一键热切换、上传 `.zip` 安装和删除外部主题，切换无需重启。
+- **可换主题**：内置默认主题始终作为兜底；放在 `themes/<theme-id>/` 的外部主题会被自动识别。后台 **系统 → 主题管理** 在同一页支持热切换、上传 `.zip` 安装、删除外部主题以及配置当前主题的设置，切换无需重启。主题可在 `theme.json` 中声明设置表单，由该页面自动渲染。
 - **友链系统**：前台 `/links` 展示已审核友链，提供带验证码/限流/蜜罐的申请表单；后台支持按状态筛选、通过、拒绝、编辑、排序和主动新增。公开接口只返回已通过数据且不包含站长邮箱。
 - **头像降级**：友链图标为空或加载失败时，自动显示与主题一致的首字色块，支持中英文和 Emoji。
 
@@ -132,6 +132,8 @@ curl -fsSL https://raw.githubusercontent.com/usxs/mote/main/scripts/install.sh -
 安装完成后，直接在终端输入 `mote` 即可再次打开安装与维护菜单：安装/升级、卸载、修改管理员账户密码、关闭 2FA、查看状态、日志、重启和备份数据。默认安装到 `/opt/mote`，数据在 `/var/lib/mote`，服务名 `mote`；可通过 `MOTE_INSTALL_DIR`、`MOTE_DATA_DIR`、`MOTE_PORT`、`MOTE_VERSION`、`MOTE_PROXIES`、`MOTE_COMMAND` 覆盖。非交互用法见 [部署文档](docs/deployment.md#二进制--systemd不使用-docker)。
 
 如果 `raw.githubusercontent.com` 无法访问，可在地址前加加速节点前缀，例如 `https://ghproxy.net/https://raw.githubusercontent.com/usxs/mote/main/scripts/install.sh`。
+
+本地可用 `scripts/package-release.sh` 生成离线安装包。`install.sh` 会优先使用同目录的二进制，并在首次安装时把包内 `themes/` 复制到主题目录，不覆盖已有主题。
 
 ### 下载二进制
 
@@ -285,6 +287,69 @@ themes/
 - 外部主题的静态资源使用 `no-cache`，切换主题或更新文件后刷新即可生效；默认主题继续使用长缓存。
 
 在 **后台 → 系统 → 主题管理** 中可以查看、激活和删除外部主题，也可以上传 `.zip` 安装。上传包可以是主题根目录，或只包含一个主题目录的外层目录。安装会校验 Zip Slip 路径穿越、绝对路径、符号链接、文件数量和解压体积；默认限制为压缩包 30MB、单文件 10MB、解压总量 80MB、最多 1000 个文件。删除当前激活主题后自动回退到内置默认主题。
+
+### 主题设置
+
+主题可以在 `theme.json` 的 `settings` 中声明自己的设置表单，后台 **系统 → 主题管理** 会按当前主题自动渲染，无需为每个主题编写后台代码：
+
+```json
+{
+  "id": "paper",
+  "name": "Paper",
+  "version": "1.0.0",
+  "settings": [
+    {
+      "key": "home",
+      "label": "首页",
+      "description": "首页封面与文章列表。",
+      "fields": [
+        {
+          "key": "hero_title",
+          "label": "封面主标题",
+          "type": "text",
+          "default": "",
+          "max_length": 60,
+          "placeholder": "留空时使用站点名称"
+        },
+        {
+          "key": "posts_per_page",
+          "label": "每页文章数",
+          "type": "number",
+          "default": 10,
+          "min": 1,
+          "max": 50,
+          "integer": true,
+          "unit": "篇"
+        },
+        {
+          "key": "accent_color",
+          "label": "主题色",
+          "type": "color",
+          "default": "#2f6f5e"
+        }
+      ]
+    }
+  ]
+}
+```
+
+支持的字段类型：
+
+| 类型 | 说明 |
+| --- | --- |
+| `text` / `textarea` | 单行 / 多行文本，支持 `max_length`、`placeholder`、`help`；多行默认上限 5000 字符 |
+| `number` | 数字，支持 `min`、`max`、`integer` 和 `unit` |
+| `boolean` | 开关 |
+| `select` | 下拉选择，使用 `options: [{"value":"...","label":"..."}]` |
+| `url` | `http(s)` 地址或站内 `/` 路径 |
+| `color` | `#RGB` 或 `#RRGGBB` 十六进制颜色 |
+
+- 每个主题最多 20 个分组、160 个字段；字段 `key` 只能使用小写字母、数字和下划线，且以字母开头。
+分组和字段的 `label` 会直接显示在后台。
+- 外部主题的值保存在设置表的 `theme.<theme-id>.<field-key>`，由后端按 schema 校验；主题升级后失效的旧值会回退到字段默认值。
+- `GET /api/v1/theme` 返回当前主题信息和带值的设置分组，主题前端可在启动时读取并缓存到本地。
+- `GET/PUT /api/admin/theme-settings` 供后台读写；PUT 请求体为 `{"theme_id":"...","values":{...}}`，只能保存当前激活主题，切换后提交旧主题会返回 409。
+- 内置默认主题的设置也使用同一页面：列表与分页、文章封面、页脚三项会映射回原有的 `site.*` 设置，保存后既有设置接口和前台读取逻辑保持兼容。
 
 ## 通知模板与双语界面
 

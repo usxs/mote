@@ -32,7 +32,7 @@ It is for people who want to keep writing for years without maintaining a fronte
 ### Modules, themes and links
 
 - **Built-in module switches**: links, probe, site monitoring and analytics are enabled by default and can be disabled independently in **Admin → System → Modules**. Disabled modules disappear from the sidebar and public navigation, and their pages and APIs return 404. The monitoring scheduler stops in-flight checks and resumes cleanly when re-enabled.
-- **Swappable themes**: the built-in default theme is always the fallback; external themes in `themes/<theme-id>/` are discovered automatically. **Theme management** supports live switching, `.zip` installation and deletion without a restart.
+- **Swappable themes**: the built-in default theme is always the fallback; external themes in `themes/<theme-id>/` are discovered automatically. **System → Themes** combines live switching, `.zip` installation, deletion and per-theme settings on one page without a restart. Themes can declare a settings form in `theme.json`, and the page renders it automatically.
 - **Link directory**: the public `/links` page lists approved links and provides an application form protected by captcha, rate limiting and a honeypot. The admin can filter by status, approve, reject, edit, reorder and add links. Public APIs only expose approved entries and never the owner's email.
 - **Avatar fallback**: when a link icon is empty or fails to load, Mote renders a themed initial block that supports Chinese, English and emoji.
 
@@ -132,6 +132,8 @@ curl -fsSL https://raw.githubusercontent.com/usxs/mote/main/scripts/install.sh -
 After installation, run `mote` to reopen the install and maintenance menu: install/upgrade, uninstall, change the admin username/password, disable 2FA, inspect status and logs, restart, and back up data. The defaults are `/opt/mote`, `/var/lib/mote` and the `mote` systemd service; override them with `MOTE_INSTALL_DIR`, `MOTE_DATA_DIR`, `MOTE_PORT`, `MOTE_VERSION`, `MOTE_PROXIES` and `MOTE_COMMAND`. See the [deployment guide](docs/deployment.md#二进制--systemd不使用-docker) for non-interactive usage.
 
 If `raw.githubusercontent.com` is unreachable, prefix the URL with a proxy such as `https://ghproxy.net/`.
+
+Run `scripts/package-release.sh` locally to build offline packages. `install.sh` prefers a binary next to it and copies bundled `themes/` into the theme directory on first install without overwriting existing themes.
 
 ### Binary
 
@@ -285,6 +287,68 @@ Rules:
 - External theme assets use `no-cache`; refresh after switching or updating files. The default theme keeps long-lived caching.
 
 **Admin → System → Themes** lists, activates and deletes external themes, and installs `.zip` packages. A package may be the theme root or a wrapper directory containing one theme. Installation rejects Zip Slip path traversal, absolute paths, symlinks, too many files and oversized archives. Default limits: 30 MB archive, 10 MB per file, 80 MB extracted, 1000 files. Deleting the active theme falls back to the built-in default.
+
+### Theme settings
+
+A theme can declare its own settings form under `settings` in `theme.json`. **System → Themes** renders it for the active theme, so no theme-specific admin code is required:
+
+```json
+{
+  "id": "paper",
+  "name": "Paper",
+  "version": "1.0.0",
+  "settings": [
+    {
+      "key": "home",
+      "label": "Home",
+      "description": "Hero and post list on the home page.",
+      "fields": [
+        {
+          "key": "hero_title",
+          "label": "Hero title",
+          "type": "text",
+          "default": "",
+          "max_length": 60,
+          "placeholder": "Falls back to the site name"
+        },
+        {
+          "key": "posts_per_page",
+          "label": "Posts per page",
+          "type": "number",
+          "default": 10,
+          "min": 1,
+          "max": 50,
+          "integer": true,
+          "unit": "posts"
+        },
+        {
+          "key": "accent_color",
+          "label": "Accent color",
+          "type": "color",
+          "default": "#2f6f5e"
+        }
+      ]
+    }
+  ]
+}
+```
+
+Supported field types:
+
+| Type | Notes |
+| --- | --- |
+| `text` / `textarea` | Single-line / multi-line text with `max_length`, `placeholder`, `help`; textarea defaults to 5000 characters |
+| `number` | Number with optional `min`, `max`, `integer` and `unit` |
+| `boolean` | Toggle |
+| `select` | Dropdown using `options: [{"value":"...","label":"..."}]` |
+| `url` | `http(s)` URL or site-relative `/` path |
+| `color` | `#RGB` or `#RRGGBB` hex color |
+
+- A theme may declare up to 20 groups and 160 fields. Field keys use lowercase letters, digits and underscores and must start with a letter; group and field labels are shown in the admin.
+- External theme values are stored as `theme.<theme-id>.<field-key>` in the settings table and validated against the schema. Values that become invalid after a theme update fall back to the field default.
+- `GET /api/v1/theme` returns the active theme and its groups with values, so the theme frontend can load and cache them at boot.
+- `GET/PUT /api/admin/theme-settings` reads and writes the form. The PUT body is `{"theme_id":"...","values":{...}}` and only accepts the active theme; a stale theme ID returns 409.
+- The built-in default theme uses the same page. Its list/pagination, cover and footer fields map back to the existing `site.*` settings, so existing settings APIs and frontend readers stay compatible.
 
 ## Notification templates and bilingual UI
 

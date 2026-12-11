@@ -6,6 +6,7 @@ import {
   formatDateTime, formatDate, formatNumber, formatRelative, statusBadge, statusLabel,
   isHttpUrl, setButtonBusy, textInput, truncate,
 } from './core.js?v=0.5.0';
+import { themeSettingsPage } from './system.js?v=0.6.6';
 
 /* ------------------------------------------------------------------ */
 /* Shared bits                                                         */
@@ -797,7 +798,7 @@ function themePreview(theme) {
     h('span', { class: 'theme-fallback-label' }, theme.external ? '外部主题' : '内置默认'));
 }
 
-export async function themesPage() {
+export async function themesPage({ ctx }) {
   const root = h('div', { class: 'page-stack' }, loadingState('正在扫描主题目录…'));
   const fileInput = h('input', { type: 'file', accept: '.zip,application/zip', class: 'input' });
   const uploadBtn = button('上传并安装', { icon: 'upload', variant: 'primary' });
@@ -865,8 +866,10 @@ export async function themesPage() {
         }
       };
 
+      const settings = await themeSettingsPage({ ctx, embedded: true });
       root.replaceChildren(
-        card('主题管理', '主题按目录存放，切换立即生效。内置默认主题始终作为兜底，不会因外部主题损坏而无法启动。', grid),
+        card('主题', '主题按目录存放，切换立即生效。内置默认主题始终作为兜底，不会因外部主题损坏而无法启动。', grid),
+        settings,
         card('安装外部主题', '上传 .zip 包，根目录或单层包装目录中需包含 theme.json 与 index.html；服务端已做 Zip Slip 路径穿越校验。', [
           h('div', { class: 'theme-upload' }, field('主题包', fileInput), uploadBtn),
           h('pre', { class: 'code-block' }, `{\n  "id": "paper",\n  "name": "Paper",\n  "version": "1.0.0",\n  "author": "you",\n  "description": "A quiet reading theme.",\n  "preview": "preview.png"\n}`),
@@ -902,7 +905,7 @@ export const insightRoutes = [
     nav: 'modules', render: modulesPage,
   },
   {
-    path: ['themes'], title: '主题管理', subtitle: '热切换与安装外部主题',
+    path: ['themes'], title: '主题管理', subtitle: '切换、安装主题并配置当前主题',
     nav: 'themes', render: themesPage,
   },
 ];

@@ -2236,6 +2236,7 @@ iOS 通常不需要写设置；读取 `GET /api/v1/site` 即可获得公开配�
 | `GET` | `/api/v1/openapi.yaml` | OpenAPI 文档（不完整） |
 | `GET` | `/api/v1/ai-prompt` | AI 提示 JSON |
 | `GET` | `/api/v1/ai-prompt.md` | AI 提示 Markdown |
+| `GET` | `/api/v1/theme` | 当前主题信息及其设置分组、字段和值 |
 | `GET` | `/api/v1/links` | 友链列表（受 links 模块控制） |
 | `POST` | `/api/v1/links/apply` | 友链申请（受 links 模块控制） |
 | `GET` | `/api/v1/probe` | 探针数据（受 probe 模块控制） |

@@ -694,9 +694,6 @@ export async function settingsPage({ ctx }) {
   const siteURLField = field('站点域名', siteURLInput, {
     hint: '用于 canonical、RSS、分享链接和 WebAuthn；只填写协议、域名与端口，不要包含路径。',
   });
-  const footerInput = textInput(site.footer || '', { maxlength: '200' });
-  const copyrightInput = textInput(site.copyright || '', { maxlength: '200', placeholder: '© 2026 Mote' });
-  const icpInput = textInput(site.icp || '', { maxlength: '80' });
   const analyticsInput = h('textarea', {
     class: 'input',
     rows: 4,
@@ -718,22 +715,6 @@ export async function settingsPage({ ctx }) {
     option('numeric', '数字验证码', site.comments_captcha_type === 'numeric'),
     option('alphanumeric', '字母数字验证码', site.comments_captcha_type === 'alphanumeric'),
     option('turnstile', 'Cloudflare Turnstile', site.comments_captcha_type === 'turnstile'));
-  const postsPerPage = h('input', {
-    class: 'input', type: 'number', min: '1', max: '50', step: '1',
-    value: String(site.posts_per_page || 10),
-  });
-  const archivePerPage = h('input', {
-    class: 'input', type: 'number', min: '1', max: '100', step: '1',
-    value: String(site.archive_per_page || 30),
-  });
-  const categoryPerPage = h('input', {
-    class: 'input', type: 'number', min: '1', max: '100', step: '1',
-    value: String(site.category_per_page || 10),
-  });
-  const tagPerPage = h('input', {
-    class: 'input', type: 'number', min: '1', max: '100', step: '1',
-    value: String(site.tag_per_page || 10),
-  });
   const slugStrategy = h('select', { class: 'input' },
     option('title', '标题别名（默认）', (site.slug_strategy || 'title') === 'title'),
     option('date', '日期 + 标题', site.slug_strategy === 'date'),
@@ -743,20 +724,6 @@ export async function settingsPage({ ctx }) {
     placeholder: '每行一个 IP，例如：\n203.0.113.7\n198.51.100.0/24',
   }, site.blocked_ips || '');
   const timezone = timezoneField(site.timezone);
-  const defaultCover = checkboxField('开启默认封面图', Boolean(site.default_cover), {
-    hint: '开启后，没有自定义封面的文章会自动使用预设封面；已有封面不受影响。',
-  });
-  const defaultCoverGallery = h('div', { class: 'cover-preset-grid' },
-    [1, 2, 3].map((index) => h('figure', { class: 'cover-preset' },
-      h('img', {
-        src: `/assets/covers/cover-${index}.svg`,
-        alt: `预设封面 ${index}`,
-        loading: 'lazy',
-      }),
-      h('figcaption', {}, `预设封面 ${index}`))));
-  const defaultCoverSection = h('div', { class: 'cover-preset-section' },
-    h('p', { class: 'field-hint' }, '当前内置的预设封面，按文章自动轮换使用：'),
-    defaultCoverGallery);
 
   /* SEO and indexing. Empty values fall back to the site title/description so
      an existing instance keeps working without configuring anything. */
@@ -863,21 +830,23 @@ export async function settingsPage({ ctx }) {
       language: languageSelect.value,
       private: privateField.control.checked,
       site_url: siteURLInput.value.trim(),
-      footer: footerInput.value.trim(),
-      copyright: copyrightInput.value.trim(),
-      icp: icpInput.value.trim(),
+      /* Theme-owned fields are edited on the 主题管理 screen. Keep the loaded
+         values here so saving basic settings never clears them. */
+      footer: site.footer || '',
+      copyright: site.copyright || '',
+      icp: site.icp || '',
       analytics: analyticsInput.value.trim(),
       cors_origins: corsInput.value.trim(),
       comments_enabled: commentsEnabled.control.checked,
       comments_moderation: commentsModeration.control.checked,
       comments_captcha: captchaEnabled.control.checked,
       comments_captcha_type: captchaType.value,
-      posts_per_page: Number(postsPerPage.value),
-      archive_per_page: Number(archivePerPage.value),
-      category_per_page: Number(categoryPerPage.value),
-      tag_per_page: Number(tagPerPage.value),
+      posts_per_page: Number(site.posts_per_page) || 10,
+      archive_per_page: Number(site.archive_per_page) || 30,
+      category_per_page: Number(site.category_per_page) || 10,
+      tag_per_page: Number(site.tag_per_page) || 10,
       slug_strategy: slugStrategy.value,
-      default_cover: defaultCover.control.checked,
+      default_cover: Boolean(site.default_cover),
       timezone: timezone.input.value.trim(),
       blocked_ips: blockedIPsInput.value.trim(),
       seo: {
@@ -1056,18 +1025,10 @@ export async function settingsPage({ ctx }) {
     field('统计代码', analyticsInput, { hint: '原样注入到公开页面，请只粘贴可信代码。' }),
   ], '基本设置已保存');
 
-  const postsForm = siteFormCard('文章设置', '列表分页与文章链接别名。', [
-    h('div', { class: 'form-grid' },
-      field('首页每页文章数', postsPerPage, { hint: '1 – 50。' }),
-      field('归档页每页条数', archivePerPage, { hint: '1 – 100。' })),
-    h('div', { class: 'form-grid' },
-      field('分类页每页条数', categoryPerPage, { hint: '1 – 100。' }),
-      field('标签页每页条数', tagPerPage, { hint: '1 – 100。' })),
+  const postsForm = siteFormCard('文章链接', '文章别名的生成方式。列表分页和默认封面已移至「主题管理」。', [
     field('别名生成策略', slugStrategy, {
       hint: '仅在新建文章未填写别名时生效；已有链接不会改变。',
     }),
-    defaultCover,
-    defaultCoverSection,
   ], '文章设置已保存');
 
   const statsForm = siteFormCard('数据统计', '由后端代理 Umami API，凭证不会发送到公开前台。未配置时数据看板会优雅降级。', [
@@ -1096,12 +1057,6 @@ export async function settingsPage({ ctx }) {
       })),
   ], '评论设置已保存');
 
-  const brandForm = siteFormCard('品牌信息', '页脚、版权和备案信息。', [
-    field('页脚信息', footerInput, { hint: '显示在页脚站点简介之后，可留空。' }),
-    field('版权信息', copyrightInput, { hint: '例如 © 2026 Mote，可留空。' }),
-    field('ICP 备案号', icpInput, { hint: '展示在前台页脚，可留空。' }),
-  ], '品牌信息已保存');
-
   const seoForm = siteFormCard('SEO 与索引', '搜索引擎、社交分享和站点验证。未填写的项目会自动回退到站点标题、描述和 Logo。', [
     h('h3', { class: 'form-section-title' }, '基础 SEO'),
     field('默认 SEO 标题', seoTitleInput, { hint: '首页与未单独设置标题的页面使用；留空则使用站点标题。' }),
@@ -1127,7 +1082,6 @@ export async function settingsPage({ ctx }) {
   const generalPanel = h('div', { class: 'settings-tab-panel' }, basicForm);
   const postsPanel = h('div', { class: 'settings-tab-panel', hidden: true }, postsForm);
   const commentsPanel = h('div', { class: 'settings-tab-panel', hidden: true }, commentsForm);
-  const brandPanel = h('div', { class: 'settings-tab-panel', hidden: true }, brandForm);
   const seoPanel = h('div', { class: 'settings-tab-panel', hidden: true }, seoForm);
   const statsPanel = h('div', { class: 'settings-tab-panel', hidden: true }, statsForm);
 
@@ -2488,7 +2442,6 @@ export async function settingsPage({ ctx }) {
     { label: '基本设置', panel: generalPanel },
     { label: '文章设置', panel: postsPanel },
     { label: '评论设置', panel: commentsPanel },
-    { label: '品牌信息', panel: brandPanel },
     { label: 'SEO 设置', panel: seoPanel },
     { label: '数据统计', panel: statsPanel },
     { label: '安全设置', panel: securityPanel },
@@ -2540,6 +2493,154 @@ export async function settingsPage({ ctx }) {
 }
 
 /* ------------------------------------------------------------------ */
+/* Theme settings                                                      */
+/* ------------------------------------------------------------------ */
+
+function themeSettingControl(spec, value) {
+  const type = String(spec.type || 'text');
+  if (type === 'boolean') {
+    const control = checkboxField(spec.label, Boolean(value), { hint: spec.help || '' });
+    return { spec, kind: 'boolean', control, wrap: control };
+  }
+  if (type === 'select') {
+    const select = h('select', { class: 'input' },
+      ...(Array.isArray(spec.options) ? spec.options : []).map((opt) => option(
+        String(opt.value), String(opt.label || opt.value), String(opt.value) === String(value ?? ''))));
+    return { spec, kind: 'select', control: select, wrap: field(spec.label, select, { hint: spec.help || '' }) };
+  }
+  if (type === 'textarea') {
+    const area = h('textarea', {
+      class: 'input', rows: 4,
+      maxlength: spec.max_length ? String(spec.max_length) : undefined,
+      placeholder: spec.placeholder || '',
+    }, value == null ? '' : String(value));
+    return { spec, kind: 'text', control: area, wrap: field(spec.label, area, { hint: spec.help || '' }) };
+  }
+  const input = h('input', {
+    class: 'input',
+    type: type === 'number' ? 'number' : (type === 'url' ? 'url' : 'text'),
+    value: value == null ? '' : String(value),
+    placeholder: spec.placeholder || '',
+    min: spec.min == null ? undefined : String(spec.min),
+    max: spec.max == null ? undefined : String(spec.max),
+    step: type === 'number' ? (spec.integer ? '1' : 'any') : undefined,
+    maxlength: spec.max_length ? String(spec.max_length) : undefined,
+    spellcheck: type === 'url' ? 'false' : undefined,
+    autocomplete: 'off',
+  });
+  let hint = spec.help || '';
+  if (spec.unit) hint = hint ? `${hint} 单位：${spec.unit}` : `单位：${spec.unit}`;
+  return { spec, kind: type === 'number' ? 'number' : 'text', control: input, wrap: field(spec.label, input, { hint }) };
+}
+
+function themeSettingValue(control) {
+  if (control.kind === 'boolean') return control.control.control.checked;
+  if (control.kind === 'number') {
+    const raw = control.control.value.trim();
+    if (raw === '') throw new Error(`请填写「${control.spec.label}」。`);
+    const value = Number(raw);
+    if (!Number.isFinite(value)) throw new Error(`「${control.spec.label}」必须是数字。`);
+    return value;
+  }
+  return control.control.value.trim();
+}
+
+export async function themeSettingsPage({ ctx, embedded = false } = {}) {
+  let payload;
+  try {
+    const res = await api('/api/admin/theme-settings');
+    payload = res.data || {};
+  } catch (err) {
+    return h('div', { class: 'page-stack' }, errorState(err, () => ctx && ctx.reload && ctx.reload()));
+  }
+  const theme = payload.theme || {};
+  const groups = Array.isArray(payload.groups) ? payload.groups : [];
+
+  const themeBody = h('div', { class: 'theme-body' },
+    h('div', { class: 'theme-title-row' },
+      h('h3', { class: 'theme-name' }, theme.name || theme.id || '未知主题'),
+      h('span', { class: 'chip chip-accent' }, '当前使用'),
+      theme.external ? h('span', { class: 'chip chip-muted' }, '外部主题') : h('span', { class: 'chip chip-muted' }, '内置')),
+    h('p', { class: 'theme-desc' }, theme.description || '该主题没有提供描述。'),
+    h('p', { class: 'theme-meta' },
+      `v${theme.version || '1.0.0'}`,
+      theme.author ? ` · ${theme.author}` : '',
+      theme.id ? ` · ${theme.id}` : ''));
+  const header = sectionCard('当前主题', {
+    description: '这里的设置只作用于当前启用的主题。切换主题后，各主题的设置会分别保留。',
+    actions: linkButton('主题管理', '#/themes', { icon: 'sun' }),
+    body: themeBody,
+  });
+
+  const cards = groups.map((group) => {
+    const controls = (Array.isArray(group.fields) ? group.fields : [])
+      .map((spec) => themeSettingControl(spec, spec.value));
+    if (!controls.length) return null;
+    const error = h('div', { class: 'form-error', role: 'alert', hidden: true });
+    const save = button('保存设置', { variant: 'primary', icon: 'check', type: 'submit' });
+    const form = h('form', { class: 'form-stack', novalidate: true, onSubmit: async (event) => {
+      event.preventDefault();
+      error.hidden = true;
+      let values;
+      try {
+        values = {};
+        for (const control of controls) values[control.spec.key] = themeSettingValue(control);
+      } catch (err) {
+        error.textContent = err.message;
+        error.hidden = false;
+        return;
+      }
+      setButtonBusy(save, true, '保存中…');
+      try {
+        const out = await api('/api/admin/theme-settings', {
+          method: 'PUT',
+          body: { theme_id: theme.id, values },
+        });
+        // Reflect server-side normalization in the visible controls.
+        const savedGroups = (out.data && out.data.groups) || [];
+        for (const savedGroup of savedGroups) {
+          for (const savedField of savedGroup.fields || []) {
+            const control = controls.find((item) => item.spec.key === savedField.key);
+            if (!control) continue;
+            if (control.kind === 'boolean') control.control.control.checked = Boolean(savedField.value);
+            else control.control.value = savedField.value == null ? '' : String(savedField.value);
+          }
+        }
+        toast('主题设置已保存', 'success');
+        flashButtonSuccess(save, '已保存', 1100);
+      } catch (err) {
+        error.textContent = err.message;
+        error.hidden = false;
+        toast(err.message, 'error');
+      } finally {
+        if (!save.classList.contains('is-success')) setButtonBusy(save, false);
+      }
+    } },
+      error,
+      ...controls.map((control) => control.wrap),
+      h('div', { class: 'form-actions' }, save));
+    return sectionCard(embedded ? `主题设置 · ${group.label || '未命名分组'}` : (group.label || '主题设置'), {
+      description: group.description || '',
+      body: form,
+      className: 'theme-settings-group',
+    });
+  }).filter(Boolean);
+
+  if (!cards.length) {
+    cards.push(sectionCard('主题设置', {
+      description: '该主题没有声明可配置项。',
+      body: emptyState({
+        icon: 'sliders',
+        title: '没有主题设置',
+        description: '主题作者可以在 theme.json 的 settings 字段中声明配置表单。',
+      }),
+    }));
+  }
+
+  return h('div', { class: 'page-stack' }, embedded ? null : header, ...cards);
+}
+
+/* ------------------------------------------------------------------ */
 /* Routes                                                              */
 /* ------------------------------------------------------------------ */
 
@@ -2561,7 +2662,7 @@ export const systemRoutes = [
   {
     path: ['settings'],
     title: '设置',
-    subtitle: '站点、内容、品牌、安全与通知',
+    subtitle: '站点、内容、安全与通知',
     nav: 'settings',
     render: settingsPage,
   },

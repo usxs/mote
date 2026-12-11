@@ -38,6 +38,10 @@ THEMES_DIR="${INSTALL_DIR}/themes"
 SERVICE_FILE="/etc/systemd/system/${SERVICE}.service"
 VERSION="${MOTE_VERSION:-latest}"
 EXPECTED_SHA256="${MOTE_SHA256:-}"
+SCRIPT_DIR=""
+if [ -n "${BASH_SOURCE[0]:-}" ] && [ -f "${BASH_SOURCE[0]}" ]; then
+  SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+fi
 
 if [ -t 1 ]; then
   C_RESET=$'\033[0m'
@@ -83,6 +87,8 @@ Mote 安装脚本（Linux + systemd）
   MOTE_PORT          监听端口，默认 8787
   MOTE_PROXIES       GitHub 代理列表，空格分隔
   MOTE_SHA256        可选，下载文件的 SHA-256，用于手工校验
+  MOTE_LOCAL_BINARY  可选，使用本地二进制而不是从 GitHub 下载
+  MOTE_THEMES_SOURCE 可选，安装时复制该目录下尚未安装的主题
   MOTE_BACKUP_DIR    backup 命令的保存目录，默认 /root（不可写时用 /tmp）
   MOTE_COMMAND       快捷命令路径，默认 /usr/local/bin/mote
 EOF
@@ -109,6 +115,8 @@ need_root() {
       MOTE_LISTEN="$LISTEN" \
       MOTE_PROXIES="${MOTE_PROXIES:-}" \
       MOTE_SHA256="$EXPECTED_SHA256" \
+      MOTE_LOCAL_BINARY="${MOTE_LOCAL_BINARY:-}" \
+      MOTE_THEMES_SOURCE="${MOTE_THEMES_SOURCE:-}" \
       MOTE_BACKUP_DIR="${MOTE_BACKUP_DIR:-}" \
       MOTE_COMMAND="$MOTE_COMMAND" \
       bash "$0" "$@"
@@ -266,6 +274,19 @@ fetch_url() {
 download_mote() {
   local dest=$1
   local direct proxies proxy url
+  local local_bin="${MOTE_LOCAL_BINARY:-}"
+  if [ -z "$local_bin" ] && [ -n "$SCRIPT_DIR" ]; then
+    local_bin="${SCRIPT_DIR}/${ASSET}"
+  fi
+  if [ -n "$local_bin" ] && [ -f "$local_bin" ]; then
+    info "使用本地安装包 ${local_bin} ..."
+    cp "$local_bin" "$dest"
+    if validate_binary "$dest"; then
+      ok "本地二进制校验通过"
+      return 0
+    fi
+    warn "本地二进制不可用，回退到 GitHub 下载"
+  fi
   if [ "$VERSION" = "latest" ]; then
     direct="https://github.com/${REPO}/releases/latest/download/${ASSET}"
   else
@@ -306,8 +327,28 @@ download_mote() {
   return 1
 }
 
+seed_bundled_themes() {
+  local source="${MOTE_THEMES_SOURCE:-}"
+  if [ -z "$source" ] && [ -n "$SCRIPT_DIR" ] && [ -d "${SCRIPT_DIR}/themes" ]; then
+    source="${SCRIPT_DIR}/themes"
+  fi
+  [ -n "$source" ] && [ -d "$source" ] || return 0
+  local src name target
+  for src in "$source"/*; do
+    [ -d "$src" ] || continue
+    name="$(basename "$src")"
+    target="${THEMES_DIR}/${name}"
+    if [ -e "$target" ]; then
+      continue
+    fi
+    info "安装随包主题 ${name} ..."
+    cp -R "$src" "$target"
+  done
+}
+
 write_service() {
   mkdir -p "$INSTALL_DIR" "$THEMES_DIR" "$DATA_DIR"
+  seed_bundled_themes
   chown -R "$RUN_USER:$RUN_GROUP" "$THEMES_DIR" "$DATA_DIR"
   chmod 0750 "$DATA_DIR" "$THEMES_DIR"
   cat > "$SERVICE_FILE" <<EOF

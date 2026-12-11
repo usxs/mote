@@ -4,9 +4,29 @@ All notable changes to Mote are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project aims
 to use [Semantic Versioning](https://semver.org/).
 
-The latest release is **v0.7.1**. An English mirror is maintained in
+The latest release is **v0.8.0**. An English mirror is maintained in
 [CHANGELOG.en.md](CHANGELOG.en.md); both files are used to build bilingual
 GitHub Release notes.
+
+## [0.8.0] - 2026-12-11
+
+### Added
+
+- **主题设置**：主题可在 `theme.json` 中声明 `settings` 表单，后台「系统 →
+  主题管理」会按当前主题自动渲染分组、字段说明和保存操作；支持文本、长文本、
+  数字、开关、下拉、URL 与颜色字段，并由后端统一校验。主题设置通过
+  `GET /api/v1/theme` 暴露给主题前端，后台通过
+  `GET/PUT /api/admin/theme-settings` 读写。
+
+### Changed
+
+- 后台「主题管理」与「主题设置」合并为同一页：主题列表、安装、切换和当前
+  主题设置集中管理，侧边栏只保留一个「主题管理」入口。
+- 默认主题的列表分页、默认封面和页脚信息从「设置」中的分散位置移到
+  「系统 → 主题管理」；内置默认主题仍映射回原有 `site.*` 字段，保存后与
+  既有设置接口完全兼容。
+- `scripts/install.sh` 支持使用同目录的本地二进制和 `themes/` 目录；
+  `scripts/package-release.sh` 可生成本地离线安装包及主题 zip，便于离线部署。
 
 ## [0.7.1] - 2026-12-11
 

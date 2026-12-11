@@ -27,7 +27,13 @@ const (
 	maxThemeFileSize = 10 << 20
 	maxThemeTotal    = 80 << 20
 	maxThemeFiles    = 1000
+
+	maxSettingGroups = 20
+	maxSettingFields = 160
+	maxSettingOpts   = 50
 )
+
+var settingKeyPattern = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
 
 var (
 	ErrNotFound     = errors.New("theme not found")
@@ -37,16 +43,49 @@ var (
 	idPattern       = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
 )
 
+// SettingOption is one choice in a select setting.
+type SettingOption struct {
+	Label string `json:"label"`
+	Value string `json:"value"`
+}
+
+// Setting describes one configurable field exposed by a theme's settings page.
+// Defaults are decoded as any so themes can use booleans and numbers without
+// stringly-typed conversions on the client.
+type Setting struct {
+	Key         string          `json:"key"`
+	Label       string          `json:"label"`
+	Type        string          `json:"type"`
+	Default     any             `json:"default,omitempty"`
+	Placeholder string          `json:"placeholder,omitempty"`
+	Help        string          `json:"help,omitempty"`
+	Options     []SettingOption `json:"options,omitempty"`
+	Min         *float64        `json:"min,omitempty"`
+	Max         *float64        `json:"max,omitempty"`
+	MaxLength   int             `json:"max_length,omitempty"`
+	Integer     bool            `json:"integer,omitempty"`
+	Unit        string          `json:"unit,omitempty"`
+}
+
+// SettingGroup groups related theme settings under one card.
+type SettingGroup struct {
+	Key         string    `json:"key"`
+	Label       string    `json:"label"`
+	Description string    `json:"description,omitempty"`
+	Fields      []Setting `json:"fields"`
+}
+
 // Theme describes one installed theme.
 type Theme struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	Version     string `json:"version"`
-	Author      string `json:"author"`
-	Description string `json:"description"`
-	Preview     string `json:"preview"`
-	External    bool   `json:"external"`
-	Path        string `json:"-"`
+	ID          string         `json:"id"`
+	Name        string         `json:"name"`
+	Version     string         `json:"version"`
+	Author      string         `json:"author"`
+	Description string         `json:"description"`
+	Preview     string         `json:"preview"`
+	Settings    []SettingGroup `json:"settings,omitempty"`
+	External    bool           `json:"external"`
+	Path        string         `json:"-"`
 }
 
 // Manager owns the external themes directory.
@@ -312,7 +351,155 @@ func readTheme(dir string) (Theme, error) {
 	if t.Version == "" {
 		t.Version = "1.0.0"
 	}
+	if err := normalizeSettings(t.Settings); err != nil {
+		return Theme{}, err
+	}
 	return t, nil
+}
+
+var themeSettingTypes = map[string]bool{
+	"text": true, "textarea": true, "number": true, "boolean": true,
+	"select": true, "url": true, "color": true,
+}
+
+// normalizeSettings validates the declarative settings form shipped in
+// theme.json. Keeping this in the theme manager means a broken schema never
+// reaches the admin UI or the public settings endpoint.
+func normalizeSettings(groups []SettingGroup) error {
+	if len(groups) > maxSettingGroups {
+		return fmt.Errorf("%w: 设置分组不能超过 %d 个", ErrInvalidTheme, maxSettingGroups)
+	}
+	groupKeys := map[string]bool{}
+	fieldKeys := map[string]bool{}
+	fieldCount := 0
+	for gi := range groups {
+		g := &groups[gi]
+		g.Key = strings.TrimSpace(g.Key)
+		g.Label = strings.TrimSpace(g.Label)
+		g.Description = strings.TrimSpace(g.Description)
+		if !settingKeyPattern.MatchString(g.Key) || groupKeys[g.Key] {
+			return fmt.Errorf("%w: 设置分组 key 无效或重复", ErrInvalidTheme)
+		}
+		if g.Label == "" || len([]rune(g.Label)) > 80 {
+			return fmt.Errorf("%w: 设置分组标题不能为空且不能超过 80 个字符", ErrInvalidTheme)
+		}
+		if len([]rune(g.Description)) > 300 {
+			return fmt.Errorf("%w: 设置分组描述不能超过 300 个字符", ErrInvalidTheme)
+		}
+		groupKeys[g.Key] = true
+		if len(g.Fields) == 0 {
+			return fmt.Errorf("%w: 设置分组 %s 没有字段", ErrInvalidTheme, g.Key)
+		}
+		for fi := range g.Fields {
+			f := &g.Fields[fi]
+			fieldCount++
+			f.Key = strings.TrimSpace(f.Key)
+			f.Label = strings.TrimSpace(f.Label)
+			f.Placeholder = strings.TrimSpace(f.Placeholder)
+			f.Help = strings.TrimSpace(f.Help)
+			f.Type = strings.ToLower(strings.TrimSpace(f.Type))
+			f.Unit = strings.TrimSpace(f.Unit)
+			if !settingKeyPattern.MatchString(f.Key) || fieldKeys[f.Key] {
+				return fmt.Errorf("%w: 设置字段 key 无效或重复: %s", ErrInvalidTheme, f.Key)
+			}
+			if f.Label == "" || len([]rune(f.Label)) > 80 {
+				return fmt.Errorf("%w: 设置字段 %s 标题无效", ErrInvalidTheme, f.Key)
+			}
+			if !themeSettingTypes[f.Type] {
+				return fmt.Errorf("%w: 设置字段 %s 类型无效", ErrInvalidTheme, f.Key)
+			}
+			if len([]rune(f.Help)) > 400 || len([]rune(f.Placeholder)) > 200 || len([]rune(f.Unit)) > 20 {
+				return fmt.Errorf("%w: 设置字段 %s 文案过长", ErrInvalidTheme, f.Key)
+			}
+			if f.MaxLength < 0 || f.MaxLength > 20000 {
+				return fmt.Errorf("%w: 设置字段 %s max_length 无效", ErrInvalidTheme, f.Key)
+			}
+			if f.Min != nil && f.Max != nil && *f.Min > *f.Max {
+				return fmt.Errorf("%w: 设置字段 %s min 不能大于 max", ErrInvalidTheme, f.Key)
+			}
+			if f.Type == "select" {
+				if len(f.Options) == 0 || len(f.Options) > maxSettingOpts {
+					return fmt.Errorf("%w: 设置字段 %s 选项数量无效", ErrInvalidTheme, f.Key)
+				}
+				seen := map[string]bool{}
+				for oi := range f.Options {
+					f.Options[oi].Label = strings.TrimSpace(f.Options[oi].Label)
+					f.Options[oi].Value = strings.TrimSpace(f.Options[oi].Value)
+					if f.Options[oi].Label == "" || f.Options[oi].Value == "" || seen[f.Options[oi].Value] {
+						return fmt.Errorf("%w: 设置字段 %s 选项无效", ErrInvalidTheme, f.Key)
+					}
+					seen[f.Options[oi].Value] = true
+				}
+			} else if len(f.Options) > 0 {
+				return fmt.Errorf("%w: 设置字段 %s 只有 select 可以声明选项", ErrInvalidTheme, f.Key)
+			}
+			normalized, err := normalizeSettingDefault(*f)
+			if err != nil {
+				return err
+			}
+			f.Default = normalized
+			fieldKeys[f.Key] = true
+		}
+	}
+	if fieldCount > maxSettingFields {
+		return fmt.Errorf("%w: 设置字段不能超过 %d 个", ErrInvalidTheme, maxSettingFields)
+	}
+	return nil
+}
+
+func normalizeSettingDefault(f Setting) (any, error) {
+	switch f.Type {
+	case "boolean":
+		if f.Default == nil {
+			return false, nil
+		}
+		v, ok := f.Default.(bool)
+		if !ok {
+			return nil, fmt.Errorf("%w: 设置字段 %s 的默认值必须是布尔值", ErrInvalidTheme, f.Key)
+		}
+		return v, nil
+	case "number":
+		if f.Default == nil {
+			return float64(0), nil
+		}
+		v, ok := f.Default.(float64)
+		if !ok {
+			return nil, fmt.Errorf("%w: 设置字段 %s 的默认值必须是数字", ErrInvalidTheme, f.Key)
+		}
+		if f.Integer {
+			v = float64(int64(v))
+		}
+		if f.Min != nil && v < *f.Min {
+			v = *f.Min
+		}
+		if f.Max != nil && v > *f.Max {
+			v = *f.Max
+		}
+		return v, nil
+	case "select":
+		if f.Default == nil || f.Default == "" {
+			return f.Options[0].Value, nil
+		}
+		v, ok := f.Default.(string)
+		if !ok {
+			return nil, fmt.Errorf("%w: 设置字段 %s 的默认值必须是字符串", ErrInvalidTheme, f.Key)
+		}
+		for _, opt := range f.Options {
+			if opt.Value == v {
+				return v, nil
+			}
+		}
+		return nil, fmt.Errorf("%w: 设置字段 %s 的默认值不在选项中", ErrInvalidTheme, f.Key)
+	default:
+		if f.Default == nil {
+			return "", nil
+		}
+		v, ok := f.Default.(string)
+		if !ok {
+			return nil, fmt.Errorf("%w: 设置字段 %s 的默认值必须是字符串", ErrInvalidTheme, f.Key)
+		}
+		return v, nil
+	}
 }
 
 // PreviewFile resolves a theme preview image and keeps it inside the theme dir.

@@ -4,6 +4,30 @@ All notable changes to Mote are documented here. This file mirrors
 [CHANGELOG.md](CHANGELOG.md); release notes are generated from both files so
 every GitHub Release is bilingual.
 
+## [0.8.0] - 2026-12-11
+
+### Added
+
+- **Theme settings**: themes can declare a `settings` form in `theme.json`.
+  **System → Themes** renders groups, field help and save actions for the
+  active theme, with text, textarea, number, boolean, select, URL and color
+  fields validated by the backend. Settings are exposed to theme frontends via
+  `GET /api/v1/theme` and managed in the admin via
+  `GET/PUT /api/admin/theme-settings`.
+
+### Changed
+
+- **Theme management** and **Theme settings** are now one admin page: theme
+  listing, installation, switching and active-theme settings live together,
+  and the sidebar keeps a single **Theme management** entry.
+- Default-theme list pagination, default cover and footer fields moved from
+  scattered positions under **Settings** to **System → Themes**. The built-in
+  default theme still maps these values back to the existing `site.*` fields,
+  so all settings APIs remain compatible.
+- `scripts/install.sh` can use a local binary and `themes/` directory next to
+  the script. `scripts/package-release.sh` builds local offline installer
+  bundles and installable theme zip packages.
+
 ## [0.7.1] - 2026-12-11
 
 ### Fixed
