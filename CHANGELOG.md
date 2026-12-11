@@ -4,7 +4,7 @@ All notable changes to Mote are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project aims
 to use [Semantic Versioning](https://semver.org/).
 
-The latest release is **v0.8.5**. An English mirror is maintained in
+The latest release is **v0.8.6**. An English mirror is maintained in
 [CHANGELOG.en.md](CHANGELOG.en.md); both files are used to build bilingual
 GitHub Release notes.
 
@@ -15,6 +15,12 @@ GitHub Release notes.
 - **主题开发指南**：新增 `docs/theme-development.md`，覆盖主题目录、
   `theme.json`、设置表单 schema、SSR/SEO 注入、前台路由和公开 API，并在
   README 与文档首页添加入口。
+
+## [0.8.6] - 2026-12-11
+
+### Fixed
+
+- 修正站长认证徽章与昵称的间距和垂直对齐，徽章现在贴近昵称右上角，前台和后台评论保持一致。
 
 ## [0.8.5] - 2026-12-11
 

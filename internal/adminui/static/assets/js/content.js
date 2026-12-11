@@ -1613,9 +1613,11 @@ function openMomentComments(moment, ctx) {
         return;
       }
       list.replaceChildren(...comments.map((comment) => {
-        const head = h('div', { class: 'admin-comment-head' },
+        const author = h('span', { class: 'admin-comment-author' },
           h('strong', {}, comment.name || '访客'),
-          comment.is_owner ? ownerBadge() : null,
+          comment.is_owner ? ownerBadge() : null);
+        const head = h('div', { class: 'admin-comment-head' },
+          author,
           comment.status === 'pending' ? h('span', { class: 'badge badge-pending' }, '待审') : null,
           h('span', { class: 'muted small' }, formatDateTime(comment.created_at)));
         const actions = h('div', { class: 'admin-comment-actions' },

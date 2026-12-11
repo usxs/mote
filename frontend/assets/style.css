@@ -1707,7 +1707,7 @@ a.tag:hover {
 .comment-author {
   display: inline-flex;
   align-items: flex-start;
-  gap: 2px;
+  gap: 0;
   min-width: 0;
 }
 

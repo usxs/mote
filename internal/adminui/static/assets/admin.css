@@ -7409,7 +7409,7 @@ a.rank-name:hover { color: var(--accent); }
   justify-content: center;
   width: 14px;
   height: 14px;
-  margin-top: -3px;
+  margin-top: -4px;
   color: var(--accent);
   flex: none;
 }
@@ -7476,6 +7476,13 @@ a.rank-name:hover { color: var(--accent); }
   align-items: center;
   flex-wrap: wrap;
   gap: 6px;
+}
+
+.admin-comment-author {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 0;
+  min-width: 0;
 }
 
 .admin-comment-head strong {
