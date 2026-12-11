@@ -4,9 +4,30 @@ All notable changes to Mote are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project aims
 to use [Semantic Versioning](https://semver.org/).
 
-The latest release is **v0.6.2**. An English mirror is maintained in
+The latest release is **v0.7.0**. An English mirror is maintained in
 [CHANGELOG.en.md](CHANGELOG.en.md); both files are used to build bilingual
 GitHub Release notes.
+
+## [0.7.0] - 2026-12-11
+
+### Added
+
+- **备份与恢复**：后台「设置 → 系统 → 备份与恢复」支持下载 ZIP 备份，内容包含
+  数据库一致性快照与 `uploads/` 媒体文件；上传备份后会在下次重启时恢复，
+  并在数据目录保留恢复前的数据。SQLite 与 MySQL 均受支持。
+- **Linux 安装脚本**：新增 `scripts/install.sh`，自动识别 `amd64`/`arm64`
+  并下载对应 Release；GitHub 直连失败时自动尝试加速节点。支持安装/升级、
+  卸载、修改管理员用户名和密码、关闭 2FA、查看状态/日志、重启和备份数据。
+- **`mote` 快捷命令**：安装脚本会注册 `mote` 命令，安装完成后输入 `mote`
+  即可打开交互式安装与维护菜单。
+- **管理员恢复命令**：新增 `mote admin status|set-username|set-password|disable-2fa`，
+  可在不使用 Web 后台时恢复账户访问。
+
+### Security
+
+- 恢复包会校验路径、符号链接、条目大小、SQLite 完整性和数据库类型；恢复
+  失败时保留原数据库与媒体文件。
+- 修改管理员密码、用户名或关闭 2FA 后，该管理员的旧会话会全部失效。
 
 ## [0.6.2] - 2026-12-08
 

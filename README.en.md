@@ -121,6 +121,18 @@ Or use the Compose file in this repository:
 docker compose up -d
 ```
 
+### One-command install (Linux)
+
+Run one command on a Linux server. The script detects `amd64`/`arm64`, downloads the matching release and configures systemd, falling back to GitHub proxies if a direct connection fails:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/usxs/mote/main/scripts/install.sh -o /tmp/mote-install.sh && sudo bash /tmp/mote-install.sh
+```
+
+After installation, run `mote` to reopen the install and maintenance menu: install/upgrade, uninstall, change the admin username/password, disable 2FA, inspect status and logs, restart, and back up data. The defaults are `/opt/mote`, `/var/lib/mote` and the `mote` systemd service; override them with `MOTE_INSTALL_DIR`, `MOTE_DATA_DIR`, `MOTE_PORT`, `MOTE_VERSION`, `MOTE_PROXIES` and `MOTE_COMMAND`. See the [deployment guide](docs/deployment.md#二进制--systemd不使用-docker) for non-interactive usage.
+
+If `raw.githubusercontent.com` is unreachable, prefix the URL with a proxy such as `https://ghproxy.net/`.
+
 ### Binary
 
 Download a build from [Releases](https://github.com/usxs/mote/releases):
@@ -130,7 +142,7 @@ chmod +x mote-linux-amd64
 MOTE_DATA_DIR=./data ./mote-linux-amd64
 ```
 
-Windows users run the matching `.exe`. The default listen address is `:8787`.
+Windows users run the matching `.exe`. The default listen address is `:8787`. You can also run a downloaded binary directly without the installer.
 
 ### From source
 
@@ -332,7 +344,9 @@ data/
 
 External themes are not necessarily inside the data directory. If you use `MOTE_THEMES_DIR` or `themes/` next to the binary, include that directory in backups. Module switches and the active theme live in the database.
 
-To back up:
+**Admin → System → Backup & restore** downloads a ZIP containing a consistent database snapshot and the `uploads/` directory. Uploading a ZIP stages it, then the next service start applies it before opening the database; the previous data is kept under `.pre-restore-*`. Backups and restores must use the same database driver (SQLite or MySQL). Configuration, external themes and the installation itself are not included; back those up separately.
+
+To back up manually:
 
 1. Stop Mote, or use `sqlite3 mote.db ".backup 'mote-backup.db'"` for a consistent SQLite copy.
 2. Copy the whole `data/` directory, including `config.json`, the database, uploads and any `themes/` directory.

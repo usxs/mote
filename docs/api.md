@@ -180,11 +180,15 @@ POST   /api/admin/nav/reorder
 GET    /api/admin/comments?status= PUT/DELETE /api/admin/comments/{id}
 GET/POST/DELETE /api/admin/media[...]
 GET/PUT /api/admin/settings
+GET    /api/admin/backup
+POST   /api/admin/restore
 GET/POST/DELETE /api/admin/api-keys[...]
 GET    /api/admin/update           POST /api/admin/update/check
 POST   /api/auth/password
 GET    /api/auth/sessions          DELETE /api/auth/sessions/{id}
 ```
+
+`GET /api/admin/backup` 返回附件形式的数据备份 zip。`POST /api/admin/restore` 使用 `multipart/form-data` 上传字段 `file`，服务端校验并暂存后返回 `restart_required: true`；重启进程时才会替换数据库和上传文件。
 
 ### 创建文章
 

@@ -121,6 +121,18 @@ docker run -d --name mote \
 docker compose up -d
 ```
 
+### 一键安装（Linux）
+
+Linux 服务器可以执行一条命令，自动识别 `amd64` / `arm64`、下载对应 Release 二进制并配置 systemd。GitHub 直连失败时会自动切换加速节点：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/usxs/mote/main/scripts/install.sh -o /tmp/mote-install.sh && sudo bash /tmp/mote-install.sh
+```
+
+安装完成后，直接在终端输入 `mote` 即可再次打开安装与维护菜单：安装/升级、卸载、修改管理员账户密码、关闭 2FA、查看状态、日志、重启和备份数据。默认安装到 `/opt/mote`，数据在 `/var/lib/mote`，服务名 `mote`；可通过 `MOTE_INSTALL_DIR`、`MOTE_DATA_DIR`、`MOTE_PORT`、`MOTE_VERSION`、`MOTE_PROXIES`、`MOTE_COMMAND` 覆盖。非交互用法见 [部署文档](docs/deployment.md#二进制--systemd不使用-docker)。
+
+如果 `raw.githubusercontent.com` 无法访问，可在地址前加加速节点前缀，例如 `https://ghproxy.net/https://raw.githubusercontent.com/usxs/mote/main/scripts/install.sh`。
+
 ### 下载二进制
 
 从 [GitHub Releases](https://github.com/usxs/mote/releases) 下载对应平台的文件：
@@ -130,7 +142,7 @@ chmod +x mote-linux-amd64
 MOTE_DATA_DIR=./data ./mote-linux-amd64
 ```
 
-Windows 使用对应的 `.exe` 文件。默认监听 `:8787`。
+Windows 使用对应的 `.exe` 文件。默认监听 `:8787`。不使用脚本时，也可以直接运行下载的二进制。
 
 ### 从源码构建
 
@@ -332,7 +344,9 @@ data/
 
 外部主题不一定在数据目录内：如果使用了 `MOTE_THEMES_DIR` 或程序同级的 `themes/`，请把主题目录一起纳入备份。模块开关、当前激活主题等配置保存在数据库中。
 
-备份：
+后台 **设置 → 系统 → 备份与恢复** 可以直接下载完整备份（`manifest.json`、当前数据库快照和 `uploads/`），也可以上传备份包，重启服务后自动恢复。恢复包不包含 `config.json`、主题目录和二进制，因此不会覆盖监听地址、数据库连接和管理员入口；数据库驱动需与当前实例一致。应用恢复前的数据会保留在数据目录的 `.pre-restore-*` 文件夹中。
+
+也可以手动备份：
 
 1. 停止 Mote，或对 SQLite 使用 `sqlite3 mote.db ".backup 'mote-backup.db'"`。
 2. 复制整个 `data/` 目录（包括 `config.json`、数据库、上传文件和可能存在的 `themes/`）。

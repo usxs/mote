@@ -63,6 +63,45 @@ func (s *Store) UpdateAdminPassword(ctx context.Context, id int64, hash string) 
 	return err
 }
 
+// UpdateAdminUsername renames an administrator.
+func (s *Store) UpdateAdminUsername(ctx context.Context, id int64, username string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE admins SET username = ?, updated_at = ? WHERE id = ?`, username, time.Now().Unix(), id)
+	return err
+}
+
+// AdminAccount is a credential-safe account listing used by the CLI.
+type AdminAccount struct {
+	ID          int64
+	Username    string
+	TOTPEnabled bool
+	CreatedAt   int64
+}
+
+// ListAdmins returns every administrator without password or secret fields.
+func (s *Store) ListAdmins(ctx context.Context) ([]AdminAccount, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT id, username, totp_enabled, created_at FROM admins ORDER BY id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []AdminAccount
+	for rows.Next() {
+		var a AdminAccount
+		if err := rows.Scan(&a.ID, &a.Username, &a.TOTPEnabled, &a.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+// DeleteSessionsForAdmin revokes every session belonging to an administrator.
+func (s *Store) DeleteSessionsForAdmin(ctx context.Context, adminID int64) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM sessions WHERE admin_id = ?`, adminID)
+	return err
+}
+
 // CreateSession stores a hashed session token.
 func (s *Store) CreateSession(ctx context.Context, sess *Session) error {
 	_, err := s.db.ExecContext(ctx,

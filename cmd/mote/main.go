@@ -18,6 +18,7 @@ import (
 
 	mote "github.com/usxs/mote"
 	"github.com/usxs/mote/internal/adminui"
+	"github.com/usxs/mote/internal/backup"
 	"github.com/usxs/mote/internal/config"
 	"github.com/usxs/mote/internal/server"
 	"github.com/usxs/mote/internal/store"
@@ -28,6 +29,13 @@ import (
 const defaultUpdateRepo = "usxs/mote"
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "admin" {
+		if err := runAdmin(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, "错误:", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if err := run(); err != nil {
 		slog.Error("mote failed to start", "error", err)
 		os.Exit(1)
@@ -90,6 +98,19 @@ func run() error {
 	}
 	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: logLevel}))
 	slog.SetDefault(logger)
+
+	// A backup uploaded from the admin console is applied before the database
+	// is opened, so the live SQLite file is never swapped under a running pool.
+	if restored, err := backup.ApplyPending(context.Background(), cfg); err != nil {
+		// Keep the site available with its existing data. The pending marker is
+		// left in place so the restore can be retried or replaced.
+		slog.Error("apply pending restore failed; starting with existing data", "error", err)
+	} else if restored != nil {
+		slog.Info("pending backup restored",
+			"database", restored.Database,
+			"backup_created_at", restored.CreatedAt,
+			"previous_data", restored.PreRestoreDir)
+	}
 
 	var st *store.Store
 	if cfg.Initialized {

@@ -10,7 +10,7 @@ import {
 import { contentRoutes } from './js/content.js?v=0.5.0';
 import { navRoutes } from './js/nav.js?v=0.5.0';
 import { mobileRoutes } from './js/mobile.js?v=0.6.2';
-import { systemRoutes } from './js/system.js?v=0.6.1';
+import { systemRoutes } from './js/system.js?v=0.6.3';
 import { insightRoutes } from './js/insight.js?v=0.5.0';
 
 /* ------------------------------------------------------------------ */
@@ -890,7 +890,7 @@ function renderSetupWizard(status, active) {
     });
     const usernameField = field('管理员用户名', usernameInput, { required: true });
     const passwordInput = h('input', { class: 'input', type: 'password', autocomplete: 'new-password', required: true });
-    const passwordField = field('密码', passwordInput, { required: true, hint: '至少 8 个字符，建议使用长密码。' });
+    const passwordField = field('密码', passwordInput, { required: true, hint: '至少 8 个字符，最多 72 字节（一个中文字符约占 3 字节）。' });
     const confirmInput = h('input', { class: 'input', type: 'password', autocomplete: 'new-password', required: true });
     const confirmField = field('确认密码', confirmInput, { required: true });
     const saveBtn = button('创建管理员并继续', { variant: 'primary', icon: 'shield', type: 'submit' });
@@ -920,8 +920,8 @@ function renderSetupWizard(status, active) {
         passwordInput.focus();
         return;
       }
-      if (passwordInput.value.length > 128) {
-        setFieldError(passwordField, '密码不能超过 128 个字符。');
+      if (new TextEncoder().encode(passwordInput.value).length > 72) {
+        setFieldError(passwordField, '密码不能超过 72 字节（一个中文字符约占 3 字节）。');
         return;
       }
       if (passwordInput.value !== confirmInput.value) {

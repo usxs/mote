@@ -1726,7 +1726,7 @@ export async function settingsPage({ ctx }) {
   const passwordForm = h('form', { class: 'form-stack', novalidate: true },
     passwordError,
     field('当前密码', currentPassword, { required: true }),
-    field('新密码', newPassword, { required: true, hint: '至少 8 个字符。' }),
+    field('新密码', newPassword, { required: true, hint: '至少 8 个字符，最多 72 字节（一个中文字符约占 3 字节）。' }),
     field('确认新密码', confirmPassword, { required: true }),
     h('div', { class: 'form-actions' }, passwordBtn));
   passwordForm.addEventListener('submit', async (event) => {
@@ -1734,6 +1734,12 @@ export async function settingsPage({ ctx }) {
     passwordError.hidden = true;
     if (newPassword.value.length < 8) {
       passwordError.textContent = '新密码至少需要 8 个字符。';
+      passwordError.hidden = false;
+      newPassword.focus();
+      return;
+    }
+    if (new TextEncoder().encode(newPassword.value).length > 72) {
+      passwordError.textContent = '新密码不能超过 72 字节（一个中文字符约占 3 字节）。';
       passwordError.hidden = false;
       newPassword.focus();
       return;
@@ -2336,6 +2342,132 @@ export async function settingsPage({ ctx }) {
     description: '当前构建和运行环境。',
     className: 'card-span-2',
     body: h('div', { class: 'system-info' }, info, links),
+  }));
+
+  const pendingNotice = h('div', {
+    class: 'notice notice-warning',
+    hidden: !system.restore_pending,
+  }, svgIcon('clock'), h('span', {},
+    system.restore_pending
+      ? `已上传备份（${formatDateTime(system.restore_pending_at)}），重启 Mote 后自动恢复。`
+      : ''));
+
+  const backupFileInput = h('input', {
+    type: 'file',
+    accept: '.zip,application/zip,application/x-zip-compressed',
+    hidden: true,
+  });
+
+  const downloadBackupLink = linkButton('下载备份', '/api/admin/backup', {
+    variant: 'primary',
+    icon: 'download',
+  });
+  downloadBackupLink.addEventListener('click', () => {
+    toast('正在生成备份，文件较大时请耐心等待。', 'info');
+  });
+
+  const restoreButton = button('上传备份并恢复', {
+    icon: 'upload',
+    onClick: () => backupFileInput.click(),
+  });
+
+  function showRestoreReadyModal(file, pending) {
+    const systemdCommand = 'systemctl restart mote';
+    const dockerCommand = 'docker compose restart';
+    const systemdInput = h('input', {
+      class: 'input mono',
+      type: 'text',
+      readonly: true,
+      value: systemdCommand,
+    });
+    const dockerInput = h('input', {
+      class: 'input mono',
+      type: 'text',
+      readonly: true,
+      value: dockerCommand,
+    });
+    const copyButton = (input, label) => button(label, {
+      size: 'sm',
+      icon: 'copy',
+      onClick: async () => {
+        const ok = await copyText(input.value);
+        toast(ok ? '命令已复制' : '复制失败，请手动选择', ok ? 'success' : 'error');
+      },
+    });
+    const content = h('div', { class: 'form-stack' },
+      h('div', { class: 'notice notice-success' }, svgIcon('check-circle'),
+        h('span', {}, `备份 ${file.name} 已通过校验并暂存。重启服务后自动恢复数据库和媒体文件。`)),
+      h('p', { class: 'muted' },
+        '恢复前会保留当前数据到数据目录下的 .pre-restore-* 目录。恢复完成前请勿再次上传备份。'),
+      field('systemd / 二进制安装', systemdInput, {
+        hint: 'SSH 执行后等待服务重新启动即可。',
+        status: copyButton(systemdInput, '复制命令'),
+      }),
+      field('Docker Compose', dockerInput, {
+        hint: '在 docker-compose.yml 所在目录执行。',
+        status: copyButton(dockerInput, '复制命令'),
+      }),
+      pending && pending.created_at
+        ? h('p', { class: 'muted' }, `备份创建时间：${formatDateTime(Math.floor(new Date(pending.created_at).getTime() / 1000))}`)
+        : null);
+    let modal = null;
+    modal = openModal({
+      title: '重启以完成恢复',
+      body: content,
+      size: 'lg',
+      footer: button('知道了', {
+        variant: 'primary',
+        onClick: () => { if (modal) modal.close(); },
+      }),
+    });
+  }
+
+  backupFileInput.addEventListener('change', async () => {
+    const file = backupFileInput.files && backupFileInput.files[0];
+    backupFileInput.value = '';
+    if (!file) return;
+    if (file.size > 8 * 1024 ** 3) {
+      toast('备份文件不能超过 8 GB', 'error');
+      return;
+    }
+    const ok = await confirmDialog({
+      title: '确认恢复备份？',
+      message: `将上传 ${file.name}。重启后它会覆盖当前数据库和媒体文件（当前数据会保留在数据目录下的 .pre-restore-*）。`,
+      confirmText: '上传并准备恢复',
+      danger: true,
+    });
+    if (!ok) return;
+    const form = new FormData();
+    form.append('file', file);
+    setButtonBusy(restoreButton, true, '正在上传…');
+    try {
+      const result = await api('/api/admin/restore', { method: 'POST', body: form });
+      const pending = result.data && result.data.pending;
+      if (pending && pending.created_at) {
+        const seconds = Math.floor(new Date(pending.created_at).getTime() / 1000);
+        pendingNotice.hidden = false;
+        pendingNotice.replaceChildren(svgIcon('clock'), h('span', {},
+          `已上传备份（${formatDateTime(seconds)}），重启 Mote 后自动恢复。`));
+      }
+      toast('备份已上传，重启服务后生效', 'success');
+      showRestoreReadyModal(file, pending);
+    } catch (err) {
+      toast(err.message, 'error');
+    } finally {
+      setButtonBusy(restoreButton, false);
+    }
+  });
+
+  systemGrid.append(sectionCard('备份与恢复', {
+    description: '导出数据库与媒体文件，或从备份压缩包恢复。',
+    className: 'card-span-2',
+    body: h('div', { class: 'form-stack' },
+      pendingNotice,
+      h('p', { class: 'muted' },
+        '备份包含数据库和 uploads 媒体文件，不包含 config.json、主题目录和可执行文件。恢复使用上传的压缩包，重启后生效。'),
+      h('div', { class: 'form-actions' }, downloadBackupLink, restoreButton, backupFileInput),
+      h('p', { class: 'muted' },
+        '重启恢复时服务会短暂停止；上传后请尽快重启 Mote，不要重复上传。压缩包上限 8 GB。')),
   }));
 
   if (system.update_enabled === false) {

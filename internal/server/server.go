@@ -284,6 +284,8 @@ func (s *Server) buildHandler(adminPath string) http.Handler {
 
 	mux.HandleFunc("GET /api/admin/settings", s.requireAuth(s.handleAdminGetSettings, false))
 	mux.HandleFunc("PUT /api/admin/settings", s.requireAuth(s.handleAdminSaveSettings, true))
+	mux.HandleFunc("GET /api/admin/backup", s.requireAuth(s.handleAdminBackup, true))
+	mux.HandleFunc("POST /api/admin/restore", s.requireAuth(s.handleAdminRestore, true))
 
 	mux.HandleFunc("GET /api/admin/modules", s.requireAuth(s.handleAdminModules, false))
 	mux.HandleFunc("PUT /api/admin/modules", s.requireAuth(s.handleAdminModules, true))

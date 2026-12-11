@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -339,6 +340,28 @@ func (c *Config) ThemesDir() string {
 // SQLitePath is the default database file used when DSN is empty.
 func (c *Config) SQLitePath() string { return filepath.Join(c.DataDir, "mote.db") }
 
+// SQLiteFile returns the database file actually opened by the SQLite driver.
+// A DSN may point outside the data directory or use the file: URL form.
+func (c *Config) SQLiteFile() string {
+	dsn := strings.TrimSpace(c.Database.DSN)
+	if dsn == "" {
+		return c.SQLitePath()
+	}
+	if strings.HasPrefix(dsn, "file:") {
+		if u, err := url.Parse(dsn); err == nil && u.Path != "" {
+			return u.Path
+		}
+		dsn = strings.TrimPrefix(dsn, "file:")
+	}
+	if i := strings.IndexByte(dsn, '?'); i >= 0 {
+		dsn = dsn[:i]
+	}
+	if dsn == "" {
+		return c.SQLitePath()
+	}
+	return dsn
+}
+
 // DBSummary is safe for API responses (never includes credentials).
 func (c *Config) DBSummary() map[string]any {
 	summary := map[string]any{"driver": c.Database.Driver}
@@ -346,11 +369,7 @@ func (c *Config) DBSummary() map[string]any {
 	case "mysql":
 		summary["database"] = mysqlDatabaseName(c.Database.DSN)
 	case "sqlite":
-		name := c.SQLitePath()
-		if c.Database.DSN != "" && !strings.HasPrefix(c.Database.DSN, "file:") {
-			name = c.Database.DSN
-		}
-		summary["database"] = filepath.Base(name)
+		summary["database"] = filepath.Base(c.SQLiteFile())
 	}
 	return summary
 }

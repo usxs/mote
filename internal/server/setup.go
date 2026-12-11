@@ -446,8 +446,8 @@ func (s *Server) handleSetupAdmin(w http.ResponseWriter, r *http.Request) {
 		s.badRequest(w, "用户名需为 3-32 位字母、数字或 _ . -")
 		return
 	}
-	if len([]rune(req.Password)) < 8 || len(req.Password) > 128 {
-		s.badRequest(w, "密码长度需在 8 到 128 个字符之间")
+	if len([]rune(req.Password)) < 8 || len(req.Password) > 72 {
+		s.badRequest(w, "密码至少 8 个字符，且不能超过 72 字节（一个中文字符约占 3 字节）")
 		return
 	}
 	s.setupMu.Lock()

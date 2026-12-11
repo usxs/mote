@@ -176,6 +176,81 @@ server {
 - 上传请求体上限要大于 25MB。
 - Cloudflare 代理开启后，后端会优先读取 `CF-Connecting-IP` 作为客户端 IP。
 
+## 二进制 + systemd（不使用 Docker）
+
+Linux（amd64/arm64）可直接运行安装脚本。脚本会自动下载对应架构的 Release 二进制；GitHub 直连失败时依次尝试内置加速节点，也支持自定义代理。
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/usxs/mote/main/scripts/install.sh -o /tmp/mote-install.sh && sudo bash /tmp/mote-install.sh
+```
+
+如果 `raw.githubusercontent.com` 无法访问，可在地址前加加速节点前缀，例如：
+
+```bash
+curl -fsSL https://ghproxy.net/https://raw.githubusercontent.com/usxs/mote/main/scripts/install.sh -o /tmp/mote-install.sh
+sudo bash /tmp/mote-install.sh
+```
+
+安装完成后，直接在终端输入 `mote` 即可再次打开交互菜单：
+
+1. 安装/升级到最新版
+2. 卸载（默认保留数据）
+3. 修改管理员用户名/密码
+4. 关闭管理员两步验证
+5. 查看状态、日志、重启、打包数据目录
+
+默认为：
+
+| 项目 | 路径/值 |
+| --- | --- |
+| 程序 | `/opt/mote/mote` |
+| 安装脚本 | `/opt/mote/install.sh` |
+| 快捷命令 | `/usr/local/bin/mote`（输入 `mote` 打开菜单） |
+| 数据 | `/var/lib/mote` |
+| 主题 | `/opt/mote/themes` |
+| 运行用户 | `mote` |
+| systemd 服务 | `mote.service` |
+| 监听 | `:8787` |
+
+常用非交互命令：
+
+```bash
+sudo mote install
+sudo mote status
+sudo mote passwd
+sudo mote disable-2fa
+sudo mote uninstall
+```
+
+也可以继续使用下载到 `/tmp` 的脚本，例如 `sudo bash /tmp/mote-install.sh install`。
+
+覆盖默认值：
+
+```bash
+sudo MOTE_DATA_DIR=/srv/mote MOTE_PORT=9000 bash /tmp/mote-install.sh install
+sudo MOTE_VERSION=v0.5.0 bash /tmp/mote-install.sh install
+sudo MOTE_PROXIES="https://ghproxy.net/ https://gh-proxy.com/" bash /tmp/mote-install.sh install
+# 可选：从可信渠道取得 SHA-256 后校验下载文件
+sudo MOTE_SHA256=... MOTE_VERSION=v0.5.0 bash /tmp/mote-install.sh install
+```
+
+GitHub 加速节点是第三方服务，可能篡改下载内容。脚本会优先直连 GitHub；只有直连失败才使用代理，并在使用代理时给出提示。对安全要求较高时，请设置 `MOTE_SHA256` 校验，或从 GitHub 自行下载后按二进制方式部署。
+
+脚本不修改防火墙。公网部署还需要放行端口，或像推荐拓扑一样只监听本机并由 Cloudflare Tunnel/Nginx 转发。升级前建议先在后台 **设置 → 系统 → 备份与恢复** 下载备份，或执行 `sudo mote backup`。`backup` 命令只打包数据目录；使用 MySQL 时数据库内容需要后台备份或 `mysqldump`。
+
+### 管理员账户恢复
+
+不使用 Docker 时，可以直接操作本机数据库：
+
+```bash
+sudo -u mote /opt/mote/mote admin status --data-dir /var/lib/mote
+sudo -u mote /opt/mote/mote admin set-password --data-dir /var/lib/mote --stdin
+sudo -u mote /opt/mote/mote admin set-username newname --data-dir /var/lib/mote
+sudo -u mote /opt/mote/mote admin disable-2fa --data-dir /var/lib/mote
+```
+
+修改密码、用户名或关闭 2FA 会同时让该管理员的全部后台会话失效。
+
 ## Docker Compose 与 MySQL
 
 默认 SQLite 足够个人站点使用。需要 MySQL 时：

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/usxs/mote/internal/backup"
 	"github.com/usxs/mote/internal/config"
 	"github.com/usxs/mote/internal/i18n"
 	"github.com/usxs/mote/internal/store"
@@ -517,18 +518,20 @@ type settingsPayload struct {
 }
 
 type systemInfo struct {
-	Version         string `json:"version"`
-	Commit          string `json:"commit"`
-	BuildDate       string `json:"build_date"`
-	GoVersion       string `json:"go_version"`
-	Database        string `json:"database"`
-	DatabaseSummary any    `json:"database_summary"`
-	DataDir         string `json:"data_dir"`
-	FrontendBuiltin bool   `json:"frontend_builtin"`
-	Repo            string `json:"repo"`
-	UpdateEnabled   bool   `json:"update_enabled"`
-	ServerTime      int64  `json:"server_time"`
-	Timezone        string `json:"timezone"`
+	Version          string `json:"version"`
+	Commit           string `json:"commit"`
+	BuildDate        string `json:"build_date"`
+	GoVersion        string `json:"go_version"`
+	Database         string `json:"database"`
+	DatabaseSummary  any    `json:"database_summary"`
+	DataDir          string `json:"data_dir"`
+	FrontendBuiltin  bool   `json:"frontend_builtin"`
+	Repo             string `json:"repo"`
+	UpdateEnabled    bool   `json:"update_enabled"`
+	RestorePending   bool   `json:"restore_pending"`
+	RestorePendingAt int64  `json:"restore_pending_at,omitempty"`
+	ServerTime       int64  `json:"server_time"`
+	Timezone         string `json:"timezone"`
 }
 
 func (s *Server) systemInfo() systemInfo {
@@ -548,6 +551,10 @@ func (s *Server) systemInfo() systemInfo {
 	}
 	if sc, err := s.siteSettings(); err == nil {
 		info.Timezone = sc.Timezone
+	}
+	if pending, err := backup.Pending(cfg.DataDir); err == nil && pending != nil {
+		info.RestorePending = true
+		info.RestorePendingAt = pending.CreatedAt.Unix()
 	}
 	return info
 }

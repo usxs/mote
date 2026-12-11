@@ -4,6 +4,32 @@ All notable changes to Mote are documented here. This file mirrors
 [CHANGELOG.md](CHANGELOG.md); release notes are generated from both files so
 every GitHub Release is bilingual.
 
+## [0.7.0] - 2026-12-11
+
+### Added
+
+- **Backup and restore**: **Settings → System → Backup & restore** downloads a
+  ZIP containing a consistent database snapshot and the `uploads/` media files.
+  An uploaded backup is applied on the next restart, with the previous data kept
+  in the data directory. SQLite and MySQL are supported.
+- **Linux installer**: added `scripts/install.sh`, which detects `amd64`/`arm64`
+  and downloads the matching release, falling back to GitHub proxies when a
+  direct connection fails. It supports install/upgrade, uninstall, admin
+  username/password changes, disabling 2FA, status, logs, restart and data backup.
+- **`mote` shortcut**: the installer registers a `mote` command; run `mote` after
+  installation to open the interactive maintenance menu.
+- **Admin recovery commands**: added
+  `mote admin status|set-username|set-password|disable-2fa` for recovering
+  account access without the web admin.
+
+### Security
+
+- Restore archives are validated for paths, symlinks, entry sizes, SQLite
+  integrity and database type. A failed restore keeps the existing database and
+  media files.
+- Changing the admin password or username, or disabling 2FA, invalidates all of
+  that admin's existing sessions.
+
 ## [0.6.2] - 2026-12-08
 
 ### Fixed

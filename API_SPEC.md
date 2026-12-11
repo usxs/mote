@@ -1624,8 +1624,12 @@ Content-Type: image/jpeg
 |---|---|---|
 | `GET` | `/api/admin/settings` | `{site: SiteConfig, system: SystemInfo}` |
 | `PUT` | `/api/admin/settings` | `{site: SiteConfig}`，全量保存 |
+| `GET` | `/api/admin/backup` | 下载数据备份 zip（数据库 + `uploads/`） |
+| `POST` | `/api/admin/restore` | `multipart/form-data` 字段 `file`，校验并暂存备份，重启后恢复 |
 | `GET` | `/api/admin/modules` | 模块开关 |
 | `PUT` | `/api/admin/modules` | `{"modules":{"links":true,...}}` |
+
+`GET /api/admin/backup` 返回附件形式的数据备份；`POST /api/admin/restore` 成功后返回 `{"pending": {...}, "restart_required": true}`，进程重启时才会替换数据库和上传文件。
 
 iOS 通常不需要写设置；读取 `GET /api/v1/site` 即可获得公开配置。
 

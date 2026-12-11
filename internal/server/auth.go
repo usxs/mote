@@ -345,8 +345,8 @@ func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &req, 32<<10) {
 		return
 	}
-	if len([]rune(req.NewPassword)) < 8 || len(req.NewPassword) > 128 {
-		s.badRequest(w, "新密码长度需在 8 到 128 个字符之间")
+	if len([]rune(req.NewPassword)) < 8 || len(req.NewPassword) > 72 {
+		s.badRequest(w, "新密码至少 8 个字符，且不能超过 72 字节（一个中文字符约占 3 字节）")
 		return
 	}
 	st := s.db()
