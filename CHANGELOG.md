@@ -4,11 +4,31 @@ All notable changes to Mote are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project aims
 to use [Semantic Versioning](https://semver.org/).
 
-The latest release is **v0.9.1**. An English mirror is maintained in
+The latest release is **v0.9.2**. An English mirror is maintained in
 [CHANGELOG.en.md](CHANGELOG.en.md); both files are used to build bilingual
 GitHub Release notes.
 
 ## [Unreleased]
+
+## [0.9.2] - 2026-12-13
+
+### Fixed
+
+- 浮动标签改为按表单显式开启，仅评论表单使用；友链申请、加密文章解锁和
+  导航搜索恢复原生标签与 placeholder，不再出现文字重叠。
+- 搜索框统一为服务端渲染的图标、输入框和自定义清除按钮，隐藏浏览器原生
+  清除图标，修复搜索页 placeholder 被浮动标签遮挡的问题。
+- 友链申请从友链列表中拆成独立页面 `/links/apply`，友链页保留入口按钮；
+  申请页带真实布局、验证码、成功状态和 `noindex`，提交后不再跳到空白页。
+- 修复 MPA 改造后加密文章只有提示、没有解锁入口的问题；服务端输出解锁
+  表单，JS 调用现有 `/api/v1/posts/{slug}/unlock` 后注入正文。
+- 导航页补齐服务端图标、分组折叠、链接搜索和清除按钮；归档页改为年份/
+  月份时间线，友链页改为服务端卡片布局。
+- 提升静态资源版本号到 `0.9.2`，避免浏览器继续使用旧 `app.js`/`style.css`。
+
+### Tests
+
+- 新增 `/links/apply`、搜索清除按钮、分页边界和服务端错误页相关测试。
 
 ## [0.9.1] - 2026-12-13
 

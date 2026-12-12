@@ -712,6 +712,8 @@ func (s *Server) handleFrontend(w http.ResponseWriter, r *http.Request) {
 		}
 		if s.isNonPublicHost(r, sc) {
 			view.NoIndex = true
+		}
+		if view.NoIndex {
 			w.Header().Set("X-Robots-Tag", "noindex, nofollow")
 		}
 		data = injectSEO(data, sc.Language, s.seoHead(view, sc))

@@ -1400,6 +1400,7 @@
     if (!root || !root.querySelectorAll) return;
     var inputs = root.querySelectorAll('input, textarea');
     Array.prototype.forEach.call(inputs, function (input) {
+      if (!input.closest('[data-float]')) return;
       if (input.closest('.float-field') || input.closest('[data-no-float]') || input.closest('.hp-field')) return;
       if (input.getAttribute('aria-hidden') === 'true') return;
       if (input.disabled || input.readOnly) return;
@@ -3180,6 +3181,7 @@
 
     var form = el('form', 'comment-form');
     form.setAttribute('novalidate', '');
+    form.setAttribute('data-float', '');
     wrap.append(form);
 
     var honey = el('div', 'hp-field');
@@ -5266,6 +5268,342 @@
     initComments(article, { slug: slug }, {}, ctx);
   }
 
+  // Server-rendered navigation: filtering and per-group open state only.
+  function initServerNav() {
+    var page = document.querySelector('[data-nav-page]');
+    if (!page) return;
+    var input = page.querySelector('#nav-filter');
+    var clear = page.querySelector('[data-nav-clear]');
+    var status = page.querySelector('[data-nav-status]');
+    var noResults = page.querySelector('[data-nav-no-results]');
+    if (!input) return;
+
+    function badgeFor(box) {
+      var badge = document.createElement('span');
+      badge.className = 'nav-icon-badge tone-' + (box.getAttribute('data-nav-tone') || '0');
+      badge.textContent = box.getAttribute('data-nav-initial') || '·';
+      return badge;
+    }
+
+    function bindIcon(box) {
+      var img = box.querySelector('img');
+      if (!img) return;
+      function fallback() {
+        box.classList.remove('nav-icon--has-image');
+        box.replaceChildren(badgeFor(box));
+      }
+      img.addEventListener('error', fallback);
+      if (img.complete && img.naturalWidth === 0) fallback();
+    }
+
+    var records = Array.prototype.map.call(page.querySelectorAll('[data-nav-group]'), function (details) {
+      var entries = Array.prototype.map.call(details.querySelectorAll('[data-nav-item]'), function (item) {
+        return {
+          el: item,
+          text: String(item.getAttribute('data-nav-search') || '').toLowerCase()
+        };
+      });
+      var key = details.getAttribute('data-nav-key') || '';
+      var stored = readNavPreference(key);
+      var savedOpen = stored === null ? details.open : stored;
+      details.open = savedOpen;
+      var summary = details.querySelector('summary');
+      if (summary) {
+        summary.addEventListener('click', function () {
+          window.setTimeout(function () {
+            savedOpen = details.open;
+            writeNavPreference(key, details.open);
+          }, 0);
+        });
+      }
+      Array.prototype.forEach.call(details.querySelectorAll('[data-nav-icon]'), bindIcon);
+      return {
+        details: details,
+        entries: entries,
+        countEl: details.querySelector('[data-nav-count]'),
+        totalLabel: entries.length + ' 个链接',
+        savedOpen: savedOpen
+      };
+    });
+
+    function applyFilter() {
+      var query = input.value.trim().toLowerCase();
+      var terms = query.split(/\s+/).filter(Boolean);
+      var matched = 0;
+      records.forEach(function (record) {
+        var visible = 0;
+        record.entries.forEach(function (entry) {
+          var hit = !terms.length || terms.every(function (term) {
+            return entry.text.indexOf(term) !== -1;
+          });
+          entry.el.hidden = !hit;
+          if (hit) visible += 1;
+        });
+        record.details.hidden = terms.length > 0 && visible === 0;
+        if (record.countEl) record.countEl.textContent = terms.length ? visible + ' 个链接' : record.totalLabel;
+        if (terms.length && visible > 0) record.details.open = true;
+        if (!terms.length) record.details.open = record.savedOpen;
+        matched += visible;
+      });
+      setHidden(noResults, !(terms.length && matched === 0));
+      setHidden(clear, !query);
+      if (!terms.length) {
+        status.textContent = '';
+      } else if (matched === 0) {
+        status.textContent = '没有匹配的链接。';
+      } else {
+        status.textContent = '找到 ' + formatNumber(matched) + ' 个链接。';
+      }
+    }
+
+    input.addEventListener('input', applyFilter);
+    input.addEventListener('keydown', function (event) {
+      if (event.key === 'Escape' && input.value) {
+        input.value = '';
+        applyFilter();
+      }
+    });
+    if (clear) {
+      clear.addEventListener('click', function () {
+        input.value = '';
+        applyFilter();
+        input.focus();
+      });
+    }
+  }
+
+  function initSearchClear() {
+    Array.prototype.forEach.call(document.querySelectorAll('[data-search-clear]'), function (clear) {
+      var field = clear.closest('.search-field');
+      var input = field && field.querySelector('.search-input');
+      if (!input) return;
+      function sync() {
+        setHidden(clear, !input.value);
+      }
+      input.addEventListener('input', sync);
+      clear.addEventListener('click', function () {
+        input.value = '';
+        sync();
+        input.focus();
+      });
+      sync();
+    });
+  }
+
+  // Server-rendered friend-link application form.
+  function initFriendApply() {
+    var form = document.querySelector('[data-friend-form]');
+    if (!form) return;
+    var section = form.closest('[data-friend-apply]') || form.parentNode;
+    var formWrap = form.closest('[data-friend-form-wrap]') || form.parentNode;
+    var toggle = section ? section.querySelector('[data-friend-toggle]') : null;
+    if (!formWrap) return;
+
+    var nameInput = form.querySelector('[name="name"]');
+    var urlInput = form.querySelector('[name="url"]');
+    var iconInput = form.querySelector('[name="icon"]');
+    var emailInput = form.querySelector('[name="email"]');
+    var honeypotInput = form.querySelector('[name="website"]');
+    var submit = form.querySelector('[data-friend-submit]');
+    var status = form.querySelector('[data-friend-status]');
+    var captchaEnabled = form.getAttribute('data-captcha-enabled') === '1';
+    var captchaQuestion = form.querySelector('[data-captcha-question]');
+    var captchaInput = form.querySelector('[data-captcha-input]');
+    var captchaRefresh = form.querySelector('[data-captcha-refresh]');
+    var captchaId = '';
+    var errors = {};
+    Array.prototype.forEach.call(form.querySelectorAll('[data-error-for]'), function (node) {
+      errors[node.getAttribute('data-error-for')] = node;
+    });
+
+    function loadCaptcha() {
+      if (!captchaEnabled) return;
+      captchaId = '';
+      if (captchaQuestion) captchaQuestion.textContent = '正在加载验证…';
+      if (errors.captcha) errors.captcha.textContent = '';
+      apiFetch('/captcha', { cache: 'no-store' }).then(function (res) {
+        var data = res.data || {};
+        captchaId = data.id || '';
+        if (captchaQuestion) captchaQuestion.textContent = data.question || '';
+      }).catch(function () {
+        if (captchaQuestion) captchaQuestion.textContent = '验证码加载失败';
+        if (errors.captcha) errors.captcha.textContent = '验证码加载失败，请点击刷新重试。';
+      });
+    }
+
+    function clearErrors() {
+      Object.keys(errors).forEach(function (key) { errors[key].textContent = ''; });
+      [nameInput, urlInput, iconInput, emailInput, captchaInput].forEach(function (input) {
+        if (input) input.removeAttribute('aria-invalid');
+      });
+    }
+
+    function fail(input, key, message) {
+      if (errors[key]) errors[key].textContent = message;
+      if (input) input.setAttribute('aria-invalid', 'true');
+    }
+
+    function setOpen(open) {
+      formWrap.hidden = !open;
+      if (toggle) {
+        toggle.setAttribute('aria-expanded', String(open));
+        toggle.textContent = open ? '收起表单' : '申请友链';
+      }
+      if (open) {
+        if (captchaEnabled && !captchaId) loadCaptcha();
+        if (nameInput) nameInput.focus();
+      }
+    }
+
+    if (toggle) {
+      toggle.addEventListener('click', function () {
+        setOpen(formWrap.hidden);
+      });
+    } else {
+      formWrap.hidden = false;
+      if (captchaEnabled) loadCaptcha();
+    }
+    if (captchaRefresh) captchaRefresh.addEventListener('click', loadCaptcha);
+
+    form.addEventListener('submit', function (event) {
+      event.preventDefault();
+      clearErrors();
+      status.textContent = '';
+      status.className = 'form-status';
+      var name = nameInput.value.trim();
+      var url = urlInput.value.trim();
+      var icon = iconInput.value.trim();
+      var email = emailInput.value.trim();
+      var firstInvalid = null;
+
+      if (!name) {
+        fail(nameInput, 'name', '请填写网站名称。');
+        firstInvalid = firstInvalid || nameInput;
+      } else if (Array.from(name).length > 80) {
+        fail(nameInput, 'name', '网站名称不能超过 80 个字符。');
+        firstInvalid = firstInvalid || nameInput;
+      }
+      var parsedUrl = null;
+      try { parsedUrl = new URL(url, location.href); } catch (err) { parsedUrl = null; }
+      if (!url) {
+        fail(urlInput, 'url', '请填写网站 URL。');
+        firstInvalid = firstInvalid || urlInput;
+      } else if (!parsedUrl || (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:')) {
+        fail(urlInput, 'url', '请输入有效的 http:// 或 https:// 地址。');
+        firstInvalid = firstInvalid || urlInput;
+      }
+      if (icon) {
+        var parsedIcon = null;
+        try { parsedIcon = new URL(icon, location.href); } catch (err) { parsedIcon = null; }
+        if (!parsedIcon || (parsedIcon.protocol !== 'http:' && parsedIcon.protocol !== 'https:')) {
+          fail(iconInput, 'icon', 'Icon 需为有效的 http:// 或 https:// 地址。');
+          firstInvalid = firstInvalid || iconInput;
+        }
+      }
+      if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        fail(emailInput, 'email', '请输入有效的邮箱地址。');
+        firstInvalid = firstInvalid || emailInput;
+      }
+      if (captchaEnabled && (!captchaId || !captchaInput || !captchaInput.value.trim())) {
+        fail(captchaInput, 'captcha', captchaId ? '请输入验证码。' : '验证码尚未加载，请点击刷新。');
+        firstInvalid = firstInvalid || captchaInput;
+      }
+      if (firstInvalid) {
+        firstInvalid.focus();
+        return;
+      }
+
+      var body = { name: name, url: url };
+      if (icon) body.icon = icon;
+      if (email) body.email = email;
+      if (honeypotInput && honeypotInput.value) body.website = honeypotInput.value;
+      if (captchaEnabled) {
+        body.captcha_id = captchaId;
+        body.captcha_answer = captchaInput.value.trim();
+      }
+
+      var originalLabel = submit.textContent;
+      submit.disabled = true;
+      submit.textContent = '提交中…';
+      apiFetch('/links/apply', { method: 'POST', body: body }).then(function () {
+        form.reset();
+        if (captchaEnabled) loadCaptcha();
+        formWrap.hidden = true;
+        if (toggle) toggle.hidden = true;
+        var done = document.createElement('div');
+        done.className = 'friend-form-done';
+        done.append(document.createTextNode('已提交，等待站长审核。审核通过后会展示在这里。'));
+        var back = document.createElement('a');
+        back.className = 'button button-secondary';
+        back.href = '/links';
+        back.textContent = '返回友链';
+        done.append(back);
+        (section || formWrap.parentNode).append(done);
+      }).catch(function (err) {
+        var message = (err && err.message) || '提交失败，请稍后重试。';
+        status.textContent = message;
+        status.className = 'form-status form-status--error';
+        if (err && err.code === 'invalid_captcha' && captchaEnabled) {
+          loadCaptcha();
+          if (errors.captcha) errors.captcha.textContent = message;
+        }
+      }).finally(function () {
+        submit.disabled = false;
+        submit.textContent = originalLabel;
+      });
+    });
+  }
+
+  // Unlock an encrypted post without relying on the old client-side renderer.
+  function initServerPostLock() {
+    var article = document.querySelector('article.article-shell[data-post-slug]');
+    if (!article) return;
+    var lock = article.querySelector('[data-post-lock]');
+    var form = lock && lock.querySelector('[data-post-lock-form]');
+    var content = article.querySelector('[data-post-content]');
+    if (!lock || !form || !content) return;
+    var input = form.querySelector('[data-post-lock-input]');
+    var button = form.querySelector('[data-post-lock-submit]');
+    var error = lock.querySelector('[data-post-lock-error]');
+    var slug = article.getAttribute('data-post-slug') || '';
+
+    function showError(message) {
+      if (!error) return;
+      error.textContent = message;
+      error.hidden = false;
+    }
+
+    form.addEventListener('submit', function (event) {
+      event.preventDefault();
+      if (!input || !input.value) {
+        showError('请输入访问口令。');
+        if (input) input.focus();
+        return;
+      }
+      if (error) error.hidden = true;
+      button.disabled = true;
+      button.textContent = '解锁中…';
+      apiFetch('/posts/' + encodeURIComponent(slug) + '/unlock', {
+        method: 'POST',
+        body: { password: input.value }
+      }).then(function (res) {
+        var data = (res && res.data) || {};
+        content.innerHTML = typeof data.content_html === 'string' ? data.content_html : '';
+        if (!content.textContent.trim() && !content.querySelector('img, video, iframe, table, pre')) {
+          content.append(el('p', null, '这篇文章暂时没有正文内容。'));
+        }
+        enhanceContent(content);
+        content.hidden = false;
+        lock.remove();
+      }).catch(function (err) {
+        showError(err && err.message ? err.message : '口令错误，请重试。');
+        if (input) input.select();
+        button.disabled = false;
+        button.textContent = '解锁阅读';
+      });
+    });
+  }
+
   function init() {
     if (!mainEl) return;
     primeBranding();
@@ -5299,6 +5637,10 @@
     enhanceServerContent();
     initServerComments();
     hydrateServerMoments();
+    initServerNav();
+    initSearchClear();
+    initFriendApply();
+    initServerPostLock();
     // Site config only decorates the shell (footer, modules, favicon). It is
     // not page data: the article body is already in the server HTML.
     loadSite().catch(function () {});

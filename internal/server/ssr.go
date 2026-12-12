@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf16"
 
 	"github.com/usxs/mote/internal/store"
 	"github.com/usxs/mote/internal/textutil"
@@ -77,6 +78,8 @@ func (s *Server) renderMain(r *http.Request, view seoView, sc SiteConfig) (strin
 		return s.renderSearch(r, sc, view)
 	case "links":
 		return s.renderLinks(r, sc)
+	case "links-apply":
+		return s.renderLinksApply(sc)
 	case "detection":
 		return ssrContainer(`<section class="state-page" data-page="detection"><p class="eyebrow">检测</p><h1 class="page-title">检测</h1><p class="page-lead">服务器运行状况与站点 HTTP 200 可用性一览，数据每 30 秒刷新。</p></section>`), nil
 	case "category", "tag":
@@ -183,7 +186,14 @@ func (s *Server) renderPost(r *http.Request, view seoView, sc SiteConfig) (strin
 	}
 	b.WriteString(`</header>`)
 	if post.Encrypted || post.Locked {
-		b.WriteString(`<div class="post-lock"><p class="post-lock-kicker">受保护的文章</p><h2 class="post-lock-title">这是一篇受密码保护的文章</h2><p class="post-lock-hint">请输入口令后在页面中阅读全文。</p></div>`)
+		hint := "请输入口令后在页面中阅读全文。"
+		if post.EncHint != "" {
+			hint = "提示：" + post.EncHint
+		}
+		b.WriteString(`<section class="post-lock" data-post-lock><p class="post-lock-kicker">受保护的文章</p><h2 class="post-lock-title">输入访问口令</h2><p class="post-lock-hint">` + ssrEscape(hint) + `</p>`)
+		b.WriteString(`<form class="post-lock-form" data-post-lock-form><input class="post-lock-input" type="password" name="password" autocomplete="current-password" placeholder="访问口令" aria-label="访问口令" data-post-lock-input required><button class="button post-lock-primary" type="submit" data-post-lock-submit>解锁阅读</button></form>`)
+		b.WriteString(`<p class="post-lock-error" data-post-lock-error role="alert" hidden></p></section>`)
+		b.WriteString(`<div class="prose rich-content" data-post-content hidden></div>`)
 	} else {
 		b.WriteString(`<div class="prose rich-content">` + post.ContentHTML + `</div>`)
 	}
@@ -281,36 +291,122 @@ func (s *Server) renderMoments(r *http.Request, sc SiteConfig) (string, error) {
 }
 
 func (s *Server) renderNav(r *http.Request, sc SiteConfig) (string, error) {
-	st := s.db()
-	if st == nil {
+	if s.db() == nil {
 		return "", errPageUnavailable(fmt.Errorf("数据库尚未初始化"))
 	}
-	groups, err := st.ListNavGroups(r.Context())
+	groups, err := s.publicNavGroups(r.Context())
 	if err != nil {
 		return "", pageErrorFrom(err)
 	}
-	body := ssrPageHead("导航", "导航", "我收藏和推荐的网站、工具与资源。", fmt.Sprintf("共 %d 个分组", len(groups)))
-	if len(groups) == 0 {
-		return ssrContainer(body + `<div class="empty-state"><p>这里还没有添加导航。</p></div>`), nil
-	}
-	body += `<div class="nav-page">`
+	totalLinks := 0
 	for _, group := range groups {
-		body += `<section class="nav-group"><h2 class="nav-group-title">` + ssrEscape(group.Name) + `</h2>`
-		if group.Description != "" {
-			body += `<p class="nav-group-desc">` + ssrEscape(group.Description) + `</p>`
-		}
-		body += `<ul class="nav-items">`
-		for _, item := range group.Items {
-			body += `<li class="nav-item"><a class="nav-item-link" href="` + ssrEscape(item.URL) + `"` + ssrExternalAttrs(item.URL) + `><span class="nav-item-name">` + ssrEscape(item.Name) + `</span>`
-			if item.Description != "" {
-				body += `<span class="nav-item-desc">` + ssrEscape(item.Description) + `</span>`
-			}
-			body += `</a></li>`
-		}
-		body += `</ul></section>`
+		totalLinks += len(group.Items)
 	}
-	body += `</div>`
+	count := fmt.Sprintf("共 %d 个分组 · %d 个链接", len(groups), totalLinks)
+	body := `<div class="nav-page" data-nav-page>` + ssrPageHead("收藏", "导航", "常用网站、服务与工具，按分组整理。", count)
+	if len(groups) == 0 {
+		body += `<div class="nav-empty">还没有配置导航链接。</div></div>`
+		return ssrContainer(body), nil
+	}
+
+	body += `<div class="nav-toolbar"><div class="search-field">` +
+		ssrIcon("search", "search-icon", 17) +
+		`<label class="visually-hidden" for="nav-filter">搜索导航链接</label>` +
+		`<input class="search-input" id="nav-filter" type="search" placeholder="搜索链接名称或描述…" autocomplete="off" enterkeyhint="search">` +
+		`<button class="search-clear" type="button" data-nav-clear aria-label="清空搜索" hidden>` + ssrIcon("close", "", 14) + `</button>` +
+		`</div><p class="nav-status" data-nav-status role="status" aria-live="polite"></p></div>`
+
+	body += `<div class="nav-groups">`
+	for _, group := range groups {
+		key := "mote.nav." + group.Slug
+		if strings.TrimSpace(group.Slug) == "" {
+			key = fmt.Sprintf("mote.nav.group-%d", group.ID)
+		}
+		open := ""
+		if !group.Collapsed {
+			open = " open"
+		}
+		body += `<details class="nav-group" data-nav-group data-nav-key="` + ssrEscape(key) + `"` + open + `>`
+		body += `<summary class="nav-group-summary"><span class="nav-group-heading"><h2 class="nav-group-title">` + ssrEscape(group.Name) + `</h2>`
+		if group.Description != "" {
+			body += `<span class="nav-group-desc">` + ssrEscape(group.Description) + `</span>`
+		}
+		body += `</span><span class="nav-group-count" data-nav-count>` + strconv.Itoa(len(group.Items)) + ` 个链接</span>` + ssrIcon("chevron", "nav-chevron", 16) + `</summary>`
+
+		if len(group.Items) == 0 {
+			body += `<p class="nav-empty">这个分组还没有链接。</p>`
+		} else {
+			body += `<ul class="nav-items">`
+			for _, item := range group.Items {
+				body += ssrNavItem(item)
+			}
+			body += `</ul>`
+		}
+		body += `</details>`
+	}
+	body += `</div><div class="nav-no-results" data-nav-no-results hidden>没有找到匹配的链接。</div></div>`
 	return ssrContainer(body), nil
+}
+
+func ssrNavItem(item navItemView) string {
+	name := strings.TrimSpace(item.Name)
+	if name == "" {
+		name = strings.TrimSpace(item.URL)
+	}
+	if name == "" {
+		name = "未命名链接"
+	}
+	href := strings.TrimSpace(item.URL)
+	hasLink := absoluteHTTPURL(href) || strings.HasPrefix(href, "/")
+	search := strings.ToLower(name + " " + item.Description)
+	var b strings.Builder
+	b.WriteString(`<li class="nav-item" data-nav-item data-nav-search="` + ssrEscape(search) + `">`)
+	if hasLink {
+		b.WriteString(`<a class="nav-item-link" href="` + ssrEscape(href) + `"` + ssrExternalAttrs(href) + `>`)
+	} else {
+		b.WriteString(`<div class="nav-item-link">`)
+	}
+	b.WriteString(ssrNavIcon(item, name))
+	b.WriteString(`<span class="nav-item-body"><span class="nav-item-name">` + ssrEscape(name))
+	if hasLink && strings.HasPrefix(href, "http") {
+		b.WriteString(ssrIcon("external", "external-mark", 13))
+	}
+	b.WriteString(`</span>`)
+	if item.Description != "" {
+		b.WriteString(`<span class="nav-item-desc">` + ssrEscape(item.Description) + `</span>`)
+	}
+	if host := ssrHost(href); host != "" {
+		b.WriteString(`<span class="nav-item-host">` + ssrEscape(host) + `</span>`)
+	}
+	b.WriteString(`</span>`)
+	if hasLink {
+		b.WriteString(`</a>`)
+	} else {
+		b.WriteString(`</div>`)
+	}
+	b.WriteString(`</li>`)
+	return b.String()
+}
+
+func ssrNavIcon(item navItemView, name string) string {
+	initial := strings.TrimSpace(item.Initial)
+	if initial == "" {
+		initial = textutil.Initial(name)
+	}
+	tone := ssrToneFor(name)
+	source := ""
+	if item.IconKind == "favicon" {
+		source = ssrAssetHref(item.Favicon)
+	} else if item.IconKind == "custom" && ssrLooksLikeImagePath(item.Icon) {
+		source = ssrAssetHref(item.Icon)
+	}
+	if source != "" {
+		return `<span class="nav-icon nav-icon--has-image" data-nav-icon data-nav-initial="` + ssrEscape(initial) + `" data-nav-tone="` + strconv.Itoa(tone) + `" aria-hidden="true"><img src="` + ssrEscape(source) + `" alt="" loading="lazy" referrerpolicy="no-referrer"></span>`
+	}
+	if item.IconKind == "custom" && strings.TrimSpace(item.Icon) != "" {
+		return `<span class="nav-icon" aria-hidden="true"><span class="nav-icon-text">` + ssrEscape(item.Icon) + `</span></span>`
+	}
+	return `<span class="nav-icon" aria-hidden="true"><span class="nav-icon-badge tone-` + strconv.Itoa(tone) + `">` + ssrEscape(initial) + `</span></span>`
 }
 
 func (s *Server) renderLinks(r *http.Request, sc SiteConfig) (string, error) {
@@ -322,30 +418,77 @@ func (s *Server) renderLinks(r *http.Request, sc SiteConfig) (string, error) {
 	if err != nil {
 		return "", pageErrorFrom(err)
 	}
-	body := ssrPageHead("友链", "友链", "交换友链，发现更多有趣的站点。", fmt.Sprintf("共 %d 个站点", len(links)))
-	if len(links) == 0 {
-		return ssrContainer(body + `<div class="empty-state"><p>这里还没有友链，欢迎申请成为第一个。</p></div>`), nil
+	count := "期待第一位朋友"
+	if len(links) > 0 {
+		count = fmt.Sprintf("共 %d 位朋友", len(links))
 	}
-	body += `<div class="links-page"><div class="friend-grid">`
-	for i, link := range links {
-		initial := textutil.Initial(link.Name)
-		body += `<a class="friend-card" href="` + ssrEscape(link.URL) + `"` + ssrExternalAttrs(link.URL) + `>`
-		body += `<span class="friend-avatar tone-` + strconv.Itoa(i%6) + `"><span class="friend-avatar-fallback">` + ssrEscape(initial) + `</span>`
-		if link.Icon != "" {
-			body += `<img src="` + ssrEscape(link.Icon) + `" alt="" loading="lazy" referrerpolicy="no-referrer">`
+	body := `<div class="links-page"><div class="page-head page-head--list"><div><p class="eyebrow">朋友</p><h1 class="page-title">友链</h1><p class="page-lead">一些长期关注、彼此欣赏的站点。</p><p class="page-count">` + ssrEscape(count) + `</p></div><a class="button" href="/links/apply">申请友链</a></div>`
+	if len(links) > 0 {
+		body += `<div class="friend-grid">`
+		for _, link := range links {
+			body += ssrFriendCard(link)
 		}
-		body += `</span><span class="friend-info"><strong class="friend-name">` + ssrEscape(link.Name) + `</strong>`
-		if link.Description != "" {
-			body += `<span class="friend-desc">` + ssrEscape(link.Description) + `</span>`
-		}
-		body += `</span></a>`
+		body += `</div>`
+	} else {
+		body += `<div class="friend-empty">还没有公开的友链，欢迎成为第一位朋友。</div>`
 	}
-	body += `</div></div>`
+	body += `</div>`
 	return ssrContainer(body), nil
 }
 
+func ssrFriendCard(link store.PublicLink) string {
+	initial := textutil.Initial(link.Name)
+	tone := ssrToneFor(link.Name)
+	var b strings.Builder
+	b.WriteString(`<a class="friend-card" href="` + ssrEscape(link.URL) + `"` + ssrExternalAttrs(link.URL) + `>`)
+	b.WriteString(`<span class="friend-avatar tone-` + strconv.Itoa(tone) + `">` + `<span class="friend-avatar-fallback">` + ssrEscape(initial) + `</span>`)
+	if strings.TrimSpace(link.Icon) != "" {
+		b.WriteString(`<img src="` + ssrEscape(ssrAssetHref(link.Icon)) + `" alt="" loading="lazy" referrerpolicy="no-referrer">`)
+	}
+	b.WriteString(`</span><span class="friend-info"><strong class="friend-name">` + ssrEscape(link.Name) + `</strong>`)
+	if link.Description != "" {
+		b.WriteString(`<span class="friend-desc">` + ssrEscape(link.Description) + `</span>`)
+	}
+	if host := ssrHost(link.URL); host != "" {
+		b.WriteString(`<span class="friend-host">` + ssrEscape(host) + `</span>`)
+	}
+	b.WriteString(`</span></a>`)
+	return b.String()
+}
+
+func (s *Server) renderLinksApply(sc SiteConfig) (string, error) {
+	body := `<div class="links-page" data-friend-apply><div class="page-head page-head--list"><div><p class="eyebrow">朋友</p><h1 class="page-title">申请友链</h1><p class="page-lead">欢迎交换友链。提交后会进入人工审核，通过后自动展示。</p></div><a class="button button-secondary" href="/links">返回友链</a></div>`
+	body += `<div class="friend-form-wrap">` + s.renderFriendForm(sc) + `</div></div>`
+	return ssrContainer(body), nil
+}
+
+func (s *Server) renderFriendForm(sc SiteConfig) string {
+	captcha := ""
+	if sc.CommentsCaptcha {
+		captcha = ` data-captcha-enabled="1"`
+	}
+	var b strings.Builder
+	b.WriteString(`<form class="friend-form" data-friend-form novalidate` + captcha + `>`)
+	b.WriteString(`<div class="friend-honeypot"><input type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true"></div>`)
+	b.WriteString(`<div class="form-field"><label class="form-label" for="link-name">网站名称<span class="optional">（必填）</span></label><input class="form-input" id="link-name" name="name" type="text" maxlength="80" autocomplete="organization" placeholder="例如：山茶小站"><p class="form-error" data-error-for="name" aria-live="polite"></p></div>`)
+	b.WriteString(`<div class="form-field"><label class="form-label" for="link-url">网站 URL<span class="optional">（必填）</span></label><input class="form-input" id="link-url" name="url" type="url" maxlength="500" inputmode="url" autocomplete="url" placeholder="https://example.com"><p class="form-error" data-error-for="url" aria-live="polite"></p></div>`)
+	b.WriteString(`<div class="form-field"><label class="form-label" for="link-icon">网站 Icon URL<span class="optional">（选填）</span></label><input class="form-input" id="link-icon" name="icon" type="url" maxlength="500" inputmode="url" placeholder="https://example.com/avatar.png"><p class="form-hint">留空或图片加载失败时，将显示网站名称首字。</p><p class="form-error" data-error-for="icon" aria-live="polite"></p></div>`)
+	b.WriteString(`<div class="form-field"><label class="form-label" for="link-email">站长邮箱<span class="optional">（选填）</span></label><input class="form-input" id="link-email" name="email" type="email" maxlength="160" autocomplete="email" placeholder="you@example.com"><p class="form-hint">仅用于联系，不会在前台展示。</p><p class="form-error" data-error-for="email" aria-live="polite"></p></div>`)
+	if sc.CommentsCaptcha {
+		b.WriteString(`<div class="form-field captcha-field"><label class="form-label" for="link-captcha">验证<span class="optional">（必填）</span></label><div class="captcha-row"><span class="captcha-question" data-captcha-question>正在加载验证…</span><input class="form-input captcha-input" id="link-captcha" data-captcha-input type="text" autocomplete="off" maxlength="12" placeholder="答案" aria-label="验证码答案"><button class="captcha-refresh" type="button" data-captcha-refresh>刷新</button></div><p class="form-error" data-error-for="captcha" aria-live="polite"></p></div>`)
+	}
+	b.WriteString(`<div class="form-footer"><button class="button" type="submit" data-friend-submit>提交申请</button><p class="form-status" data-friend-status role="status" aria-live="polite"></p></div></form>`)
+	return b.String()
+}
+
+type ssrArchiveYear struct {
+	Year   int
+	Total  int
+	Max    int
+	Months []store.ArchiveBucket
+}
+
 func (s *Server) renderArchive(r *http.Request, sc SiteConfig, view seoView) (string, error) {
-	body := ssrPageHead("归档", "归档", view.Description, "")
 	st := s.db()
 	if st == nil {
 		return "", errPageUnavailable(fmt.Errorf("数据库尚未初始化"))
@@ -354,32 +497,130 @@ func (s *Server) renderArchive(r *http.Request, sc SiteConfig, view seoView) (st
 	if err != nil {
 		return "", pageErrorFrom(err)
 	}
-	if len(buckets) > 0 {
-		body += `<ul class="archive-index">`
-		for _, bucket := range buckets {
-			body += fmt.Sprintf(`<li><span>%d 年 %d 月</span> <span>%d 篇</span></li>`, bucket.Year, bucket.Month, bucket.Count)
-		}
-		body += `</ul>`
-	}
-	posts, meta, err := s.listPosts(r, store.ListOptions{Page: ssrPageNumber(r), Limit: sc.ArchivePerPage})
-	if err != nil {
-		return "", pageErrorFrom(err)
-	}
-	if len(posts) == 0 && ssrPageNumber(r) > 1 {
+	// The archive is a single overview page; paginated URLs are not valid.
+	if ssrPageNumber(r) > 1 {
 		return "", errPageNotFound()
 	}
-	if meta.Total > 0 {
-		body += fmt.Sprintf(`<p class="page-count">共 %d 篇文章</p>`, meta.Total)
+	years := make([]ssrArchiveYear, 0)
+	totalPosts := 0
+	for _, bucket := range buckets {
+		if bucket.Count <= 0 {
+			continue
+		}
+		totalPosts += bucket.Count
+		if len(years) == 0 || years[len(years)-1].Year != bucket.Year {
+			years = append(years, ssrArchiveYear{Year: bucket.Year})
+		}
+		year := &years[len(years)-1]
+		year.Total += bucket.Count
+		year.Months = append(year.Months, bucket)
+		if bucket.Count > year.Max {
+			year.Max = bucket.Count
+		}
 	}
-	body += s.renderPostList(posts, sc)
-	body += ssrPagination(meta, r.URL.Path)
-	return ssrContainer(body), nil
+	count := "暂无文章"
+	if totalPosts > 0 {
+		count = fmt.Sprintf("共 %d 篇文章 · %d 个年份", totalPosts, len(years))
+	}
+	var b strings.Builder
+	b.WriteString(`<div class="archive-page">`)
+	b.WriteString(ssrPageHead("时间", "归档", "按发布时间浏览走过的日子。", count))
+	b.WriteString(`<p class="archive-note">点击年份展开月份，条目对应该月发布的文章数量。</p>`)
+	if len(years) == 0 {
+		b.WriteString(`<div class="empty-state"><p>还没有可以归档的文章。</p><a class="button" href="/">回到首页</a></div>`)
+	} else {
+		b.WriteString(`<div class="archive-list">`)
+		for i, year := range years {
+			open := ""
+			if i == 0 {
+				open = " open"
+			}
+			b.WriteString(`<details class="archive-year"` + open + `><summary class="archive-year-summary"><span class="archive-year-title">` + strconv.Itoa(year.Year) + ` 年</span><span class="archive-year-count">` + strconv.Itoa(year.Total) + ` 篇</span>` + ssrIcon("chevron", "archive-chevron", 16) + `</summary><ul class="archive-months">`)
+			for _, month := range year.Months {
+				max := year.Max
+				if max < 1 {
+					max = 1
+				}
+				percent := (month.Count*100 + max/2) / max
+				if percent < 5 {
+					percent = 5
+				}
+				title := fmt.Sprintf("%d 年 %d 月 · %d 篇文章", year.Year, month.Month, month.Count)
+				b.WriteString(`<li class="archive-month" title="` + ssrEscape(title) + `"><span class="archive-month-name">` + strconv.Itoa(month.Month) + ` 月</span><div class="archive-bar" aria-hidden="true"><span class="archive-bar-fill" style="width:` + strconv.Itoa(percent) + `%"></span></div><span class="archive-month-count">` + strconv.Itoa(month.Count) + ` 篇</span></li>`)
+			}
+			b.WriteString(`</ul></details>`)
+		}
+		b.WriteString(`</div>`)
+	}
+	b.WriteString(`</div>`)
+	return ssrContainer(b.String()), nil
+}
+
+func ssrIcon(name, class string, size int) string {
+	paths := map[string][]string{
+		"search":   {"M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16Z", "m21 21-4.35-4.35"},
+		"chevron":  {"m6 9 6 6 6-6"},
+		"external": {"M14 4h6v6", "M20 4 10 14", "M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"},
+		"close":    {"m6 6 12 12M18 6 6 18"},
+	}
+	classAttr := ""
+	if class != "" {
+		classAttr = ` class="` + html.EscapeString(class) + `"`
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, `<svg viewBox="0 0 24 24" width="%d" height="%d" aria-hidden="true" focusable="false" fill="none"%s>`, size, size, classAttr)
+	for _, d := range paths[name] {
+		b.WriteString(`<path d="` + d + `" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path>`)
+	}
+	b.WriteString(`</svg>`)
+	return b.String()
+}
+
+func ssrLooksLikeImagePath(raw string) bool {
+	value := strings.TrimSpace(raw)
+	if value == "" {
+		return false
+	}
+	lower := strings.ToLower(value)
+	if strings.HasPrefix(value, "/") || strings.HasPrefix(value, "./") || strings.HasPrefix(value, "../") || strings.HasPrefix(value, "//") || strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://") {
+		return true
+	}
+	for _, ext := range []string{".svg", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".avif"} {
+		if strings.Contains(lower, ext) {
+			return true
+		}
+	}
+	return false
+}
+
+func ssrHost(raw string) string {
+	parsed, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || parsed.Hostname() == "" {
+		return ""
+	}
+	return strings.TrimPrefix(parsed.Hostname(), "www.")
+}
+
+func ssrToneFor(value string) int {
+	var hash int32
+	for _, unit := range utf16.Encode([]rune(value)) {
+		hash = hash*31 + int32(unit)
+	}
+	abs := int64(hash)
+	if abs < 0 {
+		abs = -abs
+	}
+	return int(abs % 6)
 }
 
 func (s *Server) renderSearch(r *http.Request, sc SiteConfig, view seoView) (string, error) {
 	query := strings.TrimSpace(r.URL.Query().Get("q"))
 	body := ssrPageHead("搜索", "搜索", view.Description, "")
-	body += `<form class="search-form-large" action="/search" method="get"><label class="search-field"><span class="search-icon" aria-hidden="true">#</span><input class="search-input" type="search" name="q" value="` + ssrEscape(query) + `" placeholder="搜索文章、页面与导航" autocomplete="off"></label><button class="button" type="submit">搜索</button></form>`
+	body += `<form class="search-form-large" action="/search" method="get"><div class="search-field">` +
+		ssrIcon("search", "search-icon", 17) +
+		`<input class="search-input" type="search" name="q" value="` + ssrEscape(query) + `" placeholder="搜索文章、页面与导航" aria-label="搜索文章、页面与导航" autocomplete="off">` +
+		`<button class="search-clear" type="button" data-search-clear aria-label="清空搜索" hidden>` + ssrIcon("close", "", 14) + `</button>` +
+		`</div><button class="button" type="submit">搜索</button></form>`
 	if query == "" {
 		body += `<p class="search-hint">输入关键词开始搜索。</p>`
 		return ssrContainer(body), nil

@@ -226,6 +226,17 @@ func (s *Server) resolveSEO(r *http.Request, sc SiteConfig) (seoView, error) {
 		view.Canonical = base + "/archive"
 		return view, nil
 	case "links":
+		if len(parts) == 2 && parts[1] == "apply" {
+			view.Section = "links-apply"
+			view.Title = "申请友链 · " + sc.Title
+			view.Description = "提交友链申请，审核通过后会展示在友链页面。"
+			view.Canonical = base + "/links/apply"
+			view.NoIndex = true
+			return view, nil
+		}
+		if len(parts) > 1 {
+			return notFound(), nil
+		}
 		view.Section = "links"
 		view.Title = "友链 · " + sc.Title
 		view.Description = "交换友链，发现更多有趣的站点。"

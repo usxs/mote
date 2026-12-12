@@ -2338,6 +2338,12 @@ a.tag:hover {
   transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
 }
 
+.search-field .search-input::-webkit-search-cancel-button,
+.search-field .search-input::-webkit-search-decoration {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
 .search-field .search-input::placeholder {
   color: var(--muted-2);
 }
@@ -4695,6 +4701,10 @@ a.friend-card:focus-visible {
   color: var(--text);
   font-size: 13.5px;
   line-height: 1.7;
+}
+
+.friend-form-done .button {
+  margin-top: 12px;
 }
 
 @media (max-width: 560px) {

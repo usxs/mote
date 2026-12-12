@@ -6,6 +6,33 @@ every GitHub Release is bilingual.
 
 ## [Unreleased]
 
+## [0.9.2] - 2026-12-13
+
+### Fixed
+
+- Floating labels are now opt-in per form and only used by the comment form;
+  friend-link applications, encrypted-post unlock and navigation search keep
+  native labels and placeholders instead of overlapping text.
+- Unified the search field with a server-rendered icon, input and custom clear
+  button, and hid the native webkit clear control. The search page placeholder
+  is no longer covered by a floating label.
+- Moved friend-link applications to a dedicated `/links/apply` page, with an
+  entry button on `/links`, a real form layout, captcha, success state and
+  `noindex`; submitting no longer lands on a blank view.
+- Fixed the MPA regression where encrypted posts showed only a notice and no
+  unlock control. The server now renders the unlock form and JavaScript calls
+  the existing `/api/v1/posts/{slug}/unlock` endpoint before injecting content.
+- Rebuilt the navigation page with server-rendered icons, collapsible groups,
+  link search and a clear button; the archive now uses a year/month timeline
+  and the friend-link page uses server-rendered cards.
+- Bumped the static asset version to `0.9.2` so browsers do not keep using the
+  old `app.js` and `style.css`.
+
+### Tests
+
+- Added coverage for `/links/apply`, the search clear button, pagination
+  boundaries and server-rendered error pages.
+
 ## [0.9.1] - 2026-12-13
 
 ### Fixed
