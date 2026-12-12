@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="750" viewBox="0 0 1200 750" role="img" aria-label="Sky Blog 主题预览">
+  <rect width="1200" height="750" fill="#f4f5f2"/>
+  <rect width="1200" height="72" fill="#ffffff"/>
+  <rect y="71" width="1200" height="1" fill="#e6e8e2"/>
+  <rect x="48" y="19" width="34" height="34" rx="10" fill="#2f6f5e"/>
+  <text x="65" y="42" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans SC', sans-serif" font-size="17" font-weight="700" fill="#ffffff">S</text>
+  <text x="96" y="42" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans SC', sans-serif" font-size="18" font-weight="700" fill="#22251f">Sky Blog</text>
+  <text x="300" y="42" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans SC', sans-serif" font-size="14" fill="#6b6f66">首页</text>
+  <text x="352" y="42" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans SC', sans-serif" font-size="14" fill="#6b6f66">归档</text>
+  <text x="404" y="42" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans SC', sans-serif" font-size="14" fill="#6b6f66">分类</text>
+  <text x="456" y="42" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans SC', sans-serif" font-size="14" fill="#6b6f66">标签</text>
+  <text x="508" y="42" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans SC', sans-serif" font-size="14" fill="#6b6f66">瞬间</text>
+  <rect x="1072" y="18" width="36" height="36" rx="10" fill="#ffffff" stroke="#e1e4dc"/>
+  <circle cx="1087" cy="33" r="5" fill="none" stroke="#4c5148" stroke-width="1.6"/>
+  <path d="m1091 37 5 5" stroke="#4c5148" stroke-width="1.6" stroke-linecap="round"/>
+  <rect x="1116" y="18" width="36" height="36" rx="10" fill="#ffffff" stroke="#e1e4dc"/>
+  <circle cx="1134" cy="36" r="7" fill="none" stroke="#4c5148" stroke-width="1.6"/>
+
+  <rect y="72" width="1200" height="300" fill="#2f6f5e"/>
+  <rect x="48" y="132" width="166" height="28" rx="14" fill="none" stroke="#8db9a8"/>
+  <circle cx="66" cy="146" r="4" fill="#cfe6db"/>
+  <text x="80" y="151" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans SC', sans-serif" font-size="11" font-weight="700" letter-spacing="1.6" fill="#e8f2ed">SKY BLOG · 4 篇文章</text>
+  <text x="48" y="228" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans SC', sans-serif" font-size="56" font-weight="800" letter-spacing="-2" fill="#ffffff">在代码与日常之间</text>
+  <text x="48" y="266" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans SC', sans-serif" font-size="17" fill="#d6e7df">记录工程、设计与生活里那些值得留下的细节。</text>
+  <rect x="48" y="300" width="86" height="40" rx="8" fill="none" stroke="#7cad99"/>
+  <text x="64" y="325" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans SC', sans-serif" font-size="13" font-weight="700" fill="#ffffff">4 文章</text>
+  <rect x="146" y="300" width="86" height="40" rx="8" fill="none" stroke="#7cad99"/>
+  <text x="162" y="325" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans SC', sans-serif" font-size="13" font-weight="700" fill="#ffffff">2 瞬间</text>
+  <rect x="244" y="300" width="86" height="40" rx="8" fill="none" stroke="#7cad99"/>
+  <text x="260" y="325" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans SC', sans-serif" font-size="13" font-weight="700" fill="#ffffff">1 页面</text>
+
+  <text x="48" y="438" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans SC', sans-serif" font-size="20" font-weight="800" fill="#22251f">最新文章</text>
+  <text x="48" y="462" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans SC', sans-serif" font-size="13" fill="#6b6f66">记录、思考与生活碎片。</text>
+
+  <rect x="48" y="492" width="356" height="224" rx="14" fill="#ffffff" stroke="#e3e6de"/>
+  <rect x="48" y="492" width="356" height="108" rx="14" fill="#26343c"/>
+  <rect x="48" y="586" width="356" height="14" fill="#26343c"/>
+  <circle cx="330" cy="532" r="18" fill="#3d5560"/>
+  <path d="M48 600 136 526l54 44 44-34 170 118H48Z" fill="#33474f"/>
+  <rect x="68" y="618" width="42" height="20" rx="5" fill="#2f6f5e"/>
+  <text x="89" y="632" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans SC', sans-serif" font-size="10" font-weight="700" fill="#ffffff">置顶</text>
+  <rect x="116" y="618" width="42" height="20" rx="5" fill="#eef1ea"/>
+  <text x="137" y="632" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans SC', sans-serif" font-size="10" font-weight="600" fill="#4c5148">技术</text>
+  <text x="68" y="668" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans SC', sans-serif" font-size="19" font-weight="800" fill="#22251f">把博客搬到更安静的天空下</text>
+  <text x="68" y="692" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans SC', sans-serif" font-size="12" fill="#6b6f66">一次主题移植记录：从 Halo 到 Mote。</text>
+
+  <rect x="422" y="492" width="356" height="224" rx="14" fill="#ffffff" stroke="#e3e6de"/>
+  <rect x="422" y="492" width="356" height="108" rx="14" fill="#eef1ea"/>
+  <rect x="422" y="586" width="356" height="14" fill="#eef1ea"/>
+  <rect x="582" y="540" width="36" height="28" rx="7" fill="none" stroke="#a9b5a8" stroke-width="2"/>
+  <path d="M589 540v-7a11 11 0 0 1 22 0v7" fill="none" stroke="#a9b5a8" stroke-width="2"/>
+  <circle cx="600" cy="554" r="3" fill="#a9b5a8"/>
+  <rect x="442" y="618" width="42" height="20" rx="5" fill="#eef1ea"/>
+  <text x="463" y="632" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans SC', sans-serif" font-size="10" font-weight="600" fill="#4c5148">技术</text>
+  <text x="442" y="668" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans SC', sans-serif" font-size="19" font-weight="800" fill="#22251f">一篇需要密码的文章</text>
+  <text x="442" y="692" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans SC', sans-serif" font-size="12" fill="#6b6f66">用来验证加密文章的解锁流程。</text>
+
+  <rect x="796" y="492" width="356" height="224" rx="14" fill="#ffffff" stroke="#e3e6de"/>
+  <rect x="796" y="492" width="356" height="108" rx="14" fill="#e8ece2"/>
+  <rect x="796" y="586" width="356" height="14" fill="#e8ece2"/>
+  <circle cx="976" cy="526" r="16" fill="#d9e1d3"/>
+  <path d="M796 600 880 528l60 46 48-34 164 110H796Z" fill="#cfd8c8"/>
+  <rect x="816" y="618" width="42" height="20" rx="5" fill="#eef1ea"/>
+  <text x="837" y="632" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans SC', sans-serif" font-size="10" font-weight="600" fill="#4c5148">生活</text>
+  <text x="816" y="668" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans SC', sans-serif" font-size="19" font-weight="800" fill="#22251f">周末散步时想到的三件事</text>
+  <text x="816" y="692" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans SC', sans-serif" font-size="12" fill="#6b6f66">关于节奏、注意力和不必完成所有事。</text>
+</svg>

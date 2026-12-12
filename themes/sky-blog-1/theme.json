@@ -1,0 +1,337 @@
+{
+  "id": "sky-blog-1",
+  "name": "Sky Blog",
+  "version": "1.0.1",
+  "author": "sky121666 / Mote port",
+  "description": "移植自 Halo 主题 Sky Blog 1，保留封面卡片、瞬间、归档与沉浸式文章阅读，并接入 Mote 的主题设置。",
+  "preview": "preview.svg",
+  "settings": [
+    {
+      "key": "home",
+      "label": "首页",
+      "description": "首页封面、瞬间卡片和文章列表的布局。",
+      "fields": [
+        {
+          "key": "show_hero",
+          "label": "显示首页封面",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "hero_height",
+          "label": "封面高度",
+          "type": "select",
+          "default": "standard",
+          "options": [
+            { "label": "紧凑", "value": "compact" },
+            { "label": "标准", "value": "standard" },
+            { "label": "全屏", "value": "full" }
+          ]
+        },
+        {
+          "key": "hero_title",
+          "label": "封面主标题",
+          "type": "text",
+          "default": "",
+          "max_length": 60,
+          "placeholder": "留空时使用站点名称"
+        },
+        {
+          "key": "hero_subtitle",
+          "label": "封面副标题",
+          "type": "text",
+          "default": "",
+          "max_length": 120,
+          "placeholder": "留空时使用站点描述"
+        },
+        {
+          "key": "hero_image",
+          "label": "封面背景图",
+          "type": "url",
+          "default": "",
+          "placeholder": "https://example.com/hero.jpg",
+          "help": "留空时使用主题色纯色背景，不添加渐变。"
+        },
+        {
+          "key": "show_moments",
+          "label": "显示瞬间卡片",
+          "type": "boolean",
+          "default": true,
+          "help": "在首页封面下方展示最近三条瞬间。"
+        },
+        {
+          "key": "home_layout",
+          "label": "文章列表布局",
+          "type": "select",
+          "default": "cards",
+          "options": [
+            { "label": "双列卡片", "value": "cards" },
+            { "label": "单列横向", "value": "list" }
+          ]
+        },
+        {
+          "key": "show_sidebar",
+          "label": "显示侧边栏",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "posts_per_page",
+          "label": "首页每页文章数",
+          "type": "number",
+          "default": 10,
+          "min": 1,
+          "max": 50,
+          "integer": true,
+          "unit": "篇"
+        }
+      ]
+    },
+    {
+      "key": "appearance",
+      "label": "外观与导航",
+      "description": "主题模式、主题色、内容宽度与导航栏行为。",
+      "fields": [
+        {
+          "key": "theme_mode",
+          "label": "默认主题模式",
+          "type": "select",
+          "default": "auto",
+          "options": [
+            { "label": "跟随系统", "value": "auto" },
+            { "label": "浅色", "value": "light" },
+            { "label": "深色", "value": "dark" }
+          ]
+        },
+        {
+          "key": "accent_color",
+          "label": "主题色",
+          "type": "color",
+          "default": "#2f6f5e",
+          "help": "用于链接、按钮、封面和强调元素。"
+        },
+        {
+          "key": "content_width",
+          "label": "内容最大宽度",
+          "type": "number",
+          "default": 1200,
+          "min": 960,
+          "max": 1440,
+          "integer": true,
+          "unit": "px"
+        },
+        {
+          "key": "font_size",
+          "label": "正文字号",
+          "type": "select",
+          "default": "16",
+          "options": [
+            { "label": "15 px", "value": "15" },
+            { "label": "16 px", "value": "16" },
+            { "label": "17 px", "value": "17" }
+          ]
+        },
+        {
+          "key": "sticky_nav",
+          "label": "导航栏吸顶",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "show_search",
+          "label": "显示搜索入口",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "show_theme_switch",
+          "label": "显示明暗切换",
+          "type": "boolean",
+          "default": true
+        }
+      ]
+    },
+    {
+      "key": "article",
+      "label": "文章页",
+      "description": "文章正文、目录、版权与上下篇导航。",
+      "fields": [
+        {
+          "key": "show_excerpt",
+          "label": "显示文章摘要",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "show_toc",
+          "label": "显示文章目录",
+          "type": "boolean",
+          "default": true,
+          "help": "正文含有两个以上二级或三级标题时显示。"
+        },
+        {
+          "key": "show_copyright",
+          "label": "显示版权卡片",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "copyright_text",
+          "label": "版权说明",
+          "type": "textarea",
+          "default": "本文版权归作者所有，转载请注明出处。",
+          "max_length": 300
+        },
+        {
+          "key": "show_reading_time",
+          "label": "显示预计阅读时间",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "show_post_cover",
+          "label": "显示文章头图",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "show_prev_next",
+          "label": "显示上一篇 / 下一篇",
+          "type": "boolean",
+          "default": true
+        }
+      ]
+    },
+    {
+      "key": "footer",
+      "label": "页脚",
+      "description": "页脚品牌、社交链接和备案信息。留空的文本会使用站点设置中的对应内容。",
+      "fields": [
+        {
+          "key": "brand_title",
+          "label": "品牌标题",
+          "type": "text",
+          "default": "",
+          "max_length": 60,
+          "placeholder": "留空时使用站点名称"
+        },
+        {
+          "key": "brand_subtitle",
+          "label": "品牌副标题",
+          "type": "text",
+          "default": "",
+          "max_length": 120,
+          "placeholder": "留空时使用站点描述"
+        },
+        {
+          "key": "footer_text",
+          "label": "页脚说明",
+          "type": "textarea",
+          "default": "",
+          "max_length": 200,
+          "placeholder": "留空时使用站点设置中的页脚说明"
+        },
+        {
+          "key": "copyright",
+          "label": "版权信息",
+          "type": "text",
+          "default": "",
+          "max_length": 200,
+          "placeholder": "留空时自动生成 © 年份 站点名称"
+        },
+        {
+          "key": "icp",
+          "label": "ICP 备案号",
+          "type": "text",
+          "default": "",
+          "max_length": 80,
+          "placeholder": "留空时使用站点设置中的备案号"
+        },
+        {
+          "key": "show_runtime_days",
+          "label": "显示运行天数",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "site_start_date",
+          "label": "站点开始日期",
+          "type": "text",
+          "default": "2025-01-01",
+          "max_length": 10,
+          "placeholder": "YYYY-MM-DD",
+          "help": "用于计算页脚运行天数。"
+        },
+        {
+          "key": "social_github",
+          "label": "GitHub",
+          "type": "url",
+          "default": "",
+          "placeholder": "https://github.com/..."
+        },
+        {
+          "key": "social_x",
+          "label": "X / Twitter",
+          "type": "url",
+          "default": "",
+          "placeholder": "https://x.com/..."
+        },
+        {
+          "key": "social_email",
+          "label": "联系邮箱",
+          "type": "text",
+          "default": "",
+          "max_length": 120,
+          "placeholder": "hi@example.com"
+        }
+      ]
+    },
+    {
+      "key": "pages",
+      "label": "列表与页面",
+      "description": "归档、分类、标签和瞬间页的每页数量与列数。",
+      "fields": [
+        {
+          "key": "archive_per_page",
+          "label": "归档页每页条数",
+          "type": "number",
+          "default": 30,
+          "min": 1,
+          "max": 100,
+          "integer": true,
+          "unit": "篇"
+        },
+        {
+          "key": "category_per_page",
+          "label": "分类页每页条数",
+          "type": "number",
+          "default": 10,
+          "min": 1,
+          "max": 100,
+          "integer": true,
+          "unit": "篇"
+        },
+        {
+          "key": "tag_per_page",
+          "label": "标签页每页条数",
+          "type": "number",
+          "default": 10,
+          "min": 1,
+          "max": 100,
+          "integer": true,
+          "unit": "篇"
+        },
+        {
+          "key": "moments_columns",
+          "label": "瞬间列数",
+          "type": "select",
+          "default": "2",
+          "options": [
+            { "label": "两列", "value": "2" },
+            { "label": "三列", "value": "3" }
+          ]
+        }
+      ]
+    }
+  ]
+}
