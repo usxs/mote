@@ -3974,9 +3974,17 @@
       imageUrls.forEach(function (url, index) {
         var link = el('a', 'moment-image-link');
         link.href = url;
-        link.target = '_blank';
-        link.rel = 'noopener noreferrer';
         link.setAttribute('aria-label', '查看第 ' + (index + 1) + ' 张图片');
+        link.addEventListener('click', function (event) {
+          if (event.defaultPrevented || event.button !== 0 ||
+            event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+          event.preventDefault();
+          event.stopPropagation();
+          var items = imageUrls.map(function (src, i) {
+            return { src: src, alt: '瞬间图片 ' + (i + 1) };
+          });
+          openLightbox(items, index);
+        });
         var img = document.createElement('img');
         img.alt = '瞬间图片 ' + (index + 1);
         img.src = url;

@@ -7,7 +7,7 @@ import {
   formatBytes, formatRelative, statusBadge, statusLabel, copyText, isHttpUrl, isHttpOrigin,
   safeHref, setButtonBusy, flashButtonSuccess, textInput, truncate,
   passkeySupported, passkeyErrorMessage, createPasskey, credentialToJSON, labelTable,
-} from './core.js?v=0.6.7';
+} from './core.js?v=0.6.8';
 
 /* ------------------------------------------------------------------ */
 /* Shared bits                                                         */
@@ -270,7 +270,7 @@ function closeMediaLightbox() {
   }
 }
 
-function openMediaLightbox(items, index = 0) {
+export function openMediaLightbox(items, index = 0) {
   if (!Array.isArray(items) || !items.length) return;
   closeMediaLightbox();
 
@@ -734,7 +734,7 @@ function timezoneField(value) {
   return { wrap, input };
 }
 
-export async function settingsPage({ ctx }) {
+export async function settingsPage({ ctx, query }) {
   const res = await api('/api/admin/settings');
   const data = res.data || {};
   const site = data.site || {};
@@ -2511,20 +2511,23 @@ export async function settingsPage({ ctx }) {
   ], '黑名单已保存'));
 
   const tabItems = [
-    { label: '基本设置', panel: generalPanel },
-    { label: '文章设置', panel: postsPanel },
-    { label: '评论设置', panel: commentsPanel },
-    { label: 'SEO 设置', panel: seoPanel },
-    { label: '数据统计', panel: statsPanel },
-    { label: '安全设置', panel: securityPanel },
-    { label: '通知设置', panel: notifyPanel },
-    { label: '系统', panel: systemPanel },
+    { key: 'general', label: '基本设置', panel: generalPanel },
+    { key: 'posts', label: '文章设置', panel: postsPanel },
+    { key: 'comments', label: '评论设置', panel: commentsPanel },
+    { key: 'seo', label: 'SEO 设置', panel: seoPanel },
+    { key: 'stats', label: '数据统计', panel: statsPanel },
+    { key: 'security', label: '安全设置', panel: securityPanel },
+    { key: 'notify', label: '通知设置', panel: notifyPanel },
+    { key: 'system', label: '系统', panel: systemPanel },
   ];
   const tabBar = h('div', { class: 'settings-tabs', role: 'tablist', 'aria-label': '设置分类' });
   const tabPanels = h('div', { class: 'settings-tab-panels' });
   let activeTab = 0;
   const tabButtons = [];
-  function activateTab(index) {
+  function settingsTabHash(key) {
+    return `#/settings?tab=${encodeURIComponent(key)}`;
+  }
+  function activateTab(index, { syncHash = true } = {}) {
     activeTab = index;
     tabButtons.forEach((btn, i) => {
       btn.classList.toggle('is-active', i === index);
@@ -2532,6 +2535,10 @@ export async function settingsPage({ ctx }) {
       btn.tabIndex = i === index ? 0 : -1;
     });
     tabItems.forEach((item, i) => { item.panel.hidden = i !== index; });
+    if (syncHash) {
+      const nextHash = settingsTabHash(tabItems[index].key);
+      if (location.hash !== nextHash) history.replaceState(null, '', nextHash);
+    }
     const activeButton = tabButtons[index];
     if (activeButton && tabBar.scrollWidth > tabBar.clientWidth) {
       activeButton.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' });
@@ -2553,7 +2560,9 @@ export async function settingsPage({ ctx }) {
     tabBar.append(btn);
     tabPanels.append(item.panel);
   });
-  activateTab(0);
+  const requestedTab = query ? query.get('tab') : '';
+  const initialTab = tabItems.findIndex((item) => item.key === requestedTab);
+  activateTab(initialTab >= 0 ? initialTab : 0, { syncHash: false });
 
   const root = h('div', { class: 'page-stack settings-page' }, tabBar, tabPanels);
 

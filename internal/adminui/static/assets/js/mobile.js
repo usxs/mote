@@ -4,7 +4,7 @@ import {
   api, h, svgIcon, button, field, openModal, toast, confirmDialog,
   emptyState, errorState, loadingState, formatDateTime, formatRelative,
   setButtonBusy, copyText,
-} from './core.js?v=0.6.7';
+} from './core.js?v=0.6.8';
 
 function sectionCard(title, { description = '', actions = null, body = null, className = '' } = {}) {
   return h('section', { class: `card settings-section ${className}`.trim() },

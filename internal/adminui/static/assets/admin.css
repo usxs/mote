@@ -3379,6 +3379,7 @@ select.input {
   border-radius: 10px;
   overflow: hidden;
   background: var(--surface-2);
+  cursor: zoom-in;
 }
 
 .moment-thumb img {

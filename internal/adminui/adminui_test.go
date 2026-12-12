@@ -1,6 +1,7 @@
 package adminui
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -93,6 +94,26 @@ func TestSettingsAndSetupLayoutCSS(t *testing.T) {
 	}
 	if !strings.Contains(phone, ".settings-grid {") {
 		t.Error("settings grid does not collapse to one column below 860px")
+	}
+}
+
+func TestSettingsTabsStayOnPageAfterReload(t *testing.T) {
+	system := readStatic(t, "assets/js/system.js")
+	for _, fragment := range []string{
+		"export async function settingsPage({ ctx, query })",
+		"const requestedTab = query ? query.get('tab') : '';",
+		"const initialTab = tabItems.findIndex((item) => item.key === requestedTab);",
+		"activateTab(initialTab >= 0 ? initialTab : 0, { syncHash: false });",
+		"history.replaceState(null, '', nextHash)",
+	} {
+		if !strings.Contains(system, fragment) {
+			t.Errorf("system.js missing settings tab persistence fragment %q", fragment)
+		}
+	}
+	for _, key := range []string{"general", "posts", "comments", "seo", "stats", "security", "notify", "system"} {
+		if !strings.Contains(system, fmt.Sprintf("{ key: '%s', label:", key)) {
+			t.Errorf("system.js missing settings tab key %q", key)
+		}
 	}
 }
 

@@ -5,7 +5,8 @@ import {
   toast, confirmDialog, formModal, openModal, emptyState, pagination, formatDate,
   formatDateTime, formatNumber, statusBadge, statusLabel, setButtonBusy, flashButtonSuccess,
   tsToLocalInput, localInputToTs, errorBox, isHttpUrl, labelTable, truncate,
-} from './core.js?v=0.6.7';
+} from './core.js?v=0.6.8';
+import { openMediaLightbox } from './system.js?v=0.6.8';
 
 /* ------------------------------------------------------------------ */
 /* Local helpers                                                       */
@@ -1667,6 +1668,7 @@ export async function momentsPage({ ctx }) {
 
   const list = h('div', { class: 'moment-list' }, moments.map((moment) => {
     const images = Array.isArray(moment.images) ? moment.images : [];
+    const previewItems = images.map((src) => ({ src, alt: '' }));
     return h('article', { class: 'card moment-card' },
       h('div', { class: 'card-body moment-card-body' },
         h('div', { class: 'moment-head' },
@@ -1693,11 +1695,18 @@ export async function momentsPage({ ctx }) {
             }))),
         moment.content ? h('p', { class: 'moment-content' }, moment.content) : null,
         images.length
-          ? h('div', { class: 'moment-images' }, images.map((src) => h('a', {
+          ? h('div', { class: 'moment-images' }, images.map((src, index) => h('a', {
             class: 'moment-thumb',
             href: src,
-            target: '_blank',
             rel: 'noopener noreferrer',
+            'aria-label': '查看大图',
+            title: '查看大图',
+            onClick: (event) => {
+              if (event.defaultPrevented || event.button !== 0 ||
+                event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+              event.preventDefault();
+              openMediaLightbox(previewItems, index);
+            },
           }, h('img', { src, alt: '', loading: 'lazy' }))))
           : null,
         h('div', { class: 'moment-foot muted small' },
