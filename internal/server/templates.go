@@ -380,6 +380,23 @@ func renderTemplate(src string, values map[string]string, escapeHTML bool) strin
 	})
 }
 
+// emailBrandMarkHTML renders the fallback letter mark with a table cell
+// instead of flexbox. Email clients (notably Gmail for non-Google accounts,
+// Outlook and Yahoo) drop or ignore inline-flex, which previously left the
+// letter pinned to the left edge of the brand block.
+func emailBrandMarkHTML(letter string) string {
+	return fmt.Sprintf(`<table role="presentation" cellspacing="0" cellpadding="0" border="0" style="border-collapse:collapse"><tr><td width="44" height="44" align="center" valign="middle" bgcolor="#b0492d" style="width:44px;height:44px;border-radius:12px;background:#b0492d;color:#fff8ef;font-size:22px;font-weight:700;line-height:44px;text-align:center">%s</td></tr></table>`,
+		html.EscapeString(letter))
+}
+
+// emailBrandLogoHTML keeps a solid brand-coloured cell behind the uploaded
+// logo so blocked or broken images still leave a 44x44 brand block. The alt
+// text is the site initial, which doubles as the fallback letter.
+func emailBrandLogoHTML(logoURL, siteName string) string {
+	return fmt.Sprintf(`<table role="presentation" cellspacing="0" cellpadding="0" border="0" style="border-collapse:collapse"><tr><td width="44" height="44" align="center" valign="middle" bgcolor="#b0492d" style="width:44px;height:44px;border-radius:12px;background:#b0492d;color:#fff8ef;font-size:22px;font-weight:700;line-height:44px;text-align:center"><img src="%s" alt="%s" width="44" height="44" style="display:block;width:44px;height:44px;border:0;border-radius:12px;object-fit:cover;outline:none;text-decoration:none"></td></tr></table>`,
+		html.EscapeString(logoURL), html.EscapeString(initialRune(siteName)))
+}
+
 func (s *Server) baseTemplateValues() map[string]string {
 	sc, _ := s.siteSettings()
 	siteName := strings.TrimSpace(sc.Title)
@@ -397,11 +414,9 @@ func (s *Server) baseTemplateValues() map[string]string {
 			logoURL = siteURL + "/" + strings.TrimLeft(logoURL, "/")
 		}
 	}
-	logoHTML := fmt.Sprintf(`<span style="display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;border-radius:12px;background:#b0492d;color:#fff8ef;font-size:22px;font-weight:700;text-decoration:none">%s</span>`,
-		html.EscapeString(initialRune(siteName)))
+	logoHTML := emailBrandMarkHTML(initialRune(siteName))
 	if logoURL != "" {
-		logoHTML = fmt.Sprintf(`<img src="%s" alt="%s" width="44" height="44" style="display:block;width:44px;height:44px;border-radius:12px;object-fit:cover;border:1px solid #eadfd0">`,
-			html.EscapeString(logoURL), html.EscapeString(siteName))
+		logoHTML = emailBrandLogoHTML(logoURL, siteName)
 	}
 	copyright := strings.TrimSpace(sc.Copyright)
 	if copyright == "" {
@@ -424,7 +439,7 @@ func templateSampleValues(lang string) map[string]string {
 			"site_name":        "Mote",
 			"site_url":         "https://example.com",
 			"site_description": "A quiet corner of the web",
-			"site_logo_html":   `<span style="display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;border-radius:12px;background:#b0492d;color:#fff8ef;font-size:22px;font-weight:700">M</span>`,
+			"site_logo_html":   emailBrandMarkHTML("M"),
 			"year":             time.Now().Format("2006"),
 			"copyright":        "© " + time.Now().Format("2006") + " Mote",
 			"link_name":        "Camellia Notes",
@@ -446,7 +461,7 @@ func templateSampleValues(lang string) map[string]string {
 		"site_name":        "Mote",
 		"site_url":         "https://example.com",
 		"site_description": "日常折腾记录",
-		"site_logo_html":   `<span style="display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;border-radius:12px;background:#b0492d;color:#fff8ef;font-size:22px;font-weight:700">M</span>`,
+		"site_logo_html":   emailBrandMarkHTML("M"),
 		"year":             time.Now().Format("2006"),
 		"copyright":        "© " + time.Now().Format("2006") + " Mote",
 		"link_name":        "山茶小站",

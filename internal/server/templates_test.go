@@ -89,3 +89,51 @@ func TestMergeNotificationValuesKeepsLiveSiteBrand(t *testing.T) {
 		t.Fatalf("scene value was lost: %#v", merged)
 	}
 }
+
+func TestEmailBrandMarkUsesEmailSafeLayout(t *testing.T) {
+	mark := emailBrandMarkHTML("S")
+	for _, want := range []string{
+		`<table role="presentation"`,
+		`width="44" height="44"`,
+		`line-height:44px`,
+		`text-align:center`,
+		`bgcolor="#b0492d"`,
+		`>S<`,
+	} {
+		if !strings.Contains(mark, want) {
+			t.Fatalf("brand mark missing %q: %s", want, mark)
+		}
+	}
+	if strings.Contains(mark, "inline-flex") {
+		t.Fatalf("brand mark must not rely on flexbox: %s", mark)
+	}
+	if !strings.Contains(emailBrandMarkHTML("<"), "&lt;") {
+		t.Fatal("brand mark letter should be HTML-escaped")
+	}
+}
+
+func TestEmailBrandLogoKeepsBackgroundAndInitialAlt(t *testing.T) {
+	logo := emailBrandLogoHTML("https://example.com/logo.png?a=1&b=2", "StarSpace")
+	if strings.Contains(logo, "inline-flex") {
+		t.Fatalf("logo block must not rely on flexbox: %s", logo)
+	}
+	for _, want := range []string{
+		`bgcolor="#b0492d"`,
+		`line-height:44px`,
+		`alt="S"`,
+		`https://example.com/logo.png?a=1&amp;b=2`,
+	} {
+		if !strings.Contains(logo, want) {
+			t.Fatalf("logo block missing %q: %s", want, logo)
+		}
+	}
+}
+
+func TestTemplateSampleValuesUseEmailSafeBrandMark(t *testing.T) {
+	for _, lang := range []string{"en", "zh-CN"} {
+		mark := templateSampleValues(lang)["site_logo_html"]
+		if strings.Contains(mark, "inline-flex") || !strings.Contains(mark, "<table") {
+			t.Fatalf("%s sample logo still uses flexbox: %s", lang, mark)
+		}
+	}
+}

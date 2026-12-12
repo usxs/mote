@@ -6,11 +6,20 @@ every GitHub Release is bilingual.
 
 ## [Unreleased]
 
+## [0.8.7] - 2026-12-12
+
 ### Added
 
 - **Theme development guide**: added `docs/theme-development.md` covering the
   theme directory, `theme.json`, settings schema, SSR/SEO injection, frontend
   routes and the public API, with links from the README and docs index.
+
+### Fixed
+
+- **Email notification logo**: switched to an email-safe table layout. The
+  fallback initial stays centered in Gmail App, Yahoo Mail and Outlook; an
+  uploaded logo keeps its aspect ratio and falls back to the site initial when
+  the image fails to load.
 
 ## [0.8.6] - 2026-12-11
 

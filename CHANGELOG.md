@@ -4,17 +4,25 @@ All notable changes to Mote are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project aims
 to use [Semantic Versioning](https://semver.org/).
 
-The latest release is **v0.8.6**. An English mirror is maintained in
+The latest release is **v0.8.7**. An English mirror is maintained in
 [CHANGELOG.en.md](CHANGELOG.en.md); both files are used to build bilingual
 GitHub Release notes.
 
 ## [Unreleased]
+
+## [0.8.7] - 2026-12-12
 
 ### Added
 
 - **主题开发指南**：新增 `docs/theme-development.md`，覆盖主题目录、
   `theme.json`、设置表单 schema、SSR/SEO 注入、前台路由和公开 API，并在
   README 与文档首页添加入口。
+
+### Fixed
+
+- **邮件通知 Logo**：改用邮件客户端兼容的表格布局。未配置 Logo 时，首字母
+  色块在 Gmail App、Yahoo Mail 和 Outlook 中保持居中；配置 Logo 时保持
+  比例，图片加载失败会自动回退为首字母。
 
 ## [0.8.6] - 2026-12-11
 
