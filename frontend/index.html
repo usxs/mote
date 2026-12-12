@@ -9,9 +9,9 @@
   <title>博客</title>
   <meta name="description" content="">
   <!--seo:end-->
-  <link rel="stylesheet" href="/assets/style.css?v=0.5.0">
+  <link rel="stylesheet" href="/assets/style.css?v=0.6.0">
   <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
-  <script src="/assets/config.js?v=0.5.0"></script>
+  <script src="/assets/config.js?v=0.6.0"></script>
   <script>
     // Apply stored theme and site branding before first paint to avoid a
     // colour flash and a flash of the default product name.
@@ -26,16 +26,6 @@
       } catch (e) {
         document.documentElement.setAttribute('data-theme-mode', 'auto');
       }
-      try {
-        // Decide before the body is parsed whether this is the one-time hero
-        // visit. The class hides server-rendered list content until app.js has
-        // mounted the hero, preventing a list -> hero flash.
-        var heroSeen = false;
-        try { heroSeen = localStorage.getItem('mote.hero.seen') === '1'; } catch (errHero) { heroSeen = false; }
-        if (!heroSeen && (location.pathname === '/' || location.pathname === '') && !location.search) {
-          document.documentElement.classList.add('hero-first-pending');
-        }
-      } catch (e) { /* storage can be unavailable */ }
       try {
         var cfg = window.MOTE_CONFIG || {};
         var cached = JSON.parse(localStorage.getItem('mote.site') || 'null') || {};
@@ -61,10 +51,10 @@
         <span class="brand-logo" id="brand-logo" hidden>
           <img id="brand-logo-img" src="" alt="" width="36" height="36" decoding="async">
         </span>
-        <span class="brand-mark" id="brand-mark" aria-hidden="true"></span>
+        <span class="brand-mark" id="brand-mark" aria-hidden="true">{{MOTE_SITE_MARK}}</span>
         <span class="brand-text">
-          <span class="brand-name" id="brand-name"></span>
-          <span class="brand-tagline" id="brand-tagline"></span>
+          <span class="brand-name" id="brand-name">{{MOTE_SITE_TITLE}}</span>
+          <span class="brand-tagline" id="brand-tagline">{{MOTE_SITE_DESCRIPTION}}</span>
         </span>
       </a>
 
@@ -158,22 +148,14 @@
         if (markEl) markEl.textContent = mark;
         var bootMarks = document.querySelectorAll('.boot-mark, .footer-mark');
         for (var i = 0; i < bootMarks.length; i += 1) bootMarks[i].textContent = mark;
-        if (document.documentElement.classList.contains('hero-first-pending')) {
-          document.body.classList.add('hero-pending');
-          // Never leave the page hidden if the application script fails.
-          window.setTimeout(function () {
-            document.body.classList.remove('hero-pending');
-            document.documentElement.classList.remove('hero-first-pending');
-          }, 10000);
-        }
       } catch (e) { /* branding is best-effort */ }
     }());
   </script>
 
   <main class="site-main" id="main" tabindex="-1">
     <div class="boot-screen" role="status">
-      <div class="boot-mark" aria-hidden="true"></div>
-      <p>正在加载…</p>
+      <div class="boot-mark" aria-hidden="true">{{MOTE_SITE_MARK}}</div>
+      <p>正在加载 {{MOTE_SITE_TITLE}}…</p>
     </div>
   </main>
 
@@ -182,10 +164,10 @@
       <div class="footer-top">
         <div class="footer-about">
           <a class="footer-brand" href="/">
-            <span class="footer-mark" aria-hidden="true"></span>
-            <span id="footer-name"></span>
+            <span class="footer-mark" aria-hidden="true">{{MOTE_SITE_MARK}}</span>
+            <span id="footer-name">{{MOTE_SITE_TITLE}}</span>
           </a>
-          <p class="footer-desc" id="footer-desc"></p>
+          <p class="footer-desc" id="footer-desc">{{MOTE_SITE_DESCRIPTION}}</p>
           <p class="footer-custom" id="footer-custom" hidden></p>
         </div>
         <nav class="footer-links" aria-label="页脚导航">
@@ -209,7 +191,7 @@
     <p class="noscript">JavaScript 未启用：文章正文仍可阅读，搜索、主题切换等交互不可用。</p>
   </noscript>
 
-  <script src="/assets/i18n.js?v=0.5.1"></script>
-  <script src="/assets/app.js?v=0.5.4" defer></script>
+  <script src="/assets/i18n.js?v=0.6.0"></script>
+  <script src="/assets/app.js?v=0.6.0" defer></script>
 </body>
 </html>

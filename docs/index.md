@@ -1,6 +1,6 @@
 # Mote 文档
 
-Mote 是一个用 Go 写的自托管内容系统：博客、瞬间、页面和书签导航共用一套后台与开放 API。默认 SQLite，也可以连接 MySQL；前端是纯静态文件，由后端在同一域名下直接托管。
+Mote 是一个用 Go 写的自托管内容系统：博客、瞬间、页面和书签导航共用一套后台与开放 API。默认 SQLite，也可以连接 MySQL；公开页面由后端服务端渲染，主题是 HTML/CSS/JS 外壳。
 
 ## 三分钟开始
 
@@ -25,8 +25,8 @@ docker run -d --name mote -p 8787:8787 -v mote-data:/data ghcr.io/usxs/mote:late
 | [部署指南](deployment.md) | Cloudflare Tunnel + 单域名、Nginx + Cloudflare、MySQL、HTTPS |
 | [配置说明](configuration.md) | 环境变量、`config.json`、目录结构 |
 | [导航与图标](navigation.md) | 折叠分组、图标优先级与兼容策略 |
-| [前端模板](frontend.md) | 同域静态前端、`config.js`、用 AI 重写前端 |
-| [主题开发](theme-development.md) | 主题目录、`theme.json`、设置表单、SSR/SEO 注入与公开 API |
+| [前端模板](frontend.md) | 服务端渲染的 MPA、`config.js`、主题边界 |
+| [主题开发](theme-development.md) | 主题目录、`theme.json`、SSR/SEO 注入、错误页与公开 API |
 | [API](api.md) | 认证、分页、错误码、OpenAPI |
 | [更新检查](updates.md) | 更新提醒的边界与关闭方式 |
 | [开发](development.md) | 本地运行、测试、目录结构 |
@@ -36,5 +36,5 @@ docker run -d --name mote -p 8787:8787 -v mote-data:/data ghcr.io/usxs/mote:late
 
 1. **默认安全**：管理员密码 bcrypt；会话 Cookie HttpOnly + SameSite；所有写接口校验 Origin；登录与评论限流；API Key 只有哈希落库。
 2. **默认可搬走**：没有对象存储、没有 Redis、没有后台任务队列。数据目录复制走就能恢复。
-3. **接口先于界面**：后台和公开前端都只调用公开/管理 API，界面可以替换，契约保持不变。
+3. **接口先于界面**：后台、外部客户端和交互增强使用公开/管理 API；公开页面由服务端渲染，不依赖首屏 API。
 4. **克制的依赖**：后端只依赖标准库和少量小库；前端零构建、零 CDN。

@@ -24,11 +24,10 @@ Mote 是一个 **单二进制、零构建前端、开箱即用** 的内容系统
 
 ### 阅读与站点体验
 
-- **首次访问的 Hero**：只在第一次访问网站时展示一次，之后刷新、返回首页、点击 Logo 或关闭浏览器重开都不会再次播放。状态保存在浏览器 localStorage，不会造成首页列表闪烁。
 - 响应式首页、文章详情、分类/标签、归档、搜索、瞬间时间线、独立页面和书签导航。
 - 服务端输出每页独立的 title、description、canonical、Open Graph、Twitter Card 和 Article/Breadcrumb JSON-LD。
 - 自动生成分页 sitemap、RSS 和 robots.txt；后台可配置搜索引擎验证与索引开关。
-- 支持减少动态效果（`prefers-reduced-motion`），Hero 会以静态版本呈现。
+- 支持减少动态效果（`prefers-reduced-motion`）。
 
 ### 模块、主题与友链
 
@@ -58,9 +57,7 @@ Mote 是一个 **单二进制、零构建前端、开箱即用** 的内容系统
 
 > 以下截图来自独立的本地演示站 **Mote Demo**，使用虚构的文章、分类、账号和本地数据目录；不包含任何生产环境数据、域名、账号或密钥。演示站使用与当前仓库相同的 UI。
 
-![Mote 首次访问 Hero](docs/screenshots/home-hero.png)
-
-| 正常首页 | 文章详情 |
+| 首页 | 文章详情 |
 | --- | --- |
 | ![首页文章列表](docs/screenshots/home.png) | ![文章详情](docs/screenshots/post.png) |
 
@@ -72,9 +69,9 @@ Mote 是一个 **单二进制、零构建前端、开箱即用** 的内容系统
 | --- | --- |
 | ![系统设置](docs/screenshots/admin-settings.png) | ![安全设置](docs/screenshots/admin-security.png) |
 
-| 移动端 Hero | 移动端首页 | 移动端文章 |
-| --- | --- | --- |
-| ![移动端 Hero](docs/screenshots/mobile-home-hero.png) | ![移动端首页](docs/screenshots/mobile-home.png) | ![移动端文章](docs/screenshots/mobile-post.png) |
+| 移动端首页 | 移动端文章 |
+| --- | --- |
+| ![移动端首页](docs/screenshots/mobile-home.png) | ![移动端文章](docs/screenshots/mobile-post.png) |
 
 ## 技术栈
 
@@ -260,9 +257,10 @@ themes/
 └── paper/
     ├── theme.json
     ├── index.html
+    ├── error.html       # 可选：独立错误页
     ├── preview.png
     └── assets/
-        ├── app.js
+        ├── theme.js
         └── style.css
 ```
 
@@ -283,12 +281,14 @@ themes/
 
 - `id` 必须与目录名一致，只能包含小写字母、数字、点、下划线和短横线，且不能是 `default`。
 - 根目录必须包含 `theme.json` 和 `index.html`；`name` 为空时显示 ID，`version` 为空时视为 `1.0.0`。
-- 主题是纯静态站点，直接从同一域名加载；API 使用同源相对路径（如 `/api/v1/posts`），不要写死域名。
+- 公开站点是服务端渲染的 MPA：主题是 HTML/CSS/JS 外壳，Mote 把完整页面 HTML 注入 `<main id="main">`。
+- `index.html` 必须包含 `<main id="main">` 和 `<!--seo:start-->...<!--seo:end-->`；标题、description、canonical、OG 和正文都由服务端生成。
+- 主题 JS 只做主题切换、菜单、评论、灯箱等增强；不要 fetch 页面数据、替换 `#main` 或用 JS 设置 title/meta。
+- 可选 `error.html` 用于 401/404/500/503 等错误页；Mote 返回真实状态码和 `X-Robots-Tag: noindex`。
 - `/assets/config.js` 由后端按当前站点动态生成；主题可以引入它读取站点名称、版本和超时配置。
-- 如果 `index.html` 包含 `<main id="main">`，后端会像默认主题一样注入 SSR 正文与 SEO 标签；没有该标记时按普通静态页返回。
 - 外部主题的静态资源使用 `no-cache`，切换主题或更新文件后刷新即可生效；默认主题继续使用长缓存。
 
-完整的主题开发指南（目录规范、`theme.json`、设置 schema、SSR/SEO 注入和全部公开 API）：[docs/theme-development.md](docs/theme-development.md)。
+完整的主题开发指南（目录规范、`theme.json`、设置 schema、SSR/SEO 注入、错误页契约和公开 API）：[docs/theme-development.md](docs/theme-development.md)。
 
 在 **后台 → 系统 → 主题管理** 中可以查看、激活和删除外部主题，也可以上传 `.zip` 安装。上传包可以是主题根目录，或只包含一个主题目录的外层目录。安装会校验 Zip Slip 路径穿越、绝对路径、符号链接、文件数量和解压体积；默认限制为压缩包 30MB、单文件 10MB、解压总量 80MB、最多 1000 个文件。删除当前激活主题后自动回退到内置默认主题。
 
@@ -487,7 +487,7 @@ frontend/               内置默认主题（零构建，后端嵌入托管）
 themes/                 可选的外部主题目录（运行时读取，不参与编译）
 api/openapi.yaml        OpenAPI 3.1 契约
 docs/                   文档与演示截图
-scripts/                部署、发布、快照与 Release Notes 工具
+scripts/                部署、发布与 Release Notes 工具
 ```
 
 ## API 与 AI
@@ -495,7 +495,8 @@ scripts/                部署、发布、快照与 Release Notes 工具
 - `GET /api/v1/openapi.yaml`：完整接口定义。
 - `GET /api/v1/ai-prompt` / `.md`：可直接交给 AI 的前端实现提示词，包含页面与接口约定。
 - 管理端使用 `/api/admin/*`，认证使用 `/api/auth/*`；统一 `{ok,data,meta}` 信封和稳定错误码。
-- 公开页面、后台、API、媒体和 RSS 全部由同一个进程、同一个域名提供。默认主题内嵌在二进制中；需要自定义外观时，优先通过 `themes/` 外部主题热切换，无需重新编译。若仍要替换默认主题源码，修改 `frontend/` 后重新构建即可，后端接口不需要改动。
+- 公开页面、后台、API、媒体和 RSS 全部由同一个进程、同一个域名提供。公开页面由服务端渲染，API 主要用于评论、搜索建议和外部客户端，不参与首屏正文。
+- 默认主题内嵌在二进制中；需要自定义外观时，优先通过 `themes/` 外部主题热切换，无需重新编译。若仍要替换默认主题源码，修改 `frontend/` 后重新构建即可，后端接口不需要改动。
 
 ## 贡献与问题反馈
 

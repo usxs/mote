@@ -6,9 +6,7 @@ LDFLAGS  = -s -w \
   -X github.com/usxs/mote/internal/version.Commit=$(COMMIT) \
   -X github.com/usxs/mote/internal/version.BuildDate=$(DATE)
 IMAGE   ?= ghcr.io/usxs/mote
-BASE    ?= http://127.0.0.1:8787
-
-.PHONY: help build run test vet fmt snapshot docker docker-run clean deploy-backend publish
+.PHONY: help build run test vet fmt docker docker-run clean deploy-backend publish
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*## "}{printf "  %-12s %s\n", $$1, $$2}'
@@ -28,9 +26,6 @@ vet: ## Run go vet
 
 fmt: ## Format Go sources
 	gofmt -w $$(find . -name '*.go' -not -path './.git/*')
-
-snapshot: ## Export frontend/snapshot.json from a running instance
-	go run ./tools/snapshot -base $(BASE) -out frontend/snapshot.json
 
 deploy-backend: ## Deploy the backend (image or binary mode from .env.deploy)
 	bash ./scripts/deploy-backend.sh

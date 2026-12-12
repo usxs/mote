@@ -6,6 +6,46 @@ every GitHub Release is bilingual.
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-12
+
+### Changed
+
+- **Public pages are now a server-rendered MPA**: the home page, posts, pages,
+  moments, navigation, archive, search, categories and tags are rendered by Go
+  with complete HTML, title, description, canonical, Open Graph, Twitter Card
+  and JSON-LD. Theme JavaScript only handles theme switching, menus, comments
+  and lightboxes; it no longer fetches first-paint data or replaces `#main`.
+- **New theme contract**: a theme root contains `index.html` with
+  `<!--seo:start-->...<!--seo:end-->` and `<main id="main">`, plus an optional
+  `error.html`. Theme JavaScript no longer renders pages. Rewrote
+  `docs/theme-development.md`, `docs/frontend.md` and `docs/offline.md`.
+- **Error pages and real status codes**: added an independent error template.
+  401, 403, 404, 408, 425, 429, 500, 502, 503 and 504 now return the real HTTP
+  status and `X-Robots-Tag: noindex` instead of a 200 “load failed” page. Error
+  pages do not load `assets/app.js`.
+- **Removed the snapshot fallback**: deleted `/snapshot.json`, the snapshot
+  generator and `make snapshot`. `GET /api/v1/snapshot` remains as a public data
+  export for backups, migrations and external consumers.
+- **Removed the bundled Sky Blog theme**: the default theme stays embedded;
+  external themes must follow the new MPA contract. Client-rendered themes need
+  migration.
+
+### Fixed
+
+- Fixed Google indexing “加载失败 · StarSpace” as the home page title and
+  description: public pages no longer depend on a first-paint API request, and
+  error pages are no longer indexable.
+- Out-of-range pagination (for example `?page=999`) now returns 404 instead of a
+  200 empty list.
+- The server injects the site name into the HTML header and footer, so branding
+  remains visible with JavaScript disabled.
+
+### Compatibility
+
+- Companion app 0.3.x needs no update; this release does not change
+  `/api/admin/*`, `/api/auth/*`, `/api/v1/site` or other endpoints used by the
+  app.
+
 ## [0.8.7] - 2026-12-12
 
 ### Added

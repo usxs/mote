@@ -5,14 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
 	"net/http"
 	"time"
 
 	"github.com/usxs/mote/internal/store"
 )
 
-// snapshotVersion must match SNAPSHOT_VERSION in frontend/assets/app.js.
+// snapshotVersion is the exported JSON schema version.
 const snapshotVersion = 1
 
 type snapshotDetail struct {
@@ -20,9 +19,8 @@ type snapshotDetail struct {
 	Meta map[string]any `json:"meta,omitempty"`
 }
 
-// snapshotDocument is the static fallback consumed by the browser when the API
-// cannot be reached. It deliberately uses the public API response shapes so the
-// frontend can answer requests from it without a second data model.
+// snapshotDocument is a portable export of the public site. It uses the public
+// API response shapes so tools can consume it without a second data model.
 type snapshotDocument struct {
 	Version     int                       `json:"version"`
 	GeneratedAt int64                     `json:"generated_at"`
@@ -39,8 +37,8 @@ type snapshotDocument struct {
 }
 
 // handlePublicSnapshot returns the complete public site as raw JSON (not the
-// usual {ok,data} envelope). It is intended for the build-time snapshot tool and
-// for hosts that would rather fetch the whole site once than crawl every page.
+// usual {ok,data} envelope). It is intended for backups, migrations and hosts
+// that would rather fetch the whole site once than crawl every page.
 func (s *Server) handlePublicSnapshot(w http.ResponseWriter, r *http.Request) {
 	if s.db() == nil {
 		writeFail(w, http.StatusServiceUnavailable, "setup_required", "站点尚未初始化")
@@ -54,8 +52,7 @@ func (s *Server) handlePublicSnapshot(w http.ResponseWriter, r *http.Request) {
 	writeSnapshotJSON(w, data)
 }
 
-// snapshotPayload builds one snapshot at most once per minute. Both the live
-// API and the /snapshot.json offline fallback share this cache.
+// snapshotPayload builds one snapshot at most once per minute.
 func (s *Server) snapshotPayload(ctx context.Context) ([]byte, error) {
 	s.snapshotMu.Lock()
 	defer s.snapshotMu.Unlock()
@@ -75,46 +72,6 @@ func writeSnapshotJSON(w http.ResponseWriter, data []byte) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write(data)
-}
-
-// handleOfflineSnapshot serves a fresh snapshot as a short-lived cacheable file.
-// It replaces the old build-time file that could stay empty long after launch.
-func (s *Server) handleOfflineSnapshot(w http.ResponseWriter, r *http.Request) {
-	if s.db() == nil {
-		s.serveEmbeddedSnapshot(w, r)
-		return
-	}
-	data, err := s.snapshotPayload(r.Context())
-	if err != nil {
-		// Keep serving the last good snapshot while the database recovers;
-		// only fall back to the build-time file before the first build.
-		s.snapshotMu.Lock()
-		data = append([]byte(nil), s.snapshotCache...)
-		s.snapshotMu.Unlock()
-		if len(data) == 0 {
-			s.serveEmbeddedSnapshot(w, r)
-			return
-		}
-	}
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.Header().Set("Cache-Control", "public, max-age=300")
-	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write(data)
-}
-
-func (s *Server) serveEmbeddedSnapshot(w http.ResponseWriter, r *http.Request) {
-	if s.frontend == nil {
-		http.NotFound(w, r)
-		return
-	}
-	data, err := fs.ReadFile(s.frontend, "snapshot.json")
-	if err != nil {
-		http.NotFound(w, r)
-		return
-	}
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-cache")
 	_, _ = w.Write(data)
 }
 

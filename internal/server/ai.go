@@ -6,42 +6,44 @@ import (
 	"strings"
 )
 
-const aiPromptTemplate = `# Mote 前端生成提示词
+const aiPromptTemplate = `# Mote 主题生成提示词
 
-你是前端工程师。请为站点「%s」生成一个由 Mote 同域托管的静态前端（HTML + CSS + 原生 JavaScript，不需要构建工具）。
-生成的文件放入仓库的 frontend/ 目录，重新构建二进制后即可由 Mote 直接托管。
-所有请求都使用当前站点的同源 API：
+你是前端工程师。请为站点「%s」生成一个由 Mote 同域托管的静态主题外壳（HTML + CSS + 原生 JavaScript，不需要构建工具）。
+主题只负责布局、样式和交互增强；页面正文、标题、SEO 标签和 HTTP 状态码都由 Mote 服务端生成。
 
 - 站点地址：%s
 - 站点描述：%s
 
 ## 硬性要求
 
-1. 所有数据都来自 API，不要硬编码文章内容。
-2. 请求失败、加载中、空列表都要有清晰的状态提示。
-3. 移动端优先，响应式布局；支持浅色与深色（prefers-color-scheme）。
-4. 使用 History API 做前端路由，页面路径保持：/、/post/{slug}、/page/{slug}、/moments、/nav、/search?q=、/category/{slug}、/tag/{slug}。
-5. 导航页的分类默认折叠，展开状态存入 localStorage；每个链接图标按优先级渲染：自定义 icon → 站点 favicon.ico → 名称首字。
-6. 通过 /api/v1/posts/{slug} 的 meta.comments_enabled 决定是否展示评论区；提交评论后按审稿状态提示。
+1. 不要请求 /api/v1/posts 或 /api/v1/pages 来生成首屏正文，也不要用 JS 替换 <main id="main">。
+2. index.html 必须包含 <!--seo:start-->...<!--seo:end--> 和唯一的 <main id="main">；服务端会把整页内容注入 main，把 title/meta 注入 seo 区间。
+3. 页面是 MPA：站内链接使用普通 <a href>，不要用 History API 接管全局路由，不要拦截所有点击。
+4. 可选提供 error.html，使用 {{MOTE_ERROR_CODE}}、{{MOTE_ERROR_TITLE}}、{{MOTE_ERROR_MESSAGE}}、{{MOTE_SITE_TITLE}}、{{MOTE_SITE_MARK}}、{{MOTE_SITE_DESCRIPTION}} 占位符；错误页不要依赖 API。
+5. 主题 JS 只做主题切换、移动端菜单、灯箱、代码复制、评论、解锁等增强；评论接口为 /api/v1/posts/{slug}/comments。
+6. 移动端优先，响应式布局；支持浅色与深色（prefers-color-scheme）。
 7. 不要使用框架或 npm；单个 HTML 引一个 CSS 和一个 JS 即可。
-8. 代码里的站点名不要写死，用 window.MOTE_CONFIG；API 一律使用同源 /api/v1，不要写死域名。
+8. 站点名不要写死，用 window.MOTE_CONFIG；API 一律使用同源 /api/v1，不要写死域名。
 9. 可访问性：语义化标签、可见焦点、图片 alt、对比度。
+
+## 服务端注入的内容
+
+- 首页：.home-intro、.post-list、.post-card
+- 文章：<article class="article-shell" data-post-slug="...">、.article-header、.article-body
+- 独立页面：.page-shell
+- 瞬间：.moment-list、.moment-item
+- 友链：.link-list、.link-card
+- 导航：.nav-group、.nav-card
+- 归档：.archive-year、.archive-item
+- 搜索：.search-form、.search-results
+- 状态页：.state-page、.state-code、.state-title、.state-text
+
+请为这些类名提供完整样式。没有注入内容时，main 里可以放一个简短骨架，但它会被服务端整段替换。
 
 ## API 约定
 
 统一响应：{"ok":true,"data":...,"meta":...}；错误：{"ok":false,"error":{"code":"...","message":"..."}}。
 完整接口见 %s/api/v1/openapi.yaml 与 %s/api/v1/ai-prompt.md。
-
-## 需要实现的页面
-
-- 首页：文章列表（分页）、分类与标签筛选、站点简介。
-- 文章页：Markdown 已渲染为 content_html，直接插入；上一篇/下一篇；相关标签；评论列表与提交表单。
-- 瞬间页：时间流，图片网格。
-- 独立页面：/page/{slug}。
-- 导航页：分类可折叠、图标回退、搜索过滤。
-- 搜索页：调用 /api/v1/search?q=。
-- 归档页：按年月分组。
-- 关于页脚：站点名、ICP、RSS 链接。
 
 ## 输出
 

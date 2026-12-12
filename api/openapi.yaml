@@ -21,10 +21,11 @@ paths:
         '200': {description: OK}
   /v1/snapshot:
     get:
-      summary: 公开站点离线快照
+      summary: 公开站点导出
       description: |
-        返回完整公开站点的原始 JSON，不使用 {ok,data} 信封。用于静态前端的
-        snapshot.json 兜底；加密文章只含 locked=true 和空正文，私有站点返回 401。
+        返回完整公开站点的原始 JSON，不使用 {ok,data} 信封。用于备份、迁移或
+        外部静态消费，不是公开页面的首屏数据源；加密文章只含 locked=true 和
+        空正文，私有站点返回 401。
       responses:
         '200': {description: 快照文档（version、generated_at、site、posts、post_details、pages、page_details、moments、nav、archive、categories、tags）}
         '401': {description: 站点处于私有模式}

@@ -1,9 +1,9 @@
 /* ==========================================================================
  * Mote 公共前端
  *
- * 零构建、无依赖。使用 History API 做站内路由，所有页面数据来自 Mote 的
- * 公开 API（默认 /api/v1）。除服务端渲染的 content_html 外，所有接口字段
- * 一律通过 textContent 写入 DOM。
+ * 零构建、无依赖。公开页面由服务端渲染，本脚本只负责主题切换、菜单、灯箱、
+ * 评论、点赞与解锁等交互增强；不接管站内路由，也不替换服务端注入的 #main。
+ * 历史 SPA 渲染函数仍保留在文件后部，但 init() 不再调用它们。
  * ========================================================================== */
 (function () {
   'use strict';
@@ -220,7 +220,6 @@
       if (bootMark) bootMark.textContent = initialOf(title);
       var bootText = document.querySelector('.boot-screen p');
       if (bootText) bootText.textContent = '正在加载 ' + title + '…';
-      document.title = title;
       setFaviconLetter(initialOf(title));
     }
     if (description) {
@@ -489,9 +488,7 @@
   var API_CACHE_MAX_AGE = 7 * 24 * 60 * 60 * 1000;
   var API_TIMEOUT = 8000;
   var API_WRITE_TIMEOUT = 12000;
-  var SNAPSHOT_TIMEOUT = 8000;
   var OFFLINE_RETRY_MS = 15000;
-  var SNAPSHOT_VERSION = 1;
   var apiMemoryCache = {};
   var offlineNotice = null;
   var offlineNoticeText = null;
@@ -500,9 +497,6 @@
   var offlineRetryTimer = 0;
   var offlineRetryController = null;
   var offlineRetryNeeded = false;
-  var snapshotData = null;
-  var snapshotState = 0; // 0 未加载，1 加载中，2 已就绪，3 已失败
-  var snapshotPromise = null;
   var warmStarted = false;
 
   function apiCacheKey(path) {
@@ -576,240 +570,13 @@
     return Math.min(value, 30000);
   }
 
-  function snapshotURL() {
-    var value = cfg.snapshotUrl ? String(cfg.snapshotUrl) : 'snapshot.json';
-    try {
-      return new URL(value, location.origin + '/').toString();
-    } catch (err) {
-      return value;
-    }
-  }
-
-  function snapshotGeneratedAt(data) {
-    var at = Number(data && data.generated_at);
-    return isFinite(at) && at > 0 ? at : 0;
-  }
-
-  function snapshotEnvelope(data, meta) {
-    var payload = { ok: true, data: data };
-    if (meta) payload.meta = meta;
-    return payload;
-  }
-
-  function loadSnapshot() {
-    if (snapshotState === 2) return Promise.resolve(snapshotData);
-    if (snapshotState === 3) return Promise.resolve(null);
-    if (snapshotPromise) return snapshotPromise;
-    snapshotState = 1;
-    var controller = new AbortController();
-    var timer = window.setTimeout(function () { controller.abort(); }, SNAPSHOT_TIMEOUT);
-    snapshotPromise = fetch(snapshotURL(), {
-      method: 'GET',
-      credentials: 'same-origin',
-      cache: 'no-cache',
-      signal: controller.signal
-    }).then(function (response) {
-      if (!response.ok) throw new Error('snapshot_http_' + response.status);
-      return response.json();
-    }).then(function (data) {
-      if (!data || data.version !== SNAPSHOT_VERSION) throw new Error('snapshot_invalid');
-      if (data.site && data.site.site && data.site.site.private === true) throw new Error('snapshot_private');
-      snapshotData = data;
-      snapshotState = 2;
-      return data;
-    }).catch(function () {
-      snapshotState = 3;
-      return null;
-    }).finally(function () {
-      window.clearTimeout(timer);
-      snapshotPromise = null;
-    });
-    return snapshotPromise;
-  }
-
-  function snapshotPostMatches(post, categorySlug, tagSlug, query) {
-    if (!post) return false;
-    var category = post.category ? post.category : null;
-    if (categorySlug && String(category && category.slug || '') !== categorySlug) return false;
-    if (tagSlug) {
-      var tagFound = false;
-      var tags = post && Array.isArray(post.tags) ? post.tags : [];
-      for (var i = 0; i < tags.length; i += 1) {
-        if (tags[i] && String(tags[i].slug || '') === tagSlug) { tagFound = true; break; }
-      }
-      if (!tagFound) return false;
-    }
-    if (query) {
-      var needle = query.toLowerCase();
-      var values = [post.title, post.excerpt, category && category.name, category && category.slug];
-      var postTags = post && Array.isArray(post.tags) ? post.tags : [];
-      for (var j = 0; j < postTags.length; j += 1) {
-        values.push(postTags[j] && postTags[j].name, postTags[j] && postTags[j].slug);
-      }
-      var matched = false;
-      for (var k = 0; k < values.length; k += 1) {
-        if (String(values[k] || '').toLowerCase().indexOf(needle) !== -1) { matched = true; break; }
-      }
-      if (!matched) return false;
-    }
-    return true;
-  }
-
-  function snapshotListResponse(query) {
-    var params = new URLSearchParams(query);
-    var page = parseInt(params.get('page'), 10);
-    if (!isFinite(page) || page < 1) page = 1;
-    var limit = parseInt(params.get('limit'), 10);
-    if (!isFinite(limit) || limit < 1) limit = 10;
-    if (limit > 50) limit = 50;
-    var categorySlug = params.get('category') || '';
-    var tagSlug = params.get('tag') || '';
-    var q = (params.get('q') || '').trim();
-    var posts = Array.isArray(snapshotData.posts) ? snapshotData.posts : [];
-    var filtered = posts.filter(function (post) {
-      return snapshotPostMatches(post, categorySlug, tagSlug, q);
-    });
-    var total = filtered.length;
-    var totalPages = total > 0 ? Math.ceil(total / limit) : 0;
-    var start = (page - 1) * limit;
-    return snapshotEnvelope(filtered.slice(start, start + limit), {
-      pagination: { page: page, limit: limit, total: total, total_pages: totalPages },
-      filters: { category: categorySlug, tag: tagSlug, q: q }
-    });
-  }
-
-  function snapshotContains(needle, values) {
-    for (var i = 0; i < values.length; i += 1) {
-      if (String(values[i] || '').toLowerCase().indexOf(needle) !== -1) return true;
-    }
-    return false;
-  }
-
-  function snapshotSearchResponse(query) {
-    var params = new URLSearchParams(query);
-    var q = (params.get('q') || '').trim();
-    var limit = parseInt(params.get('limit'), 10);
-    if (!isFinite(limit) || limit < 1) limit = 20;
-    if (limit > 50) limit = 50;
-    var items = [];
-    if (!q) return snapshotEnvelope(items, { query: q, count: 0 });
-    var needle = q.toLowerCase();
-    var posts = Array.isArray(snapshotData.posts) ? snapshotData.posts : [];
-    posts.forEach(function (post) {
-      var detail = snapshotData.post_details ? snapshotData.post_details[post.slug] : null;
-      var content = detail && detail.data ? detail.data.content : '';
-      if (!snapshotContains(needle, [post.title, post.excerpt, content, post.category && post.category.name])) return;
-      items.push({
-        type: 'post', title: post.title, slug: post.slug, url: '/post/' + post.slug,
-        excerpt: post.excerpt, group: post.category && post.category.name,
-        created_at: post.published_at || post.created_at
-      });
-    });
-    var pages = Array.isArray(snapshotData.pages) ? snapshotData.pages : [];
-    pages.forEach(function (page) {
-      var detail = snapshotData.page_details ? snapshotData.page_details[page.slug] : null;
-      var content = detail && detail.data ? detail.data.content : '';
-      if (!snapshotContains(needle, [page.title, content])) return;
-      items.push({
-        type: 'page', title: page.title, slug: page.slug, url: '/page/' + page.slug,
-        excerpt: '', created_at: page.created_at
-      });
-    });
-    var moments = Array.isArray(snapshotData.moments) ? snapshotData.moments : [];
-    moments.forEach(function (moment) {
-      var text = plainText(moment.content_html || moment.content, 0);
-      if (!snapshotContains(needle, [text])) return;
-      items.push({
-        type: 'moment', title: truncateChars(text, 60) || '瞬间', slug: '', url: '/moments',
-        excerpt: truncateChars(text, 140), created_at: moment.created_at
-      });
-    });
-    var groups = Array.isArray(snapshotData.nav) ? snapshotData.nav : [];
-    groups.forEach(function (group) {
-      var groupItems = Array.isArray(group.items) ? group.items : [];
-      groupItems.forEach(function (item) {
-        if (!snapshotContains(needle, [item.name, item.description, group.name])) return;
-        items.push({
-          type: 'nav', title: item.name, slug: '', url: item.url,
-          excerpt: item.description, group: group.name
-        });
-      });
-    });
-    items = items.slice(0, limit);
-    return snapshotEnvelope(items, { query: q, count: items.length });
-  }
-
-  function snapshotSlugDetail(pathname, prefix, details) {
-    if (pathname.indexOf(prefix) !== 0) return null;
-    var slug = pathname.slice(prefix.length);
-    if (!slug || slug.indexOf('/') !== -1 || !details) return null;
-    slug = decodeSegment(slug);
-    var entry = details[slug];
-    if (!entry || !entry.data) return null;
-    return snapshotEnvelope(entry.data, entry.meta || null);
-  }
-
-  function snapshotResponse(path) {
-    if (!snapshotData) return null;
-    var qIndex = path.indexOf('?');
-    var pathname = qIndex === -1 ? path : path.slice(0, qIndex);
-    var query = qIndex === -1 ? '' : path.slice(qIndex + 1);
-    var match;
-
-    if (pathname === '/site') {
-      return snapshotData.site ? snapshotEnvelope(snapshotData.site, null) : null;
-    }
-    if (pathname === '/posts') return snapshotListResponse(query);
-    if (pathname === '/categories') {
-      return snapshotEnvelope(Array.isArray(snapshotData.categories) ? snapshotData.categories : [], null);
-    }
-    if (pathname === '/tags') {
-      return snapshotEnvelope(Array.isArray(snapshotData.tags) ? snapshotData.tags : [], null);
-    }
-    if (pathname === '/moments') {
-      return snapshotEnvelope(Array.isArray(snapshotData.moments) ? snapshotData.moments : [], null);
-    }
-    if (pathname === '/nav') {
-      return snapshotEnvelope(Array.isArray(snapshotData.nav) ? snapshotData.nav : [], null);
-    }
-    if (pathname === '/archive') {
-      return snapshotEnvelope(Array.isArray(snapshotData.archive) ? snapshotData.archive : [], null);
-    }
-    if (pathname === '/search') return snapshotSearchResponse(query);
-
-    match = pathname.match(/^\/posts\/([^/]+)\/comments$/);
-    if (match) return snapshotEnvelope([], { comments_enabled: false, comments_count: 0 });
-    var postDetail = snapshotSlugDetail(pathname, '/posts/', snapshotData.post_details);
-    if (postDetail) return postDetail;
-    if (pathname === '/pages') {
-      return snapshotEnvelope(Array.isArray(snapshotData.pages) ? snapshotData.pages : [], null);
-    }
-    var pageDetail = snapshotSlugDetail(pathname, '/pages/', snapshotData.page_details);
-    if (pageDetail) return pageDetail;
-    match = pathname.match(/^\/nav\/([^/]+)$/);
-    if (match) {
-      var navSlug = decodeSegment(match[1]);
-      var groups = Array.isArray(snapshotData.nav) ? snapshotData.nav : [];
-      for (var i = 0; i < groups.length; i += 1) {
-        if (groups[i] && String(groups[i].slug || '') === navSlug) return snapshotEnvelope(groups[i], null);
-      }
-    }
-    return null;
-  }
-
   function fallbackPayload(path) {
     var cached = readApiCache(path);
     if (cached) {
       showOfflineNotice(cached.at, 'cache');
       return Promise.resolve(cached.payload);
     }
-    return loadSnapshot().then(function (data) {
-      if (!data) return null;
-      var payload = snapshotResponse(path);
-      if (!payload) return null;
-      showOfflineNotice(snapshotGeneratedAt(data), 'snapshot');
-      return payload;
-    });
+    return Promise.resolve(null);
   }
 
   function markOffline() {
@@ -900,9 +667,7 @@
   function paintOfflineNotice() {
     if (!offlineNoticeText || !offlineNoticeData) return;
     var when = offlineNoticeData.cachedAt ? formatDateTime(offlineNoticeData.cachedAt) : '';
-    var label = offlineNoticeData.source === 'snapshot'
-      ? interfaceText('站点快照', 'site snapshot')
-      : interfaceText('本地缓存', 'local cache');
+    var label = interfaceText('本地缓存', 'local cache');
     offlineNoticeText.textContent = when
       ? interfaceText(
         '当前离线，显示 ' + when + ' 的' + label,
@@ -927,21 +692,9 @@
   }
 
   function retryOffline() {
-    var scrollY = window.scrollY;
     clearOffline();
     hideOfflineNotice();
-    if (snapshotState === 3) {
-      snapshotState = 0;
-      snapshotPromise = null;
-    }
-    state.site = null;
-    sitePromise = null;
-    taxonomyCache = { categories: null, tags: null };
-    taxonomyPromises = { categories: null, tags: null };
-    warmStarted = false;
-    render().then(function () {
-      if (scrollY > 0 && window.scrollY === 0) window.scrollTo(0, scrollY);
-    }).catch(function () { /* 渲染失败时保持离线提示可再次重试 */ });
+    window.location.reload();
   }
 
   function apiErrorMessage(response, payload) {
@@ -1362,7 +1115,6 @@
     var linksNav = primaryNav ? primaryNav.querySelector('a[data-nav="links"]') : null;
     if (linksNav) linksNav.hidden = modules.links === false;
 
-    refreshPageMeta();
   }
 
   function loadSite() {
@@ -5472,6 +5224,30 @@
     }
   }
 
+  // Public pages are server-rendered (MPA). JavaScript only hydrates
+  // interactive widgets; it never fetches page data or replaces #main.
+  function enhanceServerContent() {
+    Array.prototype.forEach.call(document.querySelectorAll('.prose'), function (root) {
+      enhanceContent(root);
+    });
+  }
+
+  function initServerComments() {
+    var article = document.querySelector('article.article-shell[data-post-slug]');
+    if (!article || article.getAttribute('data-comments') !== '1') return;
+    var slug = article.getAttribute('data-post-slug') || '';
+    try { slug = decodeURIComponent(slug); } catch (err) { /* keep raw slug */ }
+    if (!slug) return;
+    state.renderToken += 1;
+    var controller = new AbortController();
+    var ctx = {
+      seq: state.renderToken,
+      signal: controller.signal,
+      route: { name: 'post', slug: slug, path: location.pathname }
+    };
+    initComments(article, { slug: slug }, {}, ctx);
+  }
+
   function init() {
     if (!mainEl) return;
     primeBranding();
@@ -5481,11 +5257,6 @@
     window.addEventListener('online', function () {
       clearOffline();
       hideOfflineNotice();
-      if (snapshotState === 3) {
-        snapshotState = 0;
-        snapshotPromise = null;
-      }
-      render();
     });
     window.addEventListener('offline', function () {
       markOffline();
@@ -5500,21 +5271,11 @@
     });
     setupLightbox();
     setupFloatingLabels();
-    setupLinkInterception();
-    try {
-      if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
-    } catch (err) { /* 忽略 */ }
-
-    window.addEventListener('popstate', function () {
-      render();
-    });
-    window.addEventListener('pageshow', function (event) {
-      // A bfcache restore can bring back a previously mounted hero even
-      // though it has already been seen; re-render from persisted state.
-      if (event.persisted) render();
-    });
-
-    render();
+    enhanceServerContent();
+    initServerComments();
+    // Site config only decorates the shell (footer, modules, favicon). It is
+    // not page data: the article body is already in the server HTML.
+    loadSite().catch(function () {});
   }
 
   init();

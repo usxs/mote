@@ -95,13 +95,13 @@ GET /api/v1/ai-prompt.md
 
 公开文章只返回 `published` 且发布时间已到的内容；草稿不会泄露。
 
-### 离线快照
+### 站点导出
 
 ```bash
 curl https://www.example.com/api/v1/snapshot
 ```
 
-返回完整公开站点的原始 JSON（**不使用** `{ok,data}` 信封），供 `tools/snapshot` 或静态前端离线兜底使用。字段包括 `version`、`generated_at`、`site`、`posts`、`post_details`、`pages`、`page_details`、`moments`、`nav`、`archive`、`categories`、`tags`。加密文章只返回 `locked: true` 和空正文；私有站点访问该接口会得到 401。
+返回完整公开站点的原始 JSON（**不使用** `{ok,data}` 信封），用于备份、迁移或外部静态消费，不是公开页面的首屏数据源。字段包括 `version`、`generated_at`、`site`、`posts`、`post_details`、`pages`、`page_details`、`moments`、`nav`、`archive`、`categories`、`tags`。加密文章只返回 `locked: true` 和空正文；私有站点访问该接口会得到 401。
 
 ### 列表
 

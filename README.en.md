@@ -23,11 +23,10 @@ It is for people who want to keep writing for years without maintaining a fronte
 
 ### Reading experience
 
-- **One-time home Hero**: shown on the first visit only. Refreshes, returning from a post, the logo, the Home link, new tabs and browser restarts do not replay it. The flag lives in localStorage and a pre-paint guard prevents the server-rendered list from flashing.
 - Responsive home, post detail, category/tag, archive, search, moments timeline, standalone pages and bookmark navigation.
 - Per-page title, description, canonical, Open Graph, Twitter Card and Article/Breadcrumb JSON-LD.
 - Paged sitemap, RSS and robots.txt; search-engine verification and indexing controls in the admin.
-- `prefers-reduced-motion` is respected; the Hero falls back to a static presentation.
+- `prefers-reduced-motion` is respected.
 
 ### Modules, themes and links
 
@@ -57,9 +56,7 @@ It is for people who want to keep writing for years without maintaining a fronte
 
 > These screenshots come from an isolated local demo site, **Mote Demo**, with fictional posts, categories, accounts and a local data directory. They contain no production data, domains, accounts or secrets. The demo runs the same UI as this repository.
 
-![One-time home Hero](docs/screenshots/home-hero.png)
-
-| Normal home | Post detail |
+| Home | Post detail |
 | --- | --- |
 | ![Post list](docs/screenshots/home.png) | ![Post detail](docs/screenshots/post.png) |
 
@@ -71,9 +68,9 @@ It is for people who want to keep writing for years without maintaining a fronte
 | --- | --- |
 | ![System settings](docs/screenshots/admin-settings.png) | ![Security settings](docs/screenshots/admin-security.png) |
 
-| Mobile Hero | Mobile home | Mobile post |
-| --- | --- | --- |
-| ![Mobile Hero](docs/screenshots/mobile-home-hero.png) | ![Mobile home](docs/screenshots/mobile-home.png) | ![Mobile post](docs/screenshots/mobile-post.png) |
+| Mobile home | Mobile post |
+| --- | --- |
+| ![Mobile home](docs/screenshots/mobile-home.png) | ![Mobile post](docs/screenshots/mobile-post.png) |
 
 ## Stack
 
@@ -485,7 +482,7 @@ frontend/               built-in default theme (build-free, embedded by the back
 themes/                 optional external themes (read at runtime, not compiled)
 api/openapi.yaml        OpenAPI 3.1 contract
 docs/                   documentation and demo screenshots
-scripts/                deployment, publish, snapshot and release-notes tools
+scripts/                deployment, publish and release-notes tools
 ```
 
 ## API and AI

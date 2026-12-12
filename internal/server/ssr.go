@@ -39,9 +39,28 @@ func injectMain(data []byte, body string) []byte {
 	return []byte(markup[:openEnd] + "\n" + body + "\n" + markup[closeStart:])
 }
 
-func (s *Server) renderMain(r *http.Request, view seoView, sc SiteConfig) string {
-	if view.NotFound {
-		return ssrStatePage("404", "页面不存在", "你访问的页面不存在或已被移除。", "/", "返回首页")
+// injectBranding fills the shell's brand placeholders so the header and footer
+// remain readable when JavaScript is disabled or /api/v1/site is unavailable.
+func injectBranding(data []byte, sc SiteConfig) []byte {
+	title := strings.TrimSpace(sc.Title)
+	if title == "" {
+		title = "Mote"
+	}
+	replacer := strings.NewReplacer(
+		"{{MOTE_SITE_TITLE}}", html.EscapeString(title),
+		"{{MOTE_SITE_MARK}}", html.EscapeString(textutil.Initial(title)),
+		"{{MOTE_SITE_DESCRIPTION}}", html.EscapeString(strings.TrimSpace(sc.Description)),
+	)
+	return []byte(replacer.Replace(string(data)))
+}
+
+func (s *Server) renderMain(r *http.Request, view seoView, sc SiteConfig) (string, error) {
+	if view.NotFound || view.Status >= http.StatusBadRequest {
+		status := view.Status
+		if status < http.StatusBadRequest {
+			status = http.StatusNotFound
+		}
+		return "", errPageStatus(status)
 	}
 	switch view.Section {
 	case "post":
@@ -59,7 +78,7 @@ func (s *Server) renderMain(r *http.Request, view seoView, sc SiteConfig) string
 	case "links":
 		return s.renderLinks(r, sc)
 	case "detection":
-		return ssrStatePage("检测", "检测", "服务器运行状况与站点 HTTP 200 可用性一览，数据每 30 秒刷新。", "/", "返回首页")
+		return ssrStatePage("检测", "检测", "服务器运行状况与站点 HTTP 200 可用性一览，数据每 30 秒刷新。", "/", "返回首页"), nil
 	case "category", "tag":
 		return s.renderPostListPage(r, view, sc)
 	default:
@@ -67,24 +86,27 @@ func (s *Server) renderMain(r *http.Request, view seoView, sc SiteConfig) string
 	}
 }
 
-func (s *Server) renderHome(r *http.Request, sc SiteConfig) string {
+func (s *Server) renderHome(r *http.Request, sc SiteConfig) (string, error) {
 	body := ssrPageHead("最新文章", sc.Title, sc.Description, "")
 	posts, meta, err := s.listPosts(r, store.ListOptions{
 		Page:  ssrPageNumber(r),
 		Limit: sc.PostsPerPage,
 	})
 	if err != nil {
-		return ssrContainer(body + ssrErrorState())
+		return "", pageErrorFrom(err)
+	}
+	if len(posts) == 0 && ssrPageNumber(r) > 1 {
+		return "", errPageNotFound()
 	}
 	if meta.Total > 0 {
 		body += fmt.Sprintf(`<p class="page-count">共 %d 篇文章</p>`, meta.Total)
 	}
 	body += s.renderPostList(posts, sc)
 	body += ssrPagination(meta, r.URL.Path)
-	return ssrContainer(body)
+	return ssrContainer(body), nil
 }
 
-func (s *Server) renderPostListPage(r *http.Request, view seoView, sc SiteConfig) string {
+func (s *Server) renderPostListPage(r *http.Request, view seoView, sc SiteConfig) (string, error) {
 	opt := store.ListOptions{Page: ssrPageNumber(r), Limit: sc.CategoryPerPage}
 	eyebrow := "分类"
 	title := view.ListName
@@ -98,23 +120,30 @@ func (s *Server) renderPostListPage(r *http.Request, view seoView, sc SiteConfig
 	body := ssrPageHead(eyebrow, title, view.Description, "")
 	posts, meta, err := s.listPosts(r, opt)
 	if err != nil {
-		return ssrContainer(body + ssrErrorState())
+		return "", pageErrorFrom(err)
+	}
+	if len(posts) == 0 && ssrPageNumber(r) > 1 {
+		return "", errPageNotFound()
 	}
 	if meta.Total > 0 {
 		body += fmt.Sprintf(`<p class="page-count">共 %d 篇文章</p>`, meta.Total)
 	}
 	body += s.renderPostList(posts, sc)
 	body += ssrPagination(meta, r.URL.Path)
-	return ssrContainer(body)
+	return ssrContainer(body), nil
 }
 
-func (s *Server) renderPost(r *http.Request, view seoView, sc SiteConfig) string {
+func (s *Server) renderPost(r *http.Request, view seoView, sc SiteConfig) (string, error) {
 	post := view.Post
 	if post == nil {
-		return ssrStatePage("404", "文章不存在", "这篇文章不存在或尚未发布。", "/", "返回首页")
+		return "", errPageNotFound()
 	}
 	var b strings.Builder
-	b.WriteString(`<article class="article-shell">`)
+	commentsAttr := ""
+	if post.AllowComments {
+		commentsAttr = ` data-comments="1"`
+	}
+	b.WriteString(`<article class="article-shell" data-post-slug="` + ssrEscape(url.PathEscape(post.Slug)) + `"` + commentsAttr + `>`)
 	b.WriteString(`<nav class="article-kicker" aria-label="面包屑"><a href="/">首页</a><span aria-hidden="true"> / </span>`)
 	if post.Category != nil {
 		b.WriteString(`<a href="/category/` + ssrEscape(url.PathEscape(post.Category.Slug)) + `">` + ssrEscape(post.Category.Name) + `</a><span aria-hidden="true"> / </span>`)
@@ -162,13 +191,13 @@ func (s *Server) renderPost(r *http.Request, view seoView, sc SiteConfig) string
 		}
 	}
 	b.WriteString(`</article>`)
-	return ssrContainer(b.String())
+	return ssrContainer(b.String()), nil
 }
 
-func (s *Server) renderPage(view seoView, sc SiteConfig) string {
+func (s *Server) renderPage(view seoView, sc SiteConfig) (string, error) {
 	page := view.Page
 	if page == nil {
-		return ssrStatePage("404", "页面不存在", "这个页面不存在或尚未发布。", "/", "返回首页")
+		return "", errPageNotFound()
 	}
 	var b strings.Builder
 	b.WriteString(`<article class="article-shell">`)
@@ -180,21 +209,21 @@ func (s *Server) renderPage(view seoView, sc SiteConfig) string {
 	b.WriteString(`</header>`)
 	b.WriteString(`<div class="prose rich-content">` + page.ContentHTML + `</div>`)
 	b.WriteString(`</article>`)
-	return ssrContainer(b.String())
+	return ssrContainer(b.String()), nil
 }
 
-func (s *Server) renderMoments(r *http.Request, sc SiteConfig) string {
+func (s *Server) renderMoments(r *http.Request, sc SiteConfig) (string, error) {
 	st := s.db()
 	if st == nil {
-		return ssrContainer(ssrPageHead("瞬间", "瞬间", "记录日常生活的短篇瞬间、图片与片段。", "") + ssrErrorState())
+		return "", errPageUnavailable(fmt.Errorf("数据库尚未初始化"))
 	}
 	moments, err := st.ListMoments(r.Context(), true)
 	if err != nil {
-		return ssrContainer(ssrPageHead("瞬间", "瞬间", "记录日常生活的短篇瞬间、图片与片段。", "") + ssrErrorState())
+		return "", pageErrorFrom(err)
 	}
 	body := ssrPageHead("瞬间", "瞬间", "记录日常生活的短篇瞬间、图片与片段。", fmt.Sprintf("共 %d 条", len(moments)))
 	if len(moments) == 0 {
-		return ssrContainer(body + `<div class="empty-state"><p>这里还没有发布瞬间。</p></div>`)
+		return ssrContainer(body + `<div class="empty-state"><p>这里还没有发布瞬间。</p></div>`), nil
 	}
 	body += `<div class="moment-list">`
 	var lastDay string
@@ -232,21 +261,21 @@ func (s *Server) renderMoments(r *http.Request, sc SiteConfig) string {
 		body += `</div></section>`
 	}
 	body += `</div>`
-	return ssrContainer(body)
+	return ssrContainer(body), nil
 }
 
-func (s *Server) renderNav(r *http.Request, sc SiteConfig) string {
+func (s *Server) renderNav(r *http.Request, sc SiteConfig) (string, error) {
 	st := s.db()
 	if st == nil {
-		return ssrContainer(ssrPageHead("导航", "导航", "我收藏和推荐的网站、工具与资源。", "") + ssrErrorState())
+		return "", errPageUnavailable(fmt.Errorf("数据库尚未初始化"))
 	}
 	groups, err := st.ListNavGroups(r.Context())
 	if err != nil {
-		return ssrContainer(ssrPageHead("导航", "导航", "我收藏和推荐的网站、工具与资源。", "") + ssrErrorState())
+		return "", pageErrorFrom(err)
 	}
 	body := ssrPageHead("导航", "导航", "我收藏和推荐的网站、工具与资源。", fmt.Sprintf("共 %d 个分组", len(groups)))
 	if len(groups) == 0 {
-		return ssrContainer(body + `<div class="empty-state"><p>这里还没有添加导航。</p></div>`)
+		return ssrContainer(body + `<div class="empty-state"><p>这里还没有添加导航。</p></div>`), nil
 	}
 	body += `<div class="nav-page">`
 	for _, group := range groups {
@@ -265,21 +294,21 @@ func (s *Server) renderNav(r *http.Request, sc SiteConfig) string {
 		body += `</ul></section>`
 	}
 	body += `</div>`
-	return ssrContainer(body)
+	return ssrContainer(body), nil
 }
 
-func (s *Server) renderLinks(r *http.Request, sc SiteConfig) string {
+func (s *Server) renderLinks(r *http.Request, sc SiteConfig) (string, error) {
 	st := s.db()
 	if st == nil {
-		return ssrContainer(ssrPageHead("友链", "友链", "交换友链，发现更多有趣的站点。", "") + ssrErrorState())
+		return "", errPageUnavailable(fmt.Errorf("数据库尚未初始化"))
 	}
 	links, err := st.PublicLinks(r.Context())
 	if err != nil {
-		return ssrContainer(ssrPageHead("友链", "友链", "交换友链，发现更多有趣的站点。", "") + ssrErrorState())
+		return "", pageErrorFrom(err)
 	}
 	body := ssrPageHead("友链", "友链", "交换友链，发现更多有趣的站点。", fmt.Sprintf("共 %d 个站点", len(links)))
 	if len(links) == 0 {
-		return ssrContainer(body + `<div class="empty-state"><p>这里还没有友链，欢迎申请成为第一个。</p></div>`)
+		return ssrContainer(body + `<div class="empty-state"><p>这里还没有友链，欢迎申请成为第一个。</p></div>`), nil
 	}
 	body += `<div class="links-page"><div class="friend-grid">`
 	for i, link := range links {
@@ -296,17 +325,20 @@ func (s *Server) renderLinks(r *http.Request, sc SiteConfig) string {
 		body += `</span></a>`
 	}
 	body += `</div></div>`
-	return ssrContainer(body)
+	return ssrContainer(body), nil
 }
 
-func (s *Server) renderArchive(r *http.Request, sc SiteConfig, view seoView) string {
+func (s *Server) renderArchive(r *http.Request, sc SiteConfig, view seoView) (string, error) {
 	body := ssrPageHead("归档", "归档", view.Description, "")
 	st := s.db()
 	if st == nil {
-		return ssrContainer(body + ssrErrorState())
+		return "", errPageUnavailable(fmt.Errorf("数据库尚未初始化"))
 	}
 	buckets, err := st.Archive(r.Context())
-	if err == nil && len(buckets) > 0 {
+	if err != nil {
+		return "", pageErrorFrom(err)
+	}
+	if len(buckets) > 0 {
 		body += `<ul class="archive-index">`
 		for _, bucket := range buckets {
 			body += fmt.Sprintf(`<li><span>%d 年 %d 月</span> <span>%d 篇</span></li>`, bucket.Year, bucket.Month, bucket.Count)
@@ -315,35 +347,38 @@ func (s *Server) renderArchive(r *http.Request, sc SiteConfig, view seoView) str
 	}
 	posts, meta, err := s.listPosts(r, store.ListOptions{Page: ssrPageNumber(r), Limit: sc.ArchivePerPage})
 	if err != nil {
-		return ssrContainer(body + ssrErrorState())
+		return "", pageErrorFrom(err)
+	}
+	if len(posts) == 0 && ssrPageNumber(r) > 1 {
+		return "", errPageNotFound()
 	}
 	if meta.Total > 0 {
 		body += fmt.Sprintf(`<p class="page-count">共 %d 篇文章</p>`, meta.Total)
 	}
 	body += s.renderPostList(posts, sc)
 	body += ssrPagination(meta, r.URL.Path)
-	return ssrContainer(body)
+	return ssrContainer(body), nil
 }
 
-func (s *Server) renderSearch(r *http.Request, sc SiteConfig, view seoView) string {
+func (s *Server) renderSearch(r *http.Request, sc SiteConfig, view seoView) (string, error) {
 	query := strings.TrimSpace(r.URL.Query().Get("q"))
 	body := ssrPageHead("搜索", "搜索", view.Description, "")
 	body += `<form class="search-form-large" action="/search" method="get"><label class="search-field"><span class="search-icon" aria-hidden="true">#</span><input class="search-input" type="search" name="q" value="` + ssrEscape(query) + `" placeholder="搜索文章、页面与导航" autocomplete="off"></label><button class="button" type="submit">搜索</button></form>`
 	if query == "" {
 		body += `<p class="search-hint">输入关键词开始搜索。</p>`
-		return ssrContainer(body)
+		return ssrContainer(body), nil
 	}
 	st := s.db()
 	if st == nil {
-		return ssrContainer(body + ssrErrorState())
+		return "", errPageUnavailable(fmt.Errorf("数据库尚未初始化"))
 	}
 	results, err := st.Search(r.Context(), query, 30)
 	if err != nil {
-		return ssrContainer(body + ssrErrorState())
+		return "", pageErrorFrom(err)
 	}
 	if len(results) == 0 {
 		body += `<div class="search-empty"><p>没有找到与“` + ssrEscape(query) + `”相关的内容。</p></div>`
-		return ssrContainer(body)
+		return ssrContainer(body), nil
 	}
 	body += fmt.Sprintf(`<p class="search-summary">找到 %d 条结果</p><div class="search-results">`, len(results))
 	for _, result := range results {
@@ -363,7 +398,7 @@ func (s *Server) renderSearch(r *http.Request, sc SiteConfig, view seoView) stri
 		body += `</a>`
 	}
 	body += `</div>`
-	return ssrContainer(body)
+	return ssrContainer(body), nil
 }
 
 func (s *Server) renderPostList(posts []store.Post, sc SiteConfig) string {
@@ -415,7 +450,7 @@ func (s *Server) renderPostList(posts []store.Post, sc SiteConfig) string {
 func (s *Server) listPosts(r *http.Request, opt store.ListOptions) ([]store.Post, store.PageMeta, error) {
 	st := s.db()
 	if st == nil {
-		return nil, store.PageMeta{}, fmt.Errorf("数据库尚未初始化")
+		return nil, store.PageMeta{}, errPageUnavailable(fmt.Errorf("数据库尚未初始化"))
 	}
 	return st.ListPosts(r.Context(), opt, true)
 }
@@ -443,10 +478,6 @@ func ssrPageHead(eyebrow, title, lead, count string) string {
 
 func ssrStatePage(eyebrow, title, message, href, label string) string {
 	return ssrContainer(`<section class="state-page"><p class="eyebrow">` + ssrEscape(eyebrow) + `</p><h1 class="page-title">` + ssrEscape(title) + `</h1><p class="page-lead">` + ssrEscape(message) + `</p><p><a class="button" href="` + ssrEscape(href) + `">` + ssrEscape(label) + `</a></p></section>`)
-}
-
-func ssrErrorState() string {
-	return `<div class="empty-state"><p>内容暂时无法加载，请稍后重试。</p></div>`
 }
 
 func ssrPagination(meta store.PageMeta, path string) string {

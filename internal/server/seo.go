@@ -30,6 +30,7 @@ type seoView struct {
 	Base        string
 	NoIndex     bool
 	NotFound    bool
+	Status      int
 	Section     string
 	ListName    string
 	ListSlug    string
@@ -146,11 +147,10 @@ func seoSlug(path string) []string {
 	return parts
 }
 
-// resolveSEO maps the current public path to its page metadata. It is also the
-// single source of truth for whether the SPA shell should be served with a 404
-// status.
-func (s *Server) resolveSEO(r *http.Request) seoView {
-	sc, _ := s.siteSettings()
+// resolveSEO maps the current public path to its page metadata. It returns a
+// typed pageError for store failures so the handler can serve a real 5xx page
+// instead of misclassifying every database error as a 404.
+func (s *Server) resolveSEO(r *http.Request, sc SiteConfig) (seoView, error) {
 	base := s.seoBase(r, sc)
 	view := seoView{
 		Title:       s.seoTitle(sc),
@@ -175,6 +175,7 @@ func (s *Server) resolveSEO(r *http.Request) seoView {
 		view.Canonical = base + canonicalPath(r.URL.Path)
 		view.NotFound = true
 		view.NoIndex = true
+		view.Status = http.StatusNotFound
 		view.Section = "notfound"
 		return view
 	}
@@ -202,7 +203,7 @@ func (s *Server) resolveSEO(r *http.Request) seoView {
 		view.Title = s.seoTitle(sc) + pageSuffix()
 		view.Description = s.seoDescription(sc)
 		view.Canonical = withPage(base + "/")
-		return view
+		return view, nil
 	}
 
 	switch parts[0] {
@@ -211,56 +212,56 @@ func (s *Server) resolveSEO(r *http.Request) seoView {
 		view.Title = "瞬间 · " + sc.Title
 		view.Description = "记录日常生活的短篇瞬间、图片与片段。"
 		view.Canonical = base + "/moments"
-		return view
+		return view, nil
 	case "nav":
 		view.Section = "nav"
 		view.Title = "导航 · " + sc.Title
 		view.Description = "我收藏和推荐的网站、工具与资源。"
 		view.Canonical = base + "/nav"
-		return view
+		return view, nil
 	case "archive":
 		view.Section = "archive"
 		view.Title = "归档 · " + sc.Title
 		view.Description = "按时间浏览全部文章。"
 		view.Canonical = base + "/archive"
-		return view
+		return view, nil
 	case "links":
 		view.Section = "links"
 		view.Title = "友链 · " + sc.Title
 		view.Description = "交换友链，发现更多有趣的站点。"
 		view.Canonical = base + "/links"
-		return view
+		return view, nil
 	case "detection", "probe":
 		view.Section = "detection"
 		view.Title = "检测 · " + sc.Title
 		view.Description = "服务器运行状况与站点 HTTP 可用性一览。"
 		view.Canonical = base + "/detection"
 		view.NoIndex = true
-		return view
+		return view, nil
 	case "search":
 		view.Section = "search"
 		view.Title = "搜索 · " + sc.Title
 		view.Description = "搜索站内文章、页面与内容。"
 		view.Canonical = base + "/search"
 		view.NoIndex = true
-		return view
+		return view, nil
 	}
 
 	if st == nil {
-		return notFound()
+		return view, errPageUnavailable(fmt.Errorf("数据库尚未初始化"))
 	}
 
 	switch parts[0] {
 	case "post":
 		if len(parts) != 2 {
-			return notFound()
+			return notFound(), nil
 		}
 		post, err := st.GetPost(r.Context(), parts[1], true)
 		if err != nil {
 			if errors.Is(err, store.ErrNotFound) {
-				return notFound()
+				return notFound(), nil
 			}
-			return notFound()
+			return view, pageErrorFrom(err)
 		}
 		applyDefaultCover(post, sc)
 		view.Type = "article"
@@ -290,14 +291,17 @@ func (s *Server) resolveSEO(r *http.Request) seoView {
 			{Name: "首页", URL: base + "/"},
 			{Name: post.Title, URL: view.Canonical},
 		}
-		return view
+		return view, nil
 	case "page":
 		if len(parts) != 2 {
-			return notFound()
+			return notFound(), nil
 		}
 		page, err := st.GetPage(r.Context(), parts[1], true)
 		if err != nil {
-			return notFound()
+			if errors.Is(err, store.ErrNotFound) {
+				return notFound(), nil
+			}
+			return view, pageErrorFrom(err)
 		}
 		view.Section = "page"
 		view.Title = strings.TrimSpace(page.Title) + " · " + sc.Title
@@ -315,14 +319,17 @@ func (s *Server) resolveSEO(r *http.Request) seoView {
 			{Name: "首页", URL: base + "/"},
 			{Name: page.Title, URL: view.Canonical},
 		}
-		return view
+		return view, nil
 	case "category":
 		if len(parts) != 2 {
-			return notFound()
+			return notFound(), nil
 		}
 		category, err := st.GetCategoryBySlug(r.Context(), parts[1])
 		if err != nil {
-			return notFound()
+			if errors.Is(err, store.ErrNotFound) {
+				return notFound(), nil
+			}
+			return view, pageErrorFrom(err)
 		}
 		view.Section = "category"
 		view.ListName = category.Name
@@ -337,14 +344,14 @@ func (s *Server) resolveSEO(r *http.Request) seoView {
 			{Name: "首页", URL: base + "/"},
 			{Name: "分类：" + category.Name, URL: view.Canonical},
 		}
-		return view
+		return view, nil
 	case "tag":
 		if len(parts) != 2 {
-			return notFound()
+			return notFound(), nil
 		}
 		tags, err := st.ListTags(r.Context(), true)
 		if err != nil {
-			return notFound()
+			return view, pageErrorFrom(err)
 		}
 		var name, slug string
 		for _, tag := range tags {
@@ -354,7 +361,7 @@ func (s *Server) resolveSEO(r *http.Request) seoView {
 			}
 		}
 		if slug == "" {
-			return notFound()
+			return notFound(), nil
 		}
 		view.Section = "tag"
 		view.ListName = name
@@ -366,9 +373,9 @@ func (s *Server) resolveSEO(r *http.Request) seoView {
 			{Name: "首页", URL: base + "/"},
 			{Name: "标签：" + name, URL: view.Canonical},
 		}
-		return view
+		return view, nil
 	}
-	return notFound()
+	return notFound(), nil
 }
 
 func canonicalPath(raw string) string {
@@ -411,7 +418,7 @@ func (s *Server) seoHead(view seoView, sc SiteConfig) string {
 	if view.Description != "" {
 		b.WriteString(`<meta name="description" content="` + esc(view.Description) + `">` + "\n")
 	}
-	if view.Canonical != "" && !view.NotFound {
+	if view.Canonical != "" && !view.NotFound && view.Status < http.StatusBadRequest {
 		b.WriteString(`<link rel="canonical" href="` + esc(view.Canonical) + `">` + "\n")
 	}
 	b.WriteString(`<link rel="alternate" type="application/rss+xml" title="` + esc(sc.Title) + `" href="` + esc(view.Base+"/feed.xml") + `">` + "\n")
@@ -430,7 +437,7 @@ func (s *Server) seoHead(view seoView, sc SiteConfig) string {
 	if view.Description != "" {
 		b.WriteString(`<meta property="og:description" content="` + esc(view.Description) + `">` + "\n")
 	}
-	if view.Canonical != "" && !view.NotFound {
+	if view.Canonical != "" && !view.NotFound && view.Status < http.StatusBadRequest {
 		b.WriteString(`<meta property="og:url" content="` + esc(view.Canonical) + `">` + "\n")
 	}
 	if view.Image != "" {

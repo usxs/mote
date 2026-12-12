@@ -5,10 +5,6 @@
 #   3. deploy the backend
 #   4. verify the public site
 #
-# The tracked offline snapshot is a sanitized placeholder and is never
-# refreshed from production here. Build a private snapshot separately when
-# your deployment needs one.
-#
 # Usage:
 #   ./scripts/publish.sh "feat: ..."
 #   make publish MSG="feat: ..."

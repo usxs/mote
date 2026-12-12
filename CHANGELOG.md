@@ -4,11 +4,45 @@ All notable changes to Mote are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project aims
 to use [Semantic Versioning](https://semver.org/).
 
-The latest release is **v0.8.7**. An English mirror is maintained in
+The latest release is **v0.9.0**. An English mirror is maintained in
 [CHANGELOG.en.md](CHANGELOG.en.md); both files are used to build bilingual
 GitHub Release notes.
 
 ## [Unreleased]
+
+## [0.9.0] - 2026-12-12
+
+### Changed
+
+- **公开页面改为服务端渲染的 MPA**：首页、文章、页面、瞬间、导航、归档、
+  搜索、分类和标签等页面由 Go 直接生成完整 HTML、标题、description、
+  canonical、Open Graph、Twitter Card 和 JSON-LD；主题 JS 只负责主题切换、
+  菜单、评论、灯箱等交互增强，不再请求首屏数据或替换 `#main`。
+- **主题契约升级**：主题根目录需要包含 `index.html`（含
+  `<!--seo:start-->...<!--seo:end-->` 和 `<main id="main">`），可选
+  `error.html`；主题 JS 不再负责页面渲染。同步重写
+  `docs/theme-development.md`、`docs/frontend.md` 和 `docs/offline.md`。
+- **错误页与真实状态码**：新增独立错误页模板。401、403、404、408、425、
+  429、500、502、503、504 返回真实 HTTP 状态码和
+  `X-Robots-Tag: noindex`，不再用 200 返回“加载失败”页面；错误页不加载
+  `assets/app.js`。
+- **移除快照兜底**：删除 `/snapshot.json`、快照生成工具和 `make snapshot`；
+  `GET /api/v1/snapshot` 保留为公开数据导出接口，供备份、迁移和外部消费。
+- **移除内置 Sky Blog 主题**：默认主题继续内嵌在二进制中，外部主题按新的
+  MPA 契约开发；旧版客户端渲染主题需要迁移。
+
+### Fixed
+
+- 修复 Google 将“加载失败 · StarSpace”收录为首页标题和描述的问题：公开
+  页面不再依赖首屏 API，错误页不再被搜索引擎索引。
+- 分页越界（如 `?page=999`）返回 404，不再返回 200 空列表。
+- 页面 HTML 的 header/footer 站点名由服务端注入，禁用 JavaScript 时也能看到
+  品牌信息。
+
+### Compatibility
+
+- 配套 App 0.3.x 无需更新；本次变更未修改 `/api/admin/*`、`/api/auth/*`、
+  `/api/v1/site` 等 App 使用的接口。
 
 ## [0.8.7] - 2026-12-12
 

@@ -178,6 +178,38 @@ func TestSEOIndexingCanBeDisabled(t *testing.T) {
 	}
 }
 
+func TestShellBrandingIsServerRendered(t *testing.T) {
+	_, c := configuredInstance(t)
+
+	code, _, body := c.call(http.MethodGet, "/", "", nil)
+	if code != http.StatusOK {
+		t.Fatalf("home status = %d", code)
+	}
+	if !strings.Contains(string(body), `<span id="brand-name">Mote Test</span>`) {
+		t.Fatalf("shell branding was not injected: %s", body)
+	}
+}
+
+func TestPaginationOutOfRangeIs404(t *testing.T) {
+	_, c := configuredInstance(t)
+
+	code, _, body := c.call(http.MethodGet, "/?page=999", "", nil)
+	if code != http.StatusNotFound {
+		t.Fatalf("out-of-range page status = %d, want 404", code)
+	}
+	if !strings.Contains(string(body), "HTTP 404") {
+		t.Fatalf("out-of-range page body = %s", body)
+	}
+
+	code, _, body = c.call(http.MethodGet, "/archive?page=999", "", nil)
+	if code != http.StatusNotFound {
+		t.Fatalf("out-of-range archive status = %d, want 404", code)
+	}
+	if strings.Contains(string(body), "assets/app.js") {
+		t.Fatal("out-of-range archive must use the error template, not the SPA shell")
+	}
+}
+
 func TestServerRenderedContentIsCrawlable(t *testing.T) {
 	_, c := configuredInstance(t)
 
@@ -291,5 +323,55 @@ func TestNonPublicHostIsNoIndex(t *testing.T) {
 	}
 	if !strings.Contains(rec.Body.String(), "Allow: /") {
 		t.Errorf("public robots should allow crawling\n%s", rec.Body.String())
+	}
+}
+
+func TestErrorPagesUseRealStatusAndDoNotLoadSPA(t *testing.T) {
+	_, c := configuredInstance(t)
+
+	code, _, body := c.call(http.MethodGet, "/this-page-does-not-exist", "", nil)
+	if code != http.StatusNotFound {
+		t.Fatalf("missing page status = %d, want 404", code)
+	}
+	html := string(body)
+	if !strings.Contains(html, "HTTP 404") || !strings.Contains(html, "页面不存在") {
+		t.Fatalf("missing page body = %s", html)
+	}
+	if strings.Contains(html, "assets/app.js") {
+		t.Fatal("404 page must not load the SPA")
+	}
+	if got := c.lastHeader("X-Robots-Tag"); !strings.Contains(got, "noindex") {
+		t.Fatalf("404 X-Robots-Tag = %q", got)
+	}
+}
+
+func TestPrivateSiteReturns401HTML(t *testing.T) {
+	_, c := configuredInstance(t)
+
+	code, resp, _ := c.call(http.MethodGet, "/api/admin/settings", "", nil)
+	if code != http.StatusOK {
+		t.Fatalf("get settings: %d %+v", code, resp.Error)
+	}
+	var payload struct {
+		Site map[string]any `json:"site"`
+	}
+	if err := json.Unmarshal(resp.Data, &payload); err != nil {
+		t.Fatalf("decode settings: %v", err)
+	}
+	payload.Site["private"] = true
+	if code, resp, _ := c.call(http.MethodPut, "/api/admin/settings", "http://blog.example.com", map[string]any{"site": payload.Site}); code != http.StatusOK {
+		t.Fatalf("save private setting: %d %+v", code, resp.Error)
+	}
+
+	code, _, body := c.call(http.MethodGet, "/", "", nil)
+	if code != http.StatusUnauthorized {
+		t.Fatalf("private home status = %d, want 401", code)
+	}
+	html := string(body)
+	if !strings.Contains(html, "HTTP 401") || !strings.Contains(html, "仅管理员") {
+		t.Fatalf("private page body = %s", html)
+	}
+	if strings.Contains(html, "assets/app.js") {
+		t.Fatal("private page must not load the SPA")
 	}
 }

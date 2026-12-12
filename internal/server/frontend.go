@@ -13,7 +13,6 @@ type frontendRuntimeConfig struct {
 	Description string `json:"description"`
 	Version     string `json:"version"`
 	APITimeout  int    `json:"apiTimeout,omitempty"`
-	SnapshotURL string `json:"snapshotUrl,omitempty"`
 }
 
 func (s *Server) frontendConfig(r *http.Request) frontendRuntimeConfig {
@@ -39,6 +38,5 @@ func (s *Server) frontendConfig(r *http.Request) frontendRuntimeConfig {
 		Description: description,
 		Version:     version.Version,
 		APITimeout:  8000,
-		SnapshotURL: "/snapshot.json",
 	}
 }

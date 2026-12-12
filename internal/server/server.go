@@ -232,7 +232,6 @@ func (s *Server) buildHandler(adminPath string) http.Handler {
 	mux.HandleFunc("GET /sitemap.xml", s.handleSitemap)
 	mux.HandleFunc("GET /sitemap/{page}", s.handleSitemap)
 	mux.HandleFunc("GET /robots.txt", s.handleRobots)
-	mux.HandleFunc("GET /snapshot.json", s.handleOfflineSnapshot)
 
 	// Admin write API.
 	mux.HandleFunc("GET /api/admin/stats", s.requireAuth(s.handleAdminStats, false))
@@ -686,17 +685,38 @@ func (s *Server) handleFrontend(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-cache")
 	}
 	if rel == "index.html" {
-		view := s.resolveSEO(r)
-		sc, _ := s.siteSettings()
+		sc, err := s.siteSettings()
+		if err != nil {
+			s.writeErrorPage(w, r, SiteConfig{Title: "Mote", Language: "zh-CN"}, http.StatusInternalServerError, "", "")
+			return
+		}
+		if sc.Private {
+			s.writeErrorPage(w, r, sc, http.StatusUnauthorized, "", "")
+			return
+		}
+		view, err := s.resolveSEO(r, sc)
+		if err != nil {
+			pageErr := pageErrorFrom(err)
+			s.writeErrorPage(w, r, sc, pageErr.Status, pageErr.Title, pageErr.Message)
+			return
+		}
+		if view.Status >= http.StatusBadRequest {
+			s.writeErrorPage(w, r, sc, view.Status, "", "")
+			return
+		}
+		main, err := s.renderMain(r, view, sc)
+		if err != nil {
+			pageErr := pageErrorFrom(err)
+			s.writeErrorPage(w, r, sc, pageErr.Status, pageErr.Title, pageErr.Message)
+			return
+		}
 		if s.isNonPublicHost(r, sc) {
 			view.NoIndex = true
 			w.Header().Set("X-Robots-Tag", "noindex, nofollow")
 		}
 		data = injectSEO(data, sc.Language, s.seoHead(view, sc))
-		data = injectMain(data, s.renderMain(r, view, sc))
-		if view.NotFound {
-			w.WriteHeader(http.StatusNotFound)
-		}
+		data = injectMain(data, main)
+		data = injectBranding(data, sc)
 	}
 	_, _ = w.Write(data)
 }

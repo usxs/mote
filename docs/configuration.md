@@ -35,7 +35,7 @@ Mote 的配置分两层：**启动参数/环境变量**决定进程怎么跑，*
 
 - 自动补全前导 `/`，去掉末尾 `/`；`my-console/` 会变成 `/my-console`。
 - `/`、`..`、`?`、`#`、`//`、反斜杠、`%` 编码、控制字符、空白、非 ASCII 字符均不允许；长度不超过 128，可包含多级路径。
-- 不能与核心路由冲突：`/api`、`/media`、`/setup`、`/assets`、`/search`、`/healthz`、`/feed.xml`、`/rss.xml`、`/sitemap`、`/sitemap.xml`、`/robots.txt`、`/snapshot.json`，以及 `/post`、`/posts`、`/login`、`/settings`、`/uploads` 等公开路由。比较不区分大小写并包含子路径。
+- 不能与核心路由冲突：`/api`、`/media`、`/setup`、`/assets`、`/search`、`/healthz`、`/feed.xml`、`/rss.xml`、`/sitemap`、`/sitemap.xml`、`/robots.txt`，以及 `/post`、`/posts`、`/login`、`/settings`、`/uploads` 等公开路由。比较不区分大小写并包含子路径。
 - 配置为自定义路径后，旧 `/admin`、`/admin/*` 以及所有历史入口由后端最外层直接返回 **HTTP 401**，不会跳转，也不会返回后台 HTML/API 数据或泄露新入口。历史入口保存在 `retired_admin_paths`，重启后继续拦截。
 - `/setup` 只在初始化前跳转到新前缀下的初始化向导，初始化完成后返回 404。
 

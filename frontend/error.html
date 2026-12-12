@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="zh-CN" data-seo-lang>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#f7f3ea" id="meta-theme-color">
+  <!--seo:start-->
+  <title>加载失败</title>
+  <!--seo:end-->
+  <link rel="stylesheet" href="/assets/style.css?v=0.6.0">
+  <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
+  <script src="/assets/config.js?v=0.6.0"></script>
+  <script>
+    (function () {
+      try {
+        var mode = localStorage.getItem('mote.theme');
+        if (mode !== 'light' && mode !== 'dark') mode = 'auto';
+        document.documentElement.setAttribute('data-theme-mode', mode);
+        if (mode === 'light' || mode === 'dark') document.documentElement.setAttribute('data-theme', mode);
+      } catch (e) {
+        document.documentElement.setAttribute('data-theme-mode', 'auto');
+      }
+    }());
+  </script>
+</head>
+<body>
+  <a class="skip-link" href="#main">跳到主要内容</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="/" aria-label="返回首页">
+        <span class="brand-mark" aria-hidden="true">{{MOTE_SITE_MARK}}</span>
+        <span class="brand-text">
+          <span class="brand-name">{{MOTE_SITE_TITLE}}</span>
+          <span class="brand-tagline">{{MOTE_SITE_DESCRIPTION}}</span>
+        </span>
+      </a>
+      <nav class="primary-nav" aria-label="主导航">
+        <a href="/">首页</a>
+        <a href="/moments">瞬间</a>
+        <a href="/links">友链</a>
+        <a href="/nav">导航</a>
+        <a href="/archive">归档</a>
+        <a href="/search">搜索</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="site-main" id="main" tabindex="-1">
+    <div class="container">
+      <section class="state-page" role="alert">
+        <a class="state-brand" href="/">
+          <span class="state-brand-mark" aria-hidden="true">{{MOTE_SITE_MARK}}</span>
+          <span class="state-brand-name">{{MOTE_SITE_TITLE}}</span>
+        </a>
+        <p class="state-code">HTTP {{MOTE_ERROR_CODE}}</p>
+        <div class="state-mark" aria-hidden="true">!</div>
+        <h1 class="state-title">{{MOTE_ERROR_TITLE}}</h1>
+        <p class="state-text">{{MOTE_ERROR_MESSAGE}}</p>
+        <div class="state-actions">
+          <a class="button button-primary" href="/">返回首页</a>
+          <a class="button" href="/search">搜索内容</a>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-bottom">
+        <p class="footer-meta"><span>{{MOTE_SITE_TITLE}}</span></p>
+        <p class="footer-credit">Powered by <a href="https://github.com/usxs/mote" target="_blank" rel="noopener noreferrer">Mote</a></p>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

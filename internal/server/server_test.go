@@ -28,6 +28,14 @@ type client struct {
 	t      *testing.T
 	srv    *server.Server
 	cookie *http.Cookie
+	last   http.Header
+}
+
+func (c *client) lastHeader(name string) string {
+	if c.last == nil {
+		return ""
+	}
+	return c.last.Get(name)
 }
 
 func newTestServer(t *testing.T) *server.Server {
@@ -61,7 +69,7 @@ func newTestServerAt(t *testing.T, adminPath string) *server.Server {
   <title>博客</title>
   <!--seo:end-->
 </head>
-<body><main id="main"></main></body>
+<body><span id="brand-name">{{MOTE_SITE_TITLE}}</span><main id="main"></main></body>
 </html>`), Mode: 0o444},
 		"assets/app.js": &fstest.MapFile{Data: []byte("console.log(1)"), Mode: 0o444},
 	}
@@ -100,6 +108,7 @@ func (c *client) call(method, path, origin string, body any) (int, response, []b
 			c.cookie = ck
 		}
 	}
+	c.last = rec.Header().Clone()
 	var resp response
 	raw := rec.Body.Bytes()
 	if len(raw) > 0 && strings.HasPrefix(rec.Header().Get("Content-Type"), "application/json") {
@@ -205,7 +214,7 @@ func TestFullSetupAndContentFlow(t *testing.T) {
 		t.Fatalf("public post: %d %+v", code, resp.Error)
 	}
 
-	// The offline snapshot is raw JSON and includes list + detail shapes.
+	// The public export is raw JSON and includes list + detail shapes.
 	code, _, snapshotBody := c.call(http.MethodGet, "/api/v1/snapshot", "", nil)
 	if code != 200 {
 		t.Fatalf("snapshot: %d %s", code, snapshotBody)
