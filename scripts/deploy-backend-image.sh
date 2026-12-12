@@ -2,8 +2,8 @@
 # Pull the image built for the current git commit and recreate the remote Mote
 # container over SSH.
 #
-# The image is built by .github/workflows/image.yml on every push to main. This
-# script waits for ghcr.io/usxs/mote:sha-<commit> to appear, then redeploys.
+# The image is built by .github/workflows/release.yml for every v* tag. This
+# script waits for ghcr.io/usxs/mote:sha-<short-commit> to appear, then redeploys.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -23,8 +23,8 @@ KEY="${MOTE_SSH_KEY:-}"
 DIR="${MOTE_DIR:-}"
 WAIT="${MOTE_IMAGE_WAIT:-600}"
 BATCH="${MOTE_SSH_BATCH_MODE:-yes}"
-SHA="$(git rev-parse HEAD)"
-IMAGE="${MOTE_IMAGE:-ghcr.io/usxs/mote:sha-$SHA}"
+SHORT="$(git rev-parse --short HEAD)"
+IMAGE="${MOTE_IMAGE:-ghcr.io/usxs/mote:sha-$SHORT}"
 SITE_URL="${MOTE_SITE_URL:-https://www.example.com}"
 HEALTH_URL="${MOTE_HEALTH_URL:-${SITE_URL%/}/healthz}"
 VERSION_URL="${MOTE_VERSION_URL:-${SITE_URL%/}/api/v1/version}"
@@ -92,11 +92,10 @@ if [ "$ok" -ne 1 ]; then
   exit 1
 fi
 
-short="$(git rev-parse --short HEAD)"
 body="$(curl -fsS --max-time 10 "$VERSION_URL" 2>/dev/null || true)"
 case "$body" in
-  *"$short"*) echo "版本校验通过：$short" ;;
-  *) echo "提示：未能从 $VERSION_URL 确认 commit $short，请手动核对后台版本。" ;;
+  *"$SHORT"*) echo "版本校验通过：$SHORT" ;;
+  *) echo "提示：未能从 $VERSION_URL 确认 commit $SHORT，请手动核对后台版本。" ;;
 esac
 
 echo "后端部署完成。"
