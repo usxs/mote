@@ -460,6 +460,23 @@ func TestFullSetupAndContentFlow(t *testing.T) {
 	if code != 200 || !strings.HasPrefix(string(body), "console.log") {
 		t.Fatalf("frontend asset: %d %q", code, body)
 	}
+
+	// The server-rendered home keeps the theme's two-column layout, and the
+	// moments page uses the timeline markup expected by the stylesheet.
+	code, _, homeBody := c.call(http.MethodGet, "/", "", nil)
+	if code != 200 || !bytes.Contains(homeBody, []byte(`class="home-layout"`)) || !bytes.Contains(homeBody, []byte(`class="sidebar"`)) {
+		t.Fatalf("home SSR layout: %d %s", code, homeBody)
+	}
+	code, resp, _ = c.call(http.MethodPost, "/api/admin/moments", "http://blog.example.com", map[string]any{
+		"content": "今天也有在好好记录。", "status": "published",
+	})
+	if code != 201 {
+		t.Fatalf("create moment: %d %+v", code, resp.Error)
+	}
+	code, _, momentsBody := c.call(http.MethodGet, "/moments", "", nil)
+	if code != 200 || !bytes.Contains(momentsBody, []byte(`class="moment-rail"`)) || !bytes.Contains(momentsBody, []byte(`class="moment-card"`)) {
+		t.Fatalf("moments SSR timeline: %d %s", code, momentsBody)
+	}
 }
 
 func TestAdminRequiresAuth(t *testing.T) {

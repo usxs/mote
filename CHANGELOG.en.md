@@ -6,6 +6,18 @@ every GitHub Release is bilingual.
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-13
+
+### Fixed
+
+- Restored the theme sidebar on the home, category and tag pages after the MPA
+  migration; categories, tags and the “about” card are server-rendered again.
+- Fixed the moments timeline markup so dates, times and cards use the expected
+  two-column layout. The server HTML is readable on its own; JavaScript only
+  enhances the like and comment controls.
+- Fixed the detection page rendering as an empty shell: a static, indexable
+  shell is served first, then JavaScript loads the live probe data.
+
 ## [0.9.0] - 2026-12-12
 
 ### Changed

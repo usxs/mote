@@ -4,11 +4,21 @@ All notable changes to Mote are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project aims
 to use [Semantic Versioning](https://semver.org/).
 
-The latest release is **v0.9.0**. An English mirror is maintained in
+The latest release is **v0.9.1**. An English mirror is maintained in
 [CHANGELOG.en.md](CHANGELOG.en.md); both files are used to build bilingual
 GitHub Release notes.
 
 ## [Unreleased]
+
+## [0.9.1] - 2026-12-13
+
+### Fixed
+
+- 修复 MPA 改造后首页、分类页和标签页丢失主题侧栏的问题，分类、标签和
+  “关于本站”重新由服务端渲染。
+- 修复瞬间页时间线结构不匹配样式的问题，日期、时间和卡片重新按两栏时间线
+  排列；服务端 HTML 直接可读，JS 仅按需增强点赞和评论按钮。
+- 修复检测页只显示空壳的问题：先输出可索引的静态壳，再由 JS 加载实时探针数据。
 
 ## [0.9.0] - 2026-12-12
 

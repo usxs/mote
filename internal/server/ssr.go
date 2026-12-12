@@ -78,7 +78,7 @@ func (s *Server) renderMain(r *http.Request, view seoView, sc SiteConfig) (strin
 	case "links":
 		return s.renderLinks(r, sc)
 	case "detection":
-		return ssrStatePage("检测", "检测", "服务器运行状况与站点 HTTP 200 可用性一览，数据每 30 秒刷新。", "/", "返回首页"), nil
+		return ssrContainer(`<section class="state-page" data-page="detection"><p class="eyebrow">检测</p><h1 class="page-title">检测</h1><p class="page-lead">服务器运行状况与站点 HTTP 200 可用性一览，数据每 30 秒刷新。</p></section>`), nil
 	case "category", "tag":
 		return s.renderPostListPage(r, view, sc)
 	default:
@@ -103,7 +103,14 @@ func (s *Server) renderHome(r *http.Request, sc SiteConfig) (string, error) {
 	}
 	body += s.renderPostList(posts, sc)
 	body += ssrPagination(meta, r.URL.Path)
-	return ssrContainer(body), nil
+	st := s.db()
+	var categories []store.Category
+	var tags []store.Tag
+	if st != nil {
+		categories, _ = st.ListCategories(r.Context(), true)
+		tags, _ = st.ListTags(r.Context(), true)
+	}
+	return ssrContainer(`<div class="home-layout"><section class="post-column" aria-label="文章列表">` + body + `</section>` + s.renderSidebar(categories, tags, "home", "", sc) + `</div>`), nil
 }
 
 func (s *Server) renderPostListPage(r *http.Request, view seoView, sc SiteConfig) (string, error) {
@@ -130,7 +137,15 @@ func (s *Server) renderPostListPage(r *http.Request, view seoView, sc SiteConfig
 	}
 	body += s.renderPostList(posts, sc)
 	body += ssrPagination(meta, r.URL.Path)
-	return ssrContainer(body), nil
+	st := s.db()
+	var categories []store.Category
+	var tags []store.Tag
+	if st != nil {
+		categories, _ = st.ListCategories(r.Context(), true)
+		tags, _ = st.ListTags(r.Context(), true)
+	}
+	activeMode := view.Section
+	return ssrContainer(`<div class="home-layout"><section class="post-column" aria-label="文章列表">` + body + `</section>` + s.renderSidebar(categories, tags, activeMode, view.ListSlug, sc) + `</div>`), nil
 }
 
 func (s *Server) renderPost(r *http.Request, view seoView, sc SiteConfig) (string, error) {
@@ -225,26 +240,27 @@ func (s *Server) renderMoments(r *http.Request, sc SiteConfig) (string, error) {
 	if len(moments) == 0 {
 		return ssrContainer(body + `<div class="empty-state"><p>这里还没有发布瞬间。</p></div>`), nil
 	}
-	body += `<div class="moment-list">`
+	body += `<ol class="moment-list">`
 	var lastDay string
 	for _, moment := range moments {
-		date, _ := ssrDate(moment.CreatedAt, sc.Timezone)
+		date, iso := ssrDate(moment.CreatedAt, sc.Timezone)
 		day := date
 		if day == "" {
 			day = "未标注日期"
 		}
 		if day != lastDay {
 			if lastDay != "" {
-				body += `</div></section>`
+				body += `</ol></li>`
 			}
 			year := ""
 			if date != "" {
 				year = ssrYear(date)
 			}
-			body += `<section class="moment-day"><div class="moment-day-head"><h2 class="moment-day-date">` + ssrEscape(day) + `</h2><div class="moment-day-meta"><span class="moment-day-year">` + ssrEscape(year) + `</span></div></div><div class="moment-day-items">`
+			body += `<li class="moment-day"><div class="moment-day-head"><div class="moment-day-meta"><time class="moment-day-date"` + ssrDateTimeAttr(iso) + `>` + ssrEscape(day) + `</time><span class="moment-day-year">` + ssrEscape(year) + `</span></div></div><ol class="moment-day-items">`
 			lastDay = day
 		}
-		body += `<article class="moment-item"><div class="moment-card">`
+		clock, timeISO := ssrClock(moment.CreatedAt, sc.Timezone)
+		body += `<li class="moment-item"><div class="moment-rail"><time class="moment-time"` + ssrDateTimeAttr(timeISO) + `>` + ssrEscape(clock) + `</time></div><article class="moment-card" data-moment-id="` + strconv.FormatInt(moment.ID, 10) + `">`
 		if strings.TrimSpace(moment.ContentHTML) != "" {
 			body += `<div class="moment-body prose">` + moment.ContentHTML + `</div>`
 		}
@@ -255,12 +271,12 @@ func (s *Server) renderMoments(r *http.Request, sc SiteConfig) (string, error) {
 			}
 			body += `</div>`
 		}
-		body += `</div></article>`
+		body += `</article></li>`
 	}
 	if lastDay != "" {
-		body += `</div></section>`
+		body += `</ol></li>`
 	}
-	body += `</div>`
+	body += `</ol>`
 	return ssrContainer(body), nil
 }
 
@@ -399,6 +415,60 @@ func (s *Server) renderSearch(r *http.Request, sc SiteConfig, view seoView) (str
 	}
 	body += `</div>`
 	return ssrContainer(body), nil
+}
+
+func (s *Server) renderSidebar(categories []store.Category, tags []store.Tag, mode, slug string, sc SiteConfig) string {
+	var b strings.Builder
+	b.WriteString(`<aside class="sidebar" aria-label="文章筛选">`)
+	b.WriteString(`<section class="sidebar-card"><h2 class="sidebar-title">分类<small>按主题浏览</small></h2>`)
+	switch {
+	case categories == nil:
+		b.WriteString(`<div class="sidebar-error"><span>分类加载失败。</span></div>`)
+	case len(categories) == 0:
+		b.WriteString(`<p class="sidebar-note">还没有分类。</p>`)
+	default:
+		b.WriteString(`<ul class="category-list">`)
+		for _, category := range categories {
+			active := ""
+			if mode == "category" && category.Slug == slug {
+				active = " is-active"
+			}
+			b.WriteString(`<li><a class="category-link` + active + `" href="/category/` + ssrEscape(url.PathEscape(category.Slug)) + `"><span>` + ssrEscape(category.Name) + `</span><span class="count">` + strconv.Itoa(category.PostCount) + `</span></a></li>`)
+		}
+		b.WriteString(`</ul>`)
+	}
+	b.WriteString(`</section>`)
+
+	b.WriteString(`<section class="sidebar-card"><h2 class="sidebar-title">标签<small>按关键词浏览</small></h2>`)
+	switch {
+	case tags == nil:
+		b.WriteString(`<div class="sidebar-error"><span>标签加载失败。</span></div>`)
+	case len(tags) == 0:
+		b.WriteString(`<p class="sidebar-note">还没有标签。</p>`)
+	default:
+		b.WriteString(`<div class="tag-cloud">`)
+		for _, tag := range tags {
+			active := ""
+			if mode == "tag" && tag.Slug == slug {
+				active = " is-active"
+			}
+			b.WriteString(`<a class="tag-cloud-link` + active + `" href="/tag/` + ssrEscape(url.PathEscape(tag.Slug)) + `"><span>` + ssrEscape(tag.Name) + `</span>`)
+			if tag.PostCount > 0 {
+				b.WriteString(`<span class="count">` + strconv.Itoa(tag.PostCount) + `</span>`)
+			}
+			b.WriteString(`</a>`)
+		}
+		b.WriteString(`</div>`)
+	}
+	b.WriteString(`</section>`)
+
+	description := strings.TrimSpace(sc.Description)
+	if description == "" {
+		description = strings.TrimSpace(sc.Title)
+	}
+	b.WriteString(`<section class="sidebar-card sidebar-card--wide"><h2 class="sidebar-title">关于本站</h2><p class="sidebar-note" data-no-i18n>` + ssrEscape(description) + `</p><a class="tag-cloud-link" style="margin-top:12px" href="/feed.xml">RSS 订阅</a></section>`)
+	b.WriteString(`</aside>`)
+	return b.String()
 }
 
 func (s *Server) renderPostList(posts []store.Post, sc SiteConfig) string {
@@ -545,6 +615,27 @@ func ssrDate(unix int64, timezone string) (string, string) {
 	}
 	value := time.Unix(unix, 0).In(loc)
 	return value.Format("2006-01-02"), value.Format(time.RFC3339)
+}
+
+func ssrClock(unix int64, timezone string) (string, string) {
+	if unix <= 0 {
+		return "", ""
+	}
+	loc := time.Local
+	if timezone != "" {
+		if loaded, err := time.LoadLocation(timezone); err == nil {
+			loc = loaded
+		}
+	}
+	value := time.Unix(unix, 0).In(loc)
+	return value.Format("15:04"), value.Format(time.RFC3339)
+}
+
+func ssrDateTimeAttr(value string) string {
+	if value == "" {
+		return ""
+	}
+	return ` datetime="` + ssrEscape(value) + `"`
 }
 
 func ssrYear(date string) string {

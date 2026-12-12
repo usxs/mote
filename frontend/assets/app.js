@@ -3882,6 +3882,24 @@
     });
   }
 
+  // The moment list is rendered on the server so the page works without JS.
+  // Fetch it once to add the interactive like/comment controls; if the API is
+  // unavailable the server-rendered list stays as-is.
+  function hydrateServerMoments() {
+    var list = mainEl.querySelector('.moment-list');
+    if (!list) return;
+    apiFetch('/moments').then(function (payload) {
+      var moments = Array.isArray(payload.data) ? payload.data : [];
+      if (!moments.length) return;
+      var next = el('ol', 'moment-list');
+      buildMomentTimeline(moments, {
+        signal: null,
+        momentsMeta: payload.meta || {}
+      }).forEach(function (item) { next.append(item); });
+      list.replaceWith(next);
+    }).catch(function () {});
+  }
+
   async function renderMoments(ctx) {
     activeMomentComments = null;
     var payload = await apiFetch('/moments', { signal: ctx.signal });
@@ -5271,8 +5289,16 @@
     });
     setupLightbox();
     setupFloatingLabels();
+    // The detection dashboard is live data with no SEO value; render it after
+    // the server-rendered shell so the static page is never mistaken for the
+    // final dashboard.
+    if (mainEl.querySelector('[data-page="detection"]')) {
+      render();
+      return;
+    }
     enhanceServerContent();
     initServerComments();
+    hydrateServerMoments();
     // Site config only decorates the shell (footer, modules, favicon). It is
     // not page data: the article body is already in the server HTML.
     loadSite().catch(function () {});
