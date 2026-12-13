@@ -20,6 +20,7 @@ Mote 的配置分两层：**启动参数/环境变量**决定进程怎么跑，*
 | `MOTE_DB_DRIVER` | `sqlite` 或 `mysql`，覆盖 `config.json` 中的数据库类型 |
 | `MOTE_DB_DSN` | 覆盖数据库连接串。SQLite 为文件路径；MySQL 为 Go DSN |
 | `MOTE_SETUP_TOKEN` | 非空时，初始化向导要求 `X-Setup-Token`（或 `?token=`） |
+| `MOTE_DEMO` | 设为 `1`/`true`/`on` 开启演示模式；默认关闭，详见 [演示站](demo.md) |
 | `MOTE_UPDATE_TOKEN` | 可选的 GitHub Token，仅用于更新检查，提高 API 限额 |
 | `MOTE_DEBUG` | 非空时日志级别为 debug |
 
@@ -27,7 +28,9 @@ Mote 的配置分两层：**启动参数/环境变量**决定进程怎么跑，*
 
 ## 后台入口
 
-管理后台整体挂载在 `admin_path`（`MOTE_ADMIN_PATH` 可覆盖）上，默认 `/admin`。例如设为 `/ops-console` 后，`/ops-console`、`/ops-console/`、`/ops-console/setup` 与 `/ops-console/assets/*` 都由后台直接提供，不经过 301/302 跳转。
+管理后台整体挂载在 `admin_path`（`MOTE_ADMIN_PATH` 可覆盖）上，默认 `/admin`。例如设为 `/ops-console` 后，`/ops-console`、`/ops-console/` 与 `/ops-console/assets/*` 都由后台直接提供，不经过 301/302 跳转。
+
+初始化入口与后台入口分离：向导固定在 `/setup`，不随后台路径变化；初始化完成后 `/setup` 和旧的 `/<admin>/setup` 都返回 404。登录页不显示初始化链接。
 
 入口可以在后台 **设置 → 安全设置 → 管理员入口** 修改；修改要求当前密码，启用两步验证时还要求 TOTP 动态码或恢复码。设置 `MOTE_ADMIN_PATH` 时后台 UI 会锁定该入口。
 
@@ -37,7 +40,7 @@ Mote 的配置分两层：**启动参数/环境变量**决定进程怎么跑，*
 - `/`、`..`、`?`、`#`、`//`、反斜杠、`%` 编码、控制字符、空白、非 ASCII 字符均不允许；长度不超过 128，可包含多级路径。
 - 不能与核心路由冲突：`/api`、`/media`、`/setup`、`/assets`、`/search`、`/healthz`、`/feed.xml`、`/rss.xml`、`/sitemap`、`/sitemap.xml`、`/robots.txt`，以及 `/post`、`/posts`、`/login`、`/settings`、`/uploads` 等公开路由。比较不区分大小写并包含子路径。
 - 配置为自定义路径后，旧 `/admin`、`/admin/*` 以及所有历史入口由后端最外层直接返回 **HTTP 401**，不会跳转，也不会返回后台 HTML/API 数据或泄露新入口。历史入口保存在 `retired_admin_paths`，重启后继续拦截。
-- `/setup` 只在初始化前跳转到新前缀下的初始化向导，初始化完成后返回 404。
+- `/setup` 只在初始化前提供向导；初始化完成后返回 404。它不会跳转到后台前缀。
 
 无论后台页面路径如何变化，管理 API 仍固定为 `/api/admin/*`，鉴权规则不变。
 
@@ -150,6 +153,12 @@ sitemap 和 robots.txt 由后端动态生成：
 
 1. 停服。
 2. 备份后删除 `data/config.json`（SQLite 还要删 `mote.db*`，上传可保留）。
-3. 启动，访问后台初始化向导（默认 `/admin/setup`；设置过 `MOTE_ADMIN_PATH` 时使用 `<自定义前缀>/setup`）。
+3. 启动，访问固定初始化入口 `/setup`（与 `MOTE_ADMIN_PATH` 无关）。
 
-只想改管理员密码：后台「设置 → 修改密码」，或用 API `POST /api/auth/password`。
+只想改管理员密码：后台「设置 → 修改密码」，或用 API `POST /api/auth/password`。忘记密码时用命令行：
+
+```bash
+mote admin set-password --data-dir ./data --stdin
+```
+
+该命令会注销此管理员的全部后台会话；`mote admin disable-2fa` 可在丢失 2FA 设备时关闭两步验证。

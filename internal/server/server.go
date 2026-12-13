@@ -50,6 +50,7 @@ type Server struct {
 	openapi          []byte
 	updater          *update.Checker
 	setupTok         string
+	demo             bool
 
 	challenges       *challengeStore
 	captchas         map[string]captchaEntry
@@ -110,6 +111,7 @@ func New(opt Options) (*Server, error) {
 		openapi:          opt.OpenAPI,
 		updater:          opt.Updater,
 		setupTok:         strings.TrimSpace(opt.SetupToken),
+		demo:             opt.Config.Demo,
 		challenges:       newChallengeStore(),
 		captchas:         make(map[string]captchaEntry),
 		loginLimiter:     newRateLimiter(10, 10),
@@ -154,7 +156,24 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeFail(w, http.StatusServiceUnavailable, "unavailable", "服务尚未就绪")
 		return
 	}
+	if s.setupRouteRetired(r.URL.Path) {
+		http.NotFound(w, r)
+		return
+	}
 	handler.ServeHTTP(w, r)
+}
+
+// setupRouteRetired reports whether a setup document path must disappear once
+// the instance is initialized. Both the fixed shortcut and the console-hosted
+// wizard are sealed; the setup API has its own initialized check.
+func (s *Server) setupRouteRetired(path string) bool {
+	// The wizard lives at the fixed /setup path only. The console-hosted
+	// variant is sealed at every stage so the entry point never follows
+	// MOTE_ADMIN_PATH.
+	if hasRoutePrefix(path, s.adminPathNow()+"/setup") {
+		return true
+	}
+	return s.configSnapshot().Initialized && hasRoutePrefix(path, "/setup")
 }
 
 func (s *Server) buildHandler(adminPath string) http.Handler {
@@ -202,6 +221,7 @@ func (s *Server) buildHandler(adminPath string) http.Handler {
 
 	// Public read API.
 	mux.HandleFunc("GET /api/v1/site", s.handlePublicSite)
+	mux.HandleFunc("GET /api/v1/menu", s.handlePublicMenu)
 	mux.HandleFunc("GET /api/v1/theme", s.handlePublicThemeSettings)
 	mux.HandleFunc("GET /api/v1/i18n/en", s.handleEnglishDictionary)
 	mux.HandleFunc("GET /api/v1/snapshot", s.handlePublicSnapshot)
@@ -289,6 +309,9 @@ func (s *Server) buildHandler(adminPath string) http.Handler {
 	mux.HandleFunc("GET /api/admin/media", s.requireAuth(s.handleAdminListMedia, false))
 	mux.HandleFunc("POST /api/admin/media", s.requireAuth(s.handleAdminUploadMedia, true))
 	mux.HandleFunc("DELETE /api/admin/media/{id}", s.requireAuth(s.handleAdminDeleteMedia, true))
+
+	mux.HandleFunc("GET /api/admin/menu", s.requireAuth(s.handleAdminMenu, false))
+	mux.HandleFunc("PUT /api/admin/menu", s.requireAuth(s.handleAdminMenu, true))
 
 	mux.HandleFunc("GET /api/admin/settings", s.requireAuth(s.handleAdminGetSettings, false))
 	mux.HandleFunc("PUT /api/admin/settings", s.requireAuth(s.handleAdminSaveSettings, true))
@@ -409,6 +432,10 @@ func (s *Server) middleware(next http.Handler) http.Handler {
 		if s.applyCORS(w, r) {
 			return
 		}
+		if s.demo && s.demoRestricted(r) {
+			writeFail(w, http.StatusForbidden, "demo_restricted", "演示站不能修改这项设置，数据每小时重置")
+			return
+		}
 		if !s.isAdminPath(r.URL.Path) && s.blockedIP(r) {
 			writeFail(w, http.StatusForbidden, "ip_blocked", "该访问地址已被站点管理员阻止")
 			return
@@ -433,6 +460,44 @@ func (s *Server) middleware(next http.Handler) http.Handler {
 		}()
 		next.ServeHTTP(rec, r)
 	})
+}
+
+// demoRestricted blocks the small set of operations that change how the demo
+// itself runs, expose private configuration, or trigger outbound side effects.
+// Content editing, comments, reactions, passkeys and media uploads stay
+// available for the full experience; the database and uploads are reset by the
+// deployment every hour.
+func (s *Server) demoRestricted(r *http.Request) bool {
+	p := r.URL.Path
+
+	// Full downloads and configuration dumps are blocked for every method.
+	if p == "/api/admin/backup" || p == "/api/admin/restore" ||
+		hasRoutePrefix(p, "/api/admin/notify") ||
+		hasRoutePrefix(p, "/api/admin/notification-templates") ||
+		hasRoutePrefix(p, "/api/admin/api-keys") ||
+		hasRoutePrefix(p, "/api/auth/sessions") {
+		return true
+	}
+	if r.Method == http.MethodGet || r.Method == http.MethodHead || r.Method == http.MethodOptions {
+		return false
+	}
+	switch {
+	case p == "/api/auth/password",
+		hasRoutePrefix(p, "/api/auth/2fa"),
+		p == "/api/admin/mobile/bind",
+		hasRoutePrefix(p, "/api/admin/menu"),
+		hasRoutePrefix(p, "/api/admin/nav"),
+		hasRoutePrefix(p, "/api/admin/settings"),
+		hasRoutePrefix(p, "/api/admin/modules"),
+		hasRoutePrefix(p, "/api/admin/themes"),
+		p == "/api/admin/theme-settings",
+		hasRoutePrefix(p, "/api/admin/probe"),
+		hasRoutePrefix(p, "/api/admin/monitors"),
+		hasRoutePrefix(p, "/api/admin/update"),
+		hasRoutePrefix(p, "/api/admin/security/admin-path"):
+		return true
+	}
+	return false
 }
 
 type statusRecorder struct {
@@ -521,7 +586,27 @@ func (s *Server) handleSetupShortcut(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	http.Redirect(w, r, s.adminPathNow()+"/setup", http.StatusFound)
+	s.serveAdminIndex(w)
+}
+
+// serveAdminIndex serves the console shell without a redirect. The setup
+// wizard uses the same embedded application, so /setup stays a stable entry
+// point regardless of MOTE_ADMIN_PATH.
+func (s *Server) serveAdminIndex(w http.ResponseWriter) {
+	if s.adminFS == nil {
+		http.Error(w, "404 page not found", http.StatusNotFound)
+		return
+	}
+	data, err := fs.ReadFile(s.adminFS, "index.html")
+	if err != nil {
+		writeFail(w, http.StatusInternalServerError, "admin_ui_missing", "控制台资源缺失")
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Content-Security-Policy",
+		"default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; font-src 'self' data:; frame-ancestors 'none'")
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write(renderAdminIndex(data, s.adminPathNow()))
 }
 
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
@@ -626,7 +711,7 @@ func (s *Server) handleFrontend(w http.ResponseWriter, r *http.Request) {
 	cfg := s.configSnapshot()
 	adminPath := s.adminPathNow()
 	if !cfg.Initialized {
-		http.Redirect(w, r, adminPath+"/setup", http.StatusFound)
+		http.Redirect(w, r, "/setup", http.StatusFound)
 		return
 	}
 	switch {
@@ -719,6 +804,7 @@ func (s *Server) handleFrontend(w http.ResponseWriter, r *http.Request) {
 		data = injectSEO(data, sc.Language, s.seoHead(view, sc))
 		data = injectMain(data, main)
 		data = injectBranding(data, sc)
+		data = injectMenu(data, s.visibleMenu())
 	}
 	_, _ = w.Write(data)
 }

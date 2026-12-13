@@ -23,6 +23,22 @@ import (
 
 const maxMediaSize = 25 << 20
 
+// Demo uploads stay smaller so an hourly reset does not have to copy large
+// files back and forth.
+func (s *Server) mediaUploadLimit() int64 {
+	if s.demo {
+		return 10 << 20
+	}
+	return maxMediaSize
+}
+
+func (s *Server) mediaUploadLimitLabel() string {
+	if s.demo {
+		return "10MB"
+	}
+	return "25MB"
+}
+
 // handleMedia serves uploads without directory listings. Only flat file names
 // are accepted; traversal and dotfiles are rejected before touching the disk.
 func (s *Server) handleMedia(w http.ResponseWriter, r *http.Request) {
@@ -55,12 +71,11 @@ func (s *Server) handleMedia(w http.ResponseWriter, r *http.Request) {
 }
 
 var mediaTypes = map[string]string{
-	"image/jpeg":      ".jpg",
-	"image/png":       ".png",
-	"image/gif":       ".gif",
-	"image/webp":      ".webp",
-	"image/avif":      ".avif",
-	"application/pdf": ".pdf",
+	"image/jpeg": ".jpg",
+	"image/png":  ".png",
+	"image/gif":  ".gif",
+	"image/webp": ".webp",
+	"image/avif": ".avif",
 }
 
 func (s *Server) handleAdminListMedia(w http.ResponseWriter, r *http.Request) {
@@ -84,9 +99,10 @@ func (s *Server) handleAdminUploadMedia(w http.ResponseWriter, r *http.Request) 
 	if st == nil {
 		return
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, maxMediaSize+1<<20)
+	limit := s.mediaUploadLimit()
+	r.Body = http.MaxBytesReader(w, r.Body, limit+1<<20)
 	if err := r.ParseMultipartForm(8 << 20); err != nil {
-		writeFail(w, http.StatusRequestEntityTooLarge, "file_too_large", "文件不能超过 25MB")
+		writeFail(w, http.StatusRequestEntityTooLarge, "file_too_large", "文件不能超过 "+s.mediaUploadLimitLabel())
 		return
 	}
 	file, header, err := r.FormFile("file")
@@ -95,8 +111,8 @@ func (s *Server) handleAdminUploadMedia(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	defer file.Close()
-	if header.Size > maxMediaSize {
-		writeFail(w, http.StatusRequestEntityTooLarge, "file_too_large", "文件不能超过 25MB")
+	if header.Size > limit {
+		writeFail(w, http.StatusRequestEntityTooLarge, "file_too_large", "文件不能超过 "+s.mediaUploadLimitLabel())
 		return
 	}
 	head := make([]byte, 512)
@@ -105,7 +121,7 @@ func (s *Server) handleAdminUploadMedia(w http.ResponseWriter, r *http.Request) 
 	mime := strings.Split(http.DetectContentType(head), ";")[0]
 	ext, allowed := mediaTypes[mime]
 	if !allowed {
-		writeFail(w, http.StatusUnsupportedMediaType, "unsupported_type", "仅支持 JPG/PNG/GIF/WebP/AVIF 图片和 PDF 文件")
+		writeFail(w, http.StatusUnsupportedMediaType, "unsupported_type", "仅支持 JPG/PNG/GIF/WebP/AVIF 图片")
 		return
 	}
 	if _, err := file.Seek(0, io.SeekStart); err != nil {
@@ -134,16 +150,17 @@ func (s *Server) handleAdminUploadMedia(w http.ResponseWriter, r *http.Request) 
 var imageWidths = []int{320, 640, 1280, 2560}
 
 // processMediaUpload converts raster images to responsive WebP variants and
-// deliberately discards the uploaded original. PDFs, AVIF and animated GIFs
-// cannot be represented faithfully by the encoder, so those keep the original
-// file as a compatibility path.
+// deliberately discards the uploaded original. AVIF and animated GIFs cannot
+// be represented faithfully by the encoder, so those keep the original file as
+// a compatibility path.
 func (s *Server) processMediaUpload(file io.Reader, filename, mime, ext string) (*store.Media, error) {
-	if mime == "application/pdf" || mime == "image/avif" {
+	if mime == "image/avif" {
 		return s.storeOriginalUpload(file, filename, mime, ext)
 	}
-	data, err := io.ReadAll(io.LimitReader(file, maxMediaSize+1))
-	if err != nil || len(data) > maxMediaSize {
-		return nil, errors.New("文件不能超过 25MB")
+	limit := s.mediaUploadLimit()
+	data, err := io.ReadAll(io.LimitReader(file, limit+1))
+	if err != nil || int64(len(data)) > limit {
+		return nil, errors.New("文件不能超过 " + s.mediaUploadLimitLabel())
 	}
 	if mime == "image/gif" && isAnimatedGIF(data) {
 		return s.storeBytes(filename, "image/gif", ".gif", data, nil)
@@ -211,10 +228,14 @@ func (s *Server) storeOriginalUpload(file io.Reader, filename, mime, ext string)
 	if err != nil {
 		return nil, errors.New("保存文件失败")
 	}
-	size, err := io.Copy(out, io.LimitReader(file, maxMediaSize+1))
+	limit := s.mediaUploadLimit()
+	size, err := io.Copy(out, io.LimitReader(file, limit+1))
 	closeErr := out.Close()
-	if err != nil || closeErr != nil || size > maxMediaSize {
+	if err != nil || closeErr != nil || size > limit {
 		_ = os.Remove(dest)
+		if err == nil && closeErr == nil && size > limit {
+			return nil, errors.New("文件不能超过 " + s.mediaUploadLimitLabel())
+		}
 		return nil, errors.New("保存文件失败")
 	}
 	m := &store.Media{Path: "/media/" + name, Filename: filename, MIME: mime, Size: size, CreatedAt: time.Now().Unix()}

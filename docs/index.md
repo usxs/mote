@@ -8,7 +8,7 @@ Mote 是一个用 Go 写的自托管内容系统：博客、瞬间、页面和�
 docker run -d --name mote -p 8787:8787 -v mote-data:/data ghcr.io/usxs/mote:latest
 ```
 
-打开 <http://localhost:8787/>，按向导填写站点、数据库和管理员。完成后打开 `/admin/`（默认）就是管理后台；设置 `MOTE_ADMIN_PATH` 可使用自定义入口。
+打开 <http://localhost:8787/>，会跳转到固定入口 `/setup`，按向导填写站点、数据库和管理员。完成后打开 `/admin/`（默认）就是管理后台；设置 `MOTE_ADMIN_PATH` 可使用自定义入口。初始化后 `/setup` 会返回 404。
 
 ## 这个项目适合谁
 
@@ -24,6 +24,7 @@ docker run -d --name mote -p 8787:8787 -v mote-data:/data ghcr.io/usxs/mote:late
 | [快速开始](quickstart.md) | 二进制、Docker、首次初始化 |
 | [部署指南](deployment.md) | Cloudflare Tunnel + 单域名、Nginx + Cloudflare、MySQL、HTTPS |
 | [配置说明](configuration.md) | 环境变量、`config.json`、目录结构 |
+| [演示站](demo.md) | 只读限制、上传配额、数据回滚 |
 | [导航与图标](navigation.md) | 折叠分组、图标优先级与兼容策略 |
 | [前端模板](frontend.md) | 服务端渲染的 MPA、`config.js`、主题边界 |
 | [主题开发](theme-development.md) | 主题目录、`theme.json`、SSR/SEO 注入、错误页与公开 API |

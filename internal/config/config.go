@@ -175,6 +175,11 @@ type Config struct {
 	CreatedAt         int64      `json:"created_at"`
 	UpdatedAt         int64      `json:"updated_at"`
 
+	// Demo enables the public sample mode. It is runtime-only and only turns on
+	// when MOTE_DEMO is explicitly truthy, so a normal or copied config can
+	// never be restricted by accident.
+	Demo bool `json:"-"`
+
 	path         string
 	adminPathEnv bool
 }
@@ -284,7 +289,19 @@ func Load() (*Config, error) {
 	if v, ok := os.LookupEnv("MOTE_DB_DSN"); ok {
 		cfg.Database.DSN = strings.TrimSpace(v)
 	}
+	cfg.Demo = demoFromEnv()
 	return cfg, nil
+}
+
+// demoFromEnv enables sample mode only for explicit truthy values. Unset,
+// empty and false-like values all leave the instance in normal mode.
+func demoFromEnv() bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("MOTE_DEMO"))) {
+	case "1", "true", "on", "yes", "enabled":
+		return true
+	default:
+		return false
+	}
 }
 
 // Save writes config.json atomically with owner-only permissions.

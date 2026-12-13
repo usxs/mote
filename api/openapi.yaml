@@ -123,6 +123,14 @@ paths:
         - {name: slug, in: path, required: true, schema: {type: string}}
       responses:
         '200': {description: OK}
+  /v1/menu:
+    get:
+      summary: 主菜单
+      description: |
+        按显示顺序返回主菜单。type=system 的 key 由程序固定，home 始终为
+        第一项且不可隐藏；children 为最多一级的二级菜单。
+      responses:
+        '200': {description: OK}
   /v1/search:
     get:
       summary: 混合搜索（文章、页面、瞬间、导航）

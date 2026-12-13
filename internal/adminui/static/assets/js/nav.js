@@ -1,7 +1,7 @@
 /* Mote admin — navigation groups and links. */
 
 import {
-  api, h, svgIcon, button, field, setFieldError, checkboxField, toast,
+  api, state, h, svgIcon, button, field, setFieldError, checkboxField, toast,
   confirmDialog, formModal, emptyState, iconPreview, faviconFor, safeHref,
   formatNumber, isHttpUrl,
 } from './core.js?v=0.6.8';
@@ -38,6 +38,7 @@ function isValidNavUrl(value) {
 export async function navPage({ ctx }) {
   const res = await api('/api/admin/nav');
   const groups = Array.isArray(res.data) ? res.data : [];
+  const demo = Boolean(state.demo || (state.me && state.me.demo));
   const expanded = new Map();
   for (const group of groups) expanded.set(group.id, !group.collapsed);
   let reorderLocked = false;
@@ -51,14 +52,17 @@ export async function navPage({ ctx }) {
       button('新建分组', {
         variant: 'primary',
         icon: 'plus',
-        disabled: false,
+        disabled: demo,
+        title: demo ? '演示站为只读体验' : '',
         onClick: () => openGroupModal(null),
       })));
   root.append(toolbar);
-  root.append(h('div', { class: 'notice' },
+  root.append(h('div', { class: demo ? 'notice notice-warning' : 'notice' },
     svgIcon('info'),
     h('span', {},
-      '图标显示优先级：自定义图标 → 站点 favicon → 名称首字徽标。使用每行右侧的上移 / 下移按钮调整顺序。')));
+      demo
+        ? '演示站的导航页为只读体验，数据每小时重置。'
+        : '图标显示优先级：自定义图标 → 站点 favicon → 名称首字徽标。使用每行右侧的上移 / 下移按钮调整顺序。')));
 
   const list = h('div', { class: 'nav-groups' });
   root.append(list);
@@ -68,8 +72,8 @@ export async function navPage({ ctx }) {
       list.replaceChildren(emptyState({
         icon: 'compass',
         title: '还没有导航分组',
-        description: '创建第一个分组，然后向其中添加常用站点链接。',
-        action: button('新建分组', { variant: 'primary', icon: 'plus', onClick: () => openGroupModal(null) }),
+        description: demo ? '演示站暂不提供导航分组编辑。' : '创建第一个分组，然后向其中添加常用站点链接。',
+        action: demo ? null : button('新建分组', { variant: 'primary', icon: 'plus', onClick: () => openGroupModal(null) }),
       }));
       return;
     }
@@ -100,10 +104,10 @@ export async function navPage({ ctx }) {
         `${items.length} 个链接`,
         group.collapsed ? h('span', { class: 'badge badge-muted' }, '默认折叠') : null));
 
-    const addBtn = iconAction('plus', `向「${group.name}」添加链接`, () => openItemModal({ group }), { variant: 'secondary' });
-    const editBtn = iconAction('edit', '编辑分组', () => openGroupModal(group));
-    const upBtn = iconAction('up', '上移分组', () => moveGroup(index, -1), { disabled: index === 0 });
-    const downBtn = iconAction('down', '下移分组', () => moveGroup(index, 1), { disabled: index === groups.length - 1 });
+    const addBtn = iconAction('plus', `向「${group.name}」添加链接`, () => openItemModal({ group }), { variant: 'secondary', disabled: demo });
+    const editBtn = iconAction('edit', '编辑分组', () => openGroupModal(group), { disabled: demo });
+    const upBtn = iconAction('up', '上移分组', () => moveGroup(index, -1), { disabled: demo || index === 0 });
+    const downBtn = iconAction('down', '下移分组', () => moveGroup(index, 1), { disabled: demo || index === groups.length - 1 });
     const deleteBtn = iconAction('trash', '删除分组', async () => {
       const ok = await confirmDialog({
         title: '删除导航分组',
@@ -120,7 +124,7 @@ export async function navPage({ ctx }) {
       } catch (err) {
         toast(err.message, 'error');
       }
-    });
+    }, { disabled: demo });
 
     const itemRows = items.length
       ? items.map((item, itemIndex) => renderItem(group, item, itemIndex))
@@ -129,6 +133,7 @@ export async function navPage({ ctx }) {
         button('添加链接', {
           size: 'sm',
           icon: 'plus',
+          disabled: demo,
           onClick: () => openItemModal({ group }),
         }));
 
@@ -158,10 +163,10 @@ export async function navPage({ ctx }) {
       : h('span', { class: 'nav-item-url' }, item.url || '未填写链接');
 
     const upBtn = iconAction('up', '上移链接', () => moveItem(group, itemIndex, -1), {
-      disabled: itemIndex === 0,
+      disabled: demo || itemIndex === 0,
     });
     const downBtn = iconAction('down', '下移链接', () => moveItem(group, itemIndex, 1), {
-      disabled: itemIndex === (group.items || []).length - 1,
+      disabled: demo || itemIndex === (group.items || []).length - 1,
     });
 
     return h('div', { class: 'nav-item-row' },
@@ -172,7 +177,7 @@ export async function navPage({ ctx }) {
           item.description ? h('span', { class: 'nav-item-desc' }, item.description) : null),
         urlNode),
       h('div', { class: 'nav-item-actions' },
-        iconAction('edit', '编辑链接', () => openItemModal({ group, item })),
+        iconAction('edit', '编辑链接', () => openItemModal({ group, item }), { disabled: demo }),
         upBtn,
         downBtn,
         iconAction('trash', '删除链接', async () => {
@@ -189,10 +194,14 @@ export async function navPage({ ctx }) {
           } catch (err) {
             toast(err.message, 'error');
           }
-        })));
+        }, { disabled: demo })));
   }
 
   async function submitReorder(nextGroups, itemIds) {
+    if (demo) {
+      toast('演示站的导航页为只读体验', 'info');
+      return;
+    }
     if (reorderLocked) return;
     reorderLocked = true;
     try {
@@ -228,6 +237,10 @@ export async function navPage({ ctx }) {
   }
 
   function openGroupModal(group) {
+    if (demo) {
+      toast('演示站的导航页为只读体验', 'info');
+      return;
+    }
     const editing = Boolean(group);
     const nameInput = h('input', {
       class: 'input',
@@ -291,6 +304,10 @@ export async function navPage({ ctx }) {
   }
 
   function openItemModal({ group = null, item = null }) {
+    if (demo) {
+      toast('演示站的导航页为只读体验', 'info');
+      return;
+    }
     const editing = Boolean(item);
     if (!groups.length) {
       toast('请先创建导航分组', 'error');

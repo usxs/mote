@@ -3,7 +3,7 @@
 import {
   api, h, svgIcon, button, field, openModal, toast, confirmDialog,
   emptyState, errorState, loadingState, formatDateTime, formatRelative,
-  setButtonBusy, copyText,
+  setButtonBusy, copyText, state,
 } from './core.js?v=0.6.8';
 
 function sectionCard(title, { description = '', actions = null, body = null, className = '' } = {}) {
@@ -130,6 +130,16 @@ async function generateBind(event, onCreated) {
 }
 
 async function mobilePage() {
+  const demo = Boolean(state.demo || (state.me && state.me.demo));
+  if (demo) {
+    return h('div', { class: 'page-stack' },
+      sectionCard('移动端 App', {
+        description: '演示站不提供设备绑定与凭据管理。',
+        body: h('div', { class: 'notice notice-warning' }, svgIcon('alert-circle'),
+          h('span', {}, '演示站无法生成绑定二维码或管理已绑定设备。你仍可在正式站点使用移动端 App。')),
+      }));
+  }
+
   const devicesBody = h('div', { class: 'session-list' }, loadingState('正在加载已绑定设备…'));
 
   async function removeDevice(device, onChanged, event) {

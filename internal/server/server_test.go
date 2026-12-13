@@ -45,10 +45,20 @@ func newTestServer(t *testing.T) *server.Server {
 
 func newTestServerAt(t *testing.T, adminPath string) *server.Server {
 	t.Helper()
+	return newTestServerWithDemo(t, adminPath, false)
+}
+
+func newTestServerWithDemo(t *testing.T, adminPath string, demo bool) *server.Server {
+	t.Helper()
 	t.Setenv("MOTE_DATA_DIR", t.TempDir())
 	t.Setenv("MOTE_THEMES_DIR", t.TempDir())
 	t.Setenv("MOTE_LISTEN", "127.0.0.1:0")
 	t.Setenv("MOTE_ADMIN_PATH", adminPath)
+	if demo {
+		t.Setenv("MOTE_DEMO", "1")
+	} else {
+		t.Setenv("MOTE_DEMO", "0")
+	}
 	cfg, err := config.Load()
 	if err != nil {
 		t.Fatalf("config: %v", err)
@@ -156,6 +166,22 @@ func TestFullSetupAndContentFlow(t *testing.T) {
 	}
 	if c.cookie == nil {
 		t.Fatal("expected session cookie after admin setup")
+	}
+
+	// The setup document is sealed after initialization, while the status
+	// endpoint remains readable and the write endpoints reject setup writes.
+	for _, path := range []string{"/setup", "/setup/"} {
+		if rec := getPath(t, srv, path); rec.Code != http.StatusNotFound {
+			t.Fatalf("%s after init = %d, want 404", path, rec.Code)
+		}
+	}
+	if code, resp, _ := c.call(http.MethodGet, "/api/setup/status", "", nil); code != http.StatusOK || !resp.OK {
+		t.Fatalf("status after init: %d %+v", code, resp.Error)
+	}
+	if code, resp, _ := c.call(http.MethodPost, "/api/setup/site", "http://blog.example.com", map[string]string{
+		"name": "Again", "description": "again", "site_url": "https://blog.example.com",
+	}); code != http.StatusConflict || resp.Error == nil || resp.Error.Code != "already_initialized" {
+		t.Fatalf("setup write after init: %d %+v", code, resp.Error)
 	}
 
 	code, resp, _ = c.call(http.MethodGet, "/api/v1/site", "", nil)
@@ -576,7 +602,7 @@ func getPath(t *testing.T, srv *server.Server, path string) *httptest.ResponseRe
 func TestAdminConsoleDefaultPath(t *testing.T) {
 	srv := newTestServer(t)
 	for _, path := range []string{
-		"/admin", "/admin/", "/admin/setup", "/admin/assets/admin.css", "/admin/assets/admin.js",
+		"/admin", "/admin/", "/admin/assets/admin.css", "/admin/assets/admin.js",
 	} {
 		rec := getPath(t, srv, path)
 		if rec.Code != http.StatusOK {
@@ -584,6 +610,11 @@ func TestAdminConsoleDefaultPath(t *testing.T) {
 		}
 		if loc := rec.Header().Get("Location"); loc != "" {
 			t.Errorf("%s redirected to %q", path, loc)
+		}
+	}
+	for _, path := range []string{"/admin/setup", "/admin/setup/"} {
+		if rec := getPath(t, srv, path); rec.Code != http.StatusNotFound {
+			t.Errorf("%s = %d, want 404", path, rec.Code)
 		}
 	}
 	body := getPath(t, srv, "/admin").Body.String()
@@ -598,12 +629,19 @@ func TestAdminConsoleDefaultPath(t *testing.T) {
 	if strings.Contains(body, "__MOTE_ADMIN_PATH__") {
 		t.Error("admin index still contains the path placeholder")
 	}
+	setup := getPath(t, srv, "/setup")
+	if setup.Code != http.StatusOK {
+		t.Fatalf("/setup = %d, want 200", setup.Code)
+	}
+	if !strings.Contains(setup.Body.String(), `name="mote-admin-path" content="/admin"`) {
+		t.Errorf("/setup does not use the console path meta\n%s", setup.Body.String())
+	}
 }
 
 func TestAdminConsoleCustomPath(t *testing.T) {
 	srv := newTestServerAt(t, "my-secret-panel/")
 	for _, path := range []string{
-		"/my-secret-panel", "/my-secret-panel/", "/my-secret-panel/setup",
+		"/my-secret-panel", "/my-secret-panel/",
 		"/my-secret-panel/assets/admin.css", "/my-secret-panel/assets/admin.js",
 	} {
 		rec := getPath(t, srv, path)
@@ -612,6 +650,11 @@ func TestAdminConsoleCustomPath(t *testing.T) {
 		}
 		if loc := rec.Header().Get("Location"); loc != "" {
 			t.Errorf("%s redirected to %q", path, loc)
+		}
+	}
+	for _, path := range []string{"/my-secret-panel/setup", "/my-secret-panel/setup/"} {
+		if rec := getPath(t, srv, path); rec.Code != http.StatusNotFound {
+			t.Errorf("%s = %d, want 404", path, rec.Code)
 		}
 	}
 
@@ -642,11 +685,22 @@ func TestAdminConsoleCustomPath(t *testing.T) {
 		}
 	}
 
-	// The setup shortcut still works before initialization, but points at the
-	// configured console prefix.
+	// The setup entry is fixed at /setup and serves the console shell directly,
+	// while still pointing its assets at the configured console prefix.
 	rec := getPath(t, srv, "/setup")
-	if rec.Code != http.StatusFound || rec.Header().Get("Location") != "/my-secret-panel/setup" {
-		t.Fatalf("/setup = %d location=%q", rec.Code, rec.Header().Get("Location"))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("/setup = %d, want 200", rec.Code)
+	}
+	if loc := rec.Header().Get("Location"); loc != "" {
+		t.Fatalf("/setup redirected to %q", loc)
+	}
+	for _, want := range []string{
+		`name="mote-admin-path" content="/my-secret-panel"`,
+		`href="/my-secret-panel/assets/admin.css"`,
+	} {
+		if !strings.Contains(rec.Body.String(), want) {
+			t.Errorf("/setup missing %q\n%s", want, rec.Body.String())
+		}
 	}
 
 	// Moving the console page does not weaken the admin API guard.

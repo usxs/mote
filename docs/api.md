@@ -86,6 +86,7 @@ GET /api/v1/pages
 GET /api/v1/pages/{slug}
 GET /api/v1/nav
 GET /api/v1/nav/{slug}
+GET /api/v1/menu
 GET /api/v1/search?q=&limit=
 GET /api/v1/archive
 GET /api/v1/openapi.yaml
@@ -94,6 +95,17 @@ GET /api/v1/ai-prompt.md
 ```
 
 公开文章只返回 `published` 且发布时间已到的内容；草稿不会泄露。
+
+### 主菜单
+
+`GET /api/v1/menu` 返回当前公开的主菜单（同时包含在 `/api/v1/site` 的 `menu` 字段中）。`items` 按显示顺序排列，`type=system` 的 `key` 由程序固定，`home` 始终是第一个；`children` 为二级菜单，最多两级。站点未初始化时前端会先跳转到 `/setup`。
+
+```json
+{ "ok": true, "data": { "items": [
+  { "key": "home", "type": "system", "name": "首页", "url": "/", "target": "_self", "hidden": false },
+  { "key": "about", "type": "custom", "name": "关于", "url": "/page/about", "target": "_self", "hidden": false, "children": [] }
+] } }
+```
 
 ### 站点导出
 
@@ -218,7 +230,7 @@ curl -X POST https://www.example.com/api/admin/media \
   -F file=@cover.png
 ```
 
-返回 `{id, path:"/media/...webp", thumbnail, variants, ...}`。支持 JPEG/PNG/GIF/WebP/AVIF/PDF，最大 25MB；普通位图会转为 320/640/1280/2560 宽 WebP 并丢弃原图，动图 GIF、AVIF 和 PDF 保留原文件。
+返回 `{id, path:"/media/...webp", thumbnail, variants, ...}`。支持 JPEG/PNG/GIF/WebP/AVIF，最大 25MB；普通位图会转为 320/640/1280/2560 宽 WebP 并丢弃原图，动图 GIF 和 AVIF 保留原文件。
 
 ## RSS / Sitemap / Robots
 

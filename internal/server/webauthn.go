@@ -598,5 +598,6 @@ func (s *Server) handlePasskeyLoginFinish(w http.ResponseWriter, r *http.Request
 		"admin":      map[string]any{"id": admin.ID, "username": admin.Username},
 		"expires_at": expires,
 		"method":     "passkey",
+		"demo":       s.demo,
 	}, nil)
 }

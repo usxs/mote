@@ -19,7 +19,7 @@
 - **写接口是“全量替换”语义。** 尤其是 `PUT /api/admin/posts/{id}`：没有传的字段会被清空或重置。iOS 必须先 `GET` 详情，在完整对象上修改，再提交完整 `PostInput`。
 - **JSON 解码是严格的。** 后端使用 `DisallowUnknownFields()`，请求体多一个未知字段就会返回 `400 invalid_json`。**不要把接口返回的 `Post` 对象原样回传**，要转换成可写 DTO。
 - **列表接口大多不返回正文。** 文章列表不返回 `content` / `content_html`，页面列表连后台列表也不返回正文，必须再取详情。
-- **图片上传只接受 JPEG/PNG/GIF/WebP/AVIF/PDF，不支持 HEIC/HEIF。** iOS 需要先转成 JPEG。
+- **图片上传只接受 JPEG/PNG/GIF/WebP/AVIF，不支持 HEIC/HEIF 和 PDF。** iOS 需要先转成 JPEG。
 - **移动端缺口**：无一次性/短时效配对码、无稳定的设备 ID、无刷新令牌、无草稿自动保存/版本历史、部分列表无分页、无 APNs 注册。扫码绑定主流程和“已绑定设备”列表已实现，见 2.2、2.4 与 6.3。
 
 ---
@@ -1432,7 +1432,7 @@ Content-Type: image/jpeg
 |---|---|
 | 单文件大小 | ≤25 MB |
 | 请求体上限 | 25 MB + 1 MB |
-| 允许的 MIME | `image/jpeg`、`image/png`、`image/gif`、`image/webp`、`image/avif`、`application/pdf` |
+| 允许的 MIME | `image/jpeg`、`image/png`、`image/gif`、`image/webp`、`image/avif` |
 | 不支持 | **HEIC / HEIF**（iOS 默认相册格式，必须先转 JPEG） |
 | 其他类型 | 415 `unsupported_type` |
 
@@ -1442,7 +1442,7 @@ Content-Type: image/jpeg
 - 原图不保留；
 - 最大变体作为主文件 `path`；
 - 最小变体作为 `thumbnail`；
-- 动图 GIF、AVIF、PDF 保留原文件；静态 GIF 会按普通图片转成 WebP；
+- 动图 GIF、AVIF 保留原文件；静态 GIF 会按普通图片转成 WebP；
 - 图片质量为 82。
 
 成功：HTTP 201。
@@ -1473,8 +1473,8 @@ Content-Type: image/jpeg
 字段说明：
 
 - `path` 可直接作为文章 `cover` 或 Markdown 图片地址；
-- `width` / `height` 对 PDF 可能省略；
-- `variants` 可能为空数组（例如 PDF）；
+- `width` / `height` 对 AVIF 可能省略；
+- `variants` 可能为空数组（例如 AVIF 或动图 GIF）；
 - `thumbnail` 可能省略。
 
 错误：
@@ -2481,7 +2481,7 @@ POST /api/admin/push/devices
 
 #### 6.7 HEIC/HEIF 上传
 
-现状：只接受 JPEG/PNG/GIF/WebP/AVIF/PDF。iOS 相册默认 HEIC，用户直接选原图会 415。
+现状：只接受 JPEG/PNG/GIF/WebP/AVIF。iOS 相册默认 HEIC，用户直接选原图会 415。
 
 建议二选一：
 

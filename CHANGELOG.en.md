@@ -6,6 +6,23 @@ every GitHub Release is bilingual.
 
 ## [Unreleased]
 
+### Added
+
+- Added `MOTE_DEMO` demo mode: content editing, comments, image uploads and
+  passkeys stay available while server-side guards block site settings, menu,
+  themes, account security, backups and notifications. Demo uploads are capped
+  at 10 MB; data rollback is handled by the deployment.
+- Added an admin site-menu editor for reordering the primary menu, renaming
+  items, adding system pages or custom links, and creating dropdown children.
+  Home stays first and cannot be hidden.
+
+### Changed
+
+- Setup now uses the fixed `/setup` entry point, and the login page no longer
+  links to it. After initialization, `/setup` and the old `/<admin>/setup`
+  return 404 while setup APIs return 409.
+- Uploads no longer accept PDF; only JPG/PNG/GIF/WebP/AVIF images are allowed.
+
 ## [0.9.2] - 2026-12-13
 
 ### Fixed

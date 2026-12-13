@@ -190,6 +190,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		"admin":      map[string]any{"id": admin.ID, "username": admin.Username},
 		"modules":    s.modulesPayload(),
 		"expires_at": expires,
+		"demo":       s.demo,
 	}, nil)
 }
 
@@ -283,6 +284,7 @@ func (s *Server) handleMFALogin(w http.ResponseWriter, r *http.Request) {
 		"modules":    s.modulesPayload(),
 		"expires_at": expires,
 		"method":     "totp",
+		"demo":       s.demo,
 	}
 	if usedRecovery {
 		payload["method"] = "recovery_code"
@@ -308,7 +310,7 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 	info, err := s.authenticate(r)
 	if err != nil || info == nil {
-		writeOK(w, map[string]any{"authenticated": false}, nil)
+		writeOK(w, map[string]any{"authenticated": false, "demo": s.demo}, nil)
 		return
 	}
 	payload := map[string]any{
@@ -317,6 +319,7 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 		"username":      info.Username,
 		"scope":         info.Scope,
 		"modules":       s.modulesPayload(),
+		"demo":          s.demo,
 	}
 	if info.Kind == authCookie && info.AdminID > 0 {
 		if st := s.db(); st != nil {

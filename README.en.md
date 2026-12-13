@@ -123,7 +123,7 @@ docker run -d --name mote \
   ghcr.io/usxs/mote:latest
 ```
 
-Open <http://localhost:8787/>. The first visit opens the setup wizard. `ghcr.io/usxs/mote` publishes `linux/amd64` and `linux/arm64` images with version, `latest` and `sha-*` tags.
+Open <http://localhost:8787/>. The first visit redirects to the fixed setup entry at <http://localhost:8787/setup>. `ghcr.io/usxs/mote` publishes `linux/amd64` and `linux/arm64` images with version, `latest` and `sha-*` tags.
 
 Inside the container `/usr/local/bin` is read-only, so external themes default to `/data/themes`. You can also mount a dedicated theme volume and set `MOTE_THEMES_DIR`:
 
@@ -215,6 +215,7 @@ Common environment variables:
 | `MOTE_DB_DSN` | empty | MySQL DSN |
 | `MOTE_UPDATE_TOKEN` | empty | Optional GitHub token for a higher API limit |
 | `MOTE_SETUP_TOKEN` | empty | Optional setup-wizard access token |
+| `MOTE_DEMO` | `0` | Set to `1` for demo mode: read-only writes, smaller uploads, locked menu/theme/security settings; see [Demo mode](docs/demo.md) |
 | `MOTE_THEMES_DIR` | see below | External theme directory; prefers `themes/` next to the binary, then falls back to the data directory when unwritable |
 | `TZ` | system timezone | Site timezone for publishing and moment dates |
 
@@ -228,7 +229,7 @@ The `-data-dir` and `-listen` flags are also available. `data/config.json` can b
 | 2. Database | SQLite (default) or MySQL, with a connection test |
 | 3. Admin | Admin username and bcrypt password; the console opens immediately |
 
-The wizard locks itself after initialization. Set `MOTE_SETUP_TOKEN` to require an extra token.
+The setup entry is fixed at `/setup` and does not follow `MOTE_ADMIN_PATH`; it returns 404 immediately after initialization. The login page no longer links to setup. Set `MOTE_SETUP_TOKEN` to require an extra token.
 
 The default console entry is `/admin/`. Enable two-factor authentication or add a passkey in **Settings → Security** after setup.
 

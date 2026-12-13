@@ -168,6 +168,7 @@ func (s *Server) writeErrorPage(w http.ResponseWriter, r *http.Request, sc SiteC
 	for marker, value := range replacements {
 		data = bytes.ReplaceAll(data, []byte(marker), []byte(html.EscapeString(value)))
 	}
+	data = injectMenu(data, s.visibleMenu())
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")

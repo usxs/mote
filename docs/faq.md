@@ -2,7 +2,7 @@
 
 ## 打不开 / 页面空白
 
-**访问 `/` 被重定向到后台初始化页（默认 `/admin/setup`）**：还没初始化，正常。完成向导即可。
+**访问 `/` 被重定向到 `/setup`**：还没初始化，正常。完成向导后该入口会返回 404。
 
 **访问 `/admin/` 白屏或返回 401**：确认后台入口是否改过，或是否设置了 `MOTE_ADMIN_PATH`。入口可以在 **设置 → 安全设置 → 管理员入口** 查看；改名后旧 `/admin/` 会直接返回 HTTP 401（不会跳转），应使用新入口。打开浏览器控制台看报错，常见原因是把 `data/` 目录错误地当静态站点部署，或反向代理只转发了 `/api`。后台路径必须由 Mote 进程提供。
 
@@ -44,7 +44,7 @@ Mote 默认同源部署，页面、后台和 API 都在一个域名下，通常�
 
 ## 上传图片失败
 
-- 上限 25MB，支持 JPEG/PNG/GIF/WebP/AVIF/PDF。
+- 上限 25MB（演示站为 10MB），支持 JPEG/PNG/GIF/WebP/AVIF。
 - 反向代理的 `client_max_body_size` 要大于 25MB。
 - 检查 `data/uploads` 写权限；Docker 用户确认卷权限。
 - 返回 413 是请求体过大；返回 415 是类型不支持。
@@ -75,7 +75,13 @@ docker pull ghcr.io/usxs/mote:latest && docker compose up -d
 
 ## 忘记管理员密码
 
-没有找回邮件。可以在停服后直接用 SQLite 改库（bcrypt 哈希），或删除 `data/config.json` 与数据库重新初始化（会丢内容）。更稳妥的做法是保留一个 API Key 用于应急，或提前在密码管理器里保存。
+没有找回邮件，但不需要手改数据库。停服后运行：
+
+```bash
+mote admin set-password --data-dir ./data --stdin
+```
+
+按提示输入新密码即可；命令会同时注销该管理员的全部后台会话。忘记 2FA 设备时可用 `mote admin disable-2fa --data-dir ./data` 关闭两步验证。Docker 部署可运行 `docker exec -it mote mote admin set-password --data-dir /data --stdin`（容器名以实际部署为准）。
 
 ## 支持多用户 / 多站点吗
 

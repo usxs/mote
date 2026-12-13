@@ -42,13 +42,13 @@ apex 域名（`example.com`）建议用 Cloudflare Redirect Rule 301 到 `https:
 
 ### 3. 初始化
 
-打开 `https://www.example.com/`，向导只有三步：
+打开 `https://www.example.com/setup`（或访问 `/` 自动跳转），向导只有三步：
 
 1. 站点信息：网站名、描述、Logo；站点域名自动使用当前访问地址。
 2. 数据库：SQLite 或 MySQL。
 3. 管理员：创建后直接进入后台。
 
-站点域名之后可在后台「设置 → 站点域名」修改。它用于 canonical、Open Graph、RSS、sitemap 和 WebAuthn；必须是完整的 `http(s)://域名[:端口]`，不要带路径。
+初始化入口固定为 `/setup`，完成后立即返回 404，与后台路径无关。站点域名之后可在后台「设置 → 站点域名」修改。它用于 canonical、Open Graph、RSS、sitemap 和 WebAuthn；必须是完整的 `http(s)://域名[:端口]`，不要带路径。
 
 ### 4. 更新内容
 

@@ -12,6 +12,7 @@ import { navRoutes } from './js/nav.js?v=0.6.8';
 import { mobileRoutes } from './js/mobile.js?v=0.6.8';
 import { systemRoutes } from './js/system.js?v=0.6.8';
 import { insightRoutes } from './js/insight.js?v=0.6.8';
+import { menuRoutes } from './js/menu.js?v=0.6.8';
 
 /* ------------------------------------------------------------------ */
 /* Helpers                                                             */
@@ -38,7 +39,7 @@ function adminPath(suffix = '/') {
 }
 
 function isSetupPath() {
-  return (location.pathname.replace(/\/+$/, '') || '/') === adminPath('/setup');
+  return (location.pathname.replace(/\/+$/, '') || '/') === '/setup';
 }
 
 function currentHashPath() {
@@ -245,8 +246,10 @@ function authBrandPanel(subtitle) {
 
 function completeLogin(res, fallbackUsername = '') {
   const data = res.data || {};
+  state.demo = Boolean(data.demo);
   state.me = data.admin || { username: fallbackUsername || '管理员' };
   state.me.modules = data.modules || {};
+  state.me.demo = state.demo;
   if (!location.hash || location.hash === '#') {
     history.replaceState(null, '', `${loginPath()}#/dashboard`);
   }
@@ -339,9 +342,6 @@ function renderLogin({ message = '', error = '' } = {}) {
       formError.hidden = false;
       passwordInput.focus();
       passwordInput.select();
-      if (err.code === 'setup_required') {
-        formError.append(h('br'), h('a', { href: adminPath('/setup') }, '前往初始化向导 →'));
-      }
       setButtonBusy(submitBtn, false);
     }
   });
@@ -387,10 +387,7 @@ function renderLogin({ message = '', error = '' } = {}) {
           h('p', { class: 'muted' }, '使用初始化时创建的管理员账号登录。')),
         notice,
         form,
-        passkeyWrap,
-        h('div', { class: 'auth-foot' },
-          h('span', { class: 'muted small' }, '还没有初始化站点？'),
-          h('a', { href: adminPath('/setup') }, '运行初始化向导')))));
+        passkeyWrap)));
 
   appRoot().replaceChildren(view);
   window.setTimeout(() => usernameInput.focus(), 30);
@@ -1052,6 +1049,7 @@ const NAV_SECTIONS = [
     label: '系统',
     items: [
       { key: 'mobile', label: '移动端 App', icon: 'key', href: '#/mobile' },
+      { key: 'menu', label: '菜单', icon: 'menu', href: '#/menu' },
       { key: 'modules', label: '模块管理', icon: 'grid', href: '#/modules' },
       { key: 'themes', label: '主题管理', icon: 'sun', href: '#/themes' },
       { key: 'settings', label: '设置', icon: 'sliders', href: '#/settings' },
@@ -1134,6 +1132,7 @@ function renderShell() {
         titleEl,
         subtitleEl)),
     h('div', { class: 'topbar-actions' },
+      state.demo ? h('span', { class: 'chip chip-muted', title: '演示数据每小时重置' }, '演示站') : null,
       h('a', {
         class: 'btn btn-secondary btn-sm',
         href: '/',
@@ -1447,6 +1446,7 @@ const ROUTES = [
   ...mobileRoutes,
   ...systemRoutes,
   ...insightRoutes,
+  ...menuRoutes,
 ];
 
 let booted = false;
@@ -1499,12 +1499,14 @@ async function boot() {
     const res = await api('/api/auth/me');
     await sitePromise;
     const data = res.data || {};
+    state.demo = Boolean(data.demo);
     if (!data.authenticated) {
       renderLogin();
       return;
     }
     state.me = data.admin || { username: data.username || '管理员' };
     state.me.modules = data.modules || {};
+    state.me.demo = state.demo;
     if (!location.hash || location.hash === '#') {
       history.replaceState(null, '', `${location.pathname}${location.search}#/dashboard`);
     }

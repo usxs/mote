@@ -253,7 +253,11 @@ function mediaHash({ page = 1, q = '' } = {}) {
   return `#/media${query ? `?${query}` : ''}`;
 }
 
-const ACCEPTED_MEDIA = 'image/jpeg,image/png,image/gif,image/webp,image/avif,application/pdf';
+const ACCEPTED_MEDIA = 'image/jpeg,image/png,image/gif,image/webp,image/avif';
+
+function mediaLimitBytes() {
+  return ((state.demo || (state.me && state.me.demo)) ? 10 : 25) * 1024 * 1024;
+}
 
 let mediaLightbox = null;
 
@@ -408,8 +412,8 @@ export async function mediaPage({ query, ctx }) {
 
   async function uploadFile(file) {
     if (!file) return;
-    if (file.size > 25 * 1024 * 1024) {
-      toast('文件不能超过 25MB', 'error');
+    if (file.size > mediaLimitBytes()) {
+      toast(mediaLimitBytes() === 10 * 1024 * 1024 ? '文件不能超过 10MB' : '文件不能超过 25MB', 'error');
       return;
     }
     setButtonBusy(uploadBtn, true, '上传中…');
@@ -440,7 +444,9 @@ export async function mediaPage({ query, ctx }) {
   },
   h('span', { class: 'upload-zone-icon' }, svgIcon('upload')),
   h('strong', {}, '拖拽文件到这里，或点击选择文件'),
-  h('span', { class: 'muted small' }, '支持 JPG / PNG / GIF / WebP / AVIF 图片与 PDF，单文件最大 25MB；图片会自动转为多尺寸 WebP'),
+  h('span', { class: 'muted small' }, mediaLimitBytes() === 10 * 1024 * 1024
+    ? '支持 JPG / PNG / GIF / WebP / AVIF 图片，单文件最大 10MB；图片会自动转为多尺寸 WebP'
+    : '支持 JPG / PNG / GIF / WebP / AVIF 图片，单文件最大 25MB；图片会自动转为多尺寸 WebP'),
   uploadBtn.cloneNode(true));
   const zoneButton = dropZone.querySelector('button');
   if (zoneButton) zoneButton.addEventListener('click', (event) => {
@@ -735,6 +741,7 @@ function timezoneField(value) {
 }
 
 export async function settingsPage({ ctx, query }) {
+  const demo = demoExperience();
   const res = await api('/api/admin/settings');
   const data = res.data || {};
   const site = data.site || {};
@@ -1041,6 +1048,10 @@ export async function settingsPage({ ctx, query }) {
   function wireSiteForm(form, errorEl, saveBtn, successMessage, { beforeSave = null } = {}) {
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
+      if (demoExperience()) {
+        toast('演示站为只读体验，站点设置不会保存', 'info');
+        return;
+      }
       const error = validateSite();
       if (error) {
         setFormError(errorEl, error);
@@ -1072,7 +1083,8 @@ export async function settingsPage({ ctx, query }) {
 
   function siteFormCard(title, description, children, successMessage, { className = '', beforeSave = null } = {}) {
     const error = h('div', { class: 'form-error', role: 'alert', hidden: true });
-    const save = button('保存设置', { variant: 'primary', icon: 'check', type: 'submit' });
+    const readOnly = demoExperience();
+    const save = button('保存设置', { variant: 'primary', icon: 'check', type: 'submit', disabled: readOnly, title: readOnly ? '演示站为只读体验' : undefined });
     const reset = button('重新加载', { icon: 'refresh', type: 'button', onClick: () => ctx.reload() });
     const form = h('form', { class: 'form-stack', novalidate: true },
       error,
@@ -1165,11 +1177,13 @@ export async function settingsPage({ ctx, query }) {
   /* Comment notifications */
   let notification = {};
   let notificationLoadError = '';
-  try {
-    const notifyRes = await api('/api/admin/notify');
-    notification = notifyRes.data || {};
-  } catch (err) {
-    notificationLoadError = err.message;
+  if (!demo) {
+    try {
+      const notifyRes = await api('/api/admin/notify');
+      notification = notifyRes.data || {};
+    } catch (err) {
+      notificationLoadError = err.message;
+    }
   }
 
   const notifyEnabled = checkboxField('启用通知', Boolean(notification.enabled), {
@@ -1297,11 +1311,13 @@ export async function settingsPage({ ctx, query }) {
   /* Notification templates */
   let templateData = { templates: [], scenes: [], defaults: {}, variables: {} };
   let templateLoadError = '';
-  try {
-    const templateRes = await api('/api/admin/notification-templates');
-    templateData = templateRes.data || templateData;
-  } catch (err) {
-    templateLoadError = err.message;
+  if (!demo) {
+    try {
+      const templateRes = await api('/api/admin/notification-templates');
+      templateData = templateRes.data || templateData;
+    } catch (err) {
+      templateLoadError = err.message;
+    }
   }
   const templateScenes = Array.isArray(templateData.scenes) ? templateData.scenes : [];
   const templateMap = new Map((Array.isArray(templateData.templates) ? templateData.templates : []).map((tpl) => [tpl.scene, tpl]));
@@ -1613,6 +1629,10 @@ export async function settingsPage({ ctx, query }) {
   }
 
   async function openAdminPathModal() {
+    if (demoExperience()) {
+      showDemoRestriction('演示站无法修改管理员入口。');
+      return;
+    }
     let codeRequired = true;
     try {
       const tfa = await api('/api/auth/2fa');
@@ -1748,6 +1768,24 @@ export async function settingsPage({ ctx, query }) {
 
   loadAdminPath();
 
+  function demoExperience() {
+    return Boolean((state.me && state.me.demo) || state.demo);
+  }
+
+  function showDemoRestriction(message) {
+    openModal({
+      title: '演示站只读体验',
+      size: 'sm',
+      body: h('div', { class: 'demo-restriction' },
+        h('span', { class: 'demo-restriction-x', 'aria-hidden': 'true' }, '✕'),
+        h('p', {}, message)),
+      footer: button('知道了', {
+        variant: 'primary',
+        onClick: () => { if (state.activeModal) state.activeModal.close(); },
+      }),
+    });
+  }
+
   /* Password */
   const currentPassword = h('input', { class: 'input', type: 'password', autocomplete: 'current-password' });
   const newPassword = h('input', { class: 'input', type: 'password', autocomplete: 'new-password' });
@@ -1762,6 +1800,10 @@ export async function settingsPage({ ctx, query }) {
     h('div', { class: 'form-actions' }, passwordBtn));
   passwordForm.addEventListener('submit', async (event) => {
     event.preventDefault();
+    if (demoExperience()) {
+      showDemoRestriction('演示站无法修改密码。');
+      return;
+    }
     passwordError.hidden = true;
     if (newPassword.value.length < 8) {
       passwordError.textContent = '新密码至少需要 8 个字符。';
@@ -1875,6 +1917,10 @@ export async function settingsPage({ ctx, query }) {
   }
 
   async function openTOTPSetup(pending) {
+    if (demoExperience()) {
+      showDemoRestriction('演示站无法设置 2FA。');
+      return;
+    }
     let data = pending || {};
     if (!pending) {
       const res = await api('/api/auth/2fa/setup', { method: 'POST' });
@@ -1960,31 +2006,37 @@ export async function settingsPage({ ctx, query }) {
         rows.push(h('div', { class: 'form-actions' },
           button('重新生成恢复码', {
             icon: 'refresh',
-            onClick: () => openVerifyCodeModal({
-              title: '重新生成恢复码',
-              description: '验证当前身份后，旧的恢复码将立即失效。',
-              submitLabel: '生成',
-              onVerify: async (code) => {
-                const result = await api('/api/auth/2fa/recovery-codes', { method: 'POST', body: { code } });
-                const codes = (result.data && result.data.recovery_codes) || [];
-                window.setTimeout(() => showRecoveryCodes(codes, result.data && result.data.notice), 120);
-                toast('恢复码已重新生成', 'success');
-                loadTOTP();
-              },
-            }),
+            onClick: () => {
+              if (demoExperience()) return showDemoRestriction('演示站无法设置 2FA。');
+              openVerifyCodeModal({
+                title: '重新生成恢复码',
+                description: '验证当前身份后，旧的恢复码将立即失效。',
+                submitLabel: '生成',
+                onVerify: async (code) => {
+                  const result = await api('/api/auth/2fa/recovery-codes', { method: 'POST', body: { code } });
+                  const codes = (result.data && result.data.recovery_codes) || [];
+                  window.setTimeout(() => showRecoveryCodes(codes, result.data && result.data.notice), 120);
+                  toast('恢复码已重新生成', 'success');
+                  loadTOTP();
+                },
+              });
+            },
           }),
           button('关闭两步验证', {
             variant: 'danger',
-            onClick: () => openVerifyCodeModal({
-              title: '关闭两步验证',
-              description: '验证通过后将不再要求动态验证码，账号安全性会降低。',
-              submitLabel: '关闭',
-              onVerify: async (code) => {
-                await api('/api/auth/2fa/disable', { method: 'POST', body: { code } });
-                toast('两步验证已关闭', 'success');
-                loadTOTP();
-              },
-            }),
+            onClick: () => {
+              if (demoExperience()) return showDemoRestriction('演示站无法设置 2FA。');
+              openVerifyCodeModal({
+                title: '关闭两步验证',
+                description: '验证通过后将不再要求动态验证码，账号安全性会降低。',
+                submitLabel: '关闭',
+                onVerify: async (code) => {
+                  await api('/api/auth/2fa/disable', { method: 'POST', body: { code } });
+                  toast('两步验证已关闭', 'success');
+                  loadTOTP();
+                },
+              });
+            },
           })));
       } else if (data.pending) {
         rows.push(h('div', { class: 'account-status' }, badgeText('待完成', 'pending')));
@@ -1993,7 +2045,10 @@ export async function settingsPage({ ctx, query }) {
           button('继续设置', {
             variant: 'primary',
             icon: 'shield',
-            onClick: () => openTOTPSetup({ secret: data.secret, otpauth_url: data.otpauth_url }).catch((err) => toast(err.message, 'error')),
+            onClick: () => {
+              if (demoExperience()) return showDemoRestriction('演示站无法设置 2FA。');
+              openTOTPSetup({ secret: data.secret, otpauth_url: data.otpauth_url }).catch((err) => toast(err.message, 'error'));
+            },
           })));
       } else {
         rows.push(h('div', { class: 'account-status' }, badgeText('未启用', 'muted')));
@@ -2002,7 +2057,10 @@ export async function settingsPage({ ctx, query }) {
           button('启用两步验证', {
             variant: 'primary',
             icon: 'shield',
-            onClick: () => openTOTPSetup().catch((err) => toast(err.message, 'error')),
+            onClick: () => {
+              if (demoExperience()) return showDemoRestriction('演示站无法设置 2FA。');
+              openTOTPSetup().catch((err) => toast(err.message, 'error'));
+            },
           })));
       }
       totpBody.replaceChildren(...rows);
@@ -2027,6 +2085,10 @@ export async function settingsPage({ ctx, query }) {
     body: passkeyBody,
   });
   accountGrid.append(passkeyCard);
+  if (demoExperience()) {
+    passkeyBody.before(h('div', { class: 'notice' }, svgIcon('info'),
+      h('span', {}, '演示站可以添加通行密钥；登录时仍保留密码方式，不会强制要求使用通行密钥。')));
+  }
 
   function openAddPasskey() {
     const nameInput = h('input', {
@@ -2157,7 +2219,7 @@ export async function settingsPage({ ctx, query }) {
     }),
     body: sessionsBody,
   });
-  accountGrid.append(sessionsCard);
+  if (!demoExperience()) accountGrid.append(sessionsCard);
 
   async function loadSessions() {
     sessionsBody.replaceChildren(loadingState('正在加载登录设备…'));
@@ -2170,6 +2232,10 @@ export async function settingsPage({ ctx, query }) {
       }
       sessionsBody.replaceChildren(...sessions.map((session) => {
         const removeBtn = rowAction('trash', '注销该设备', async (event) => {
+          if (demoExperience()) {
+            showDemoRestriction('演示站无法注销登录设备。');
+            return;
+          }
           const ok = await confirmDialog({
             title: '注销登录设备',
             message: session.current
@@ -2223,7 +2289,7 @@ export async function settingsPage({ ctx, query }) {
     }),
     body: keysBody,
   });
-  accountGrid.append(keysCard);
+  if (!demoExperience()) accountGrid.append(keysCard);
 
   async function loadKeys() {
     keysBody.replaceChildren(loadingState('正在加载 API Key…'));
@@ -2254,6 +2320,10 @@ export async function settingsPage({ ctx, query }) {
           h('div', { class: 'row-sub' },
             `创建于 ${formatDate(key.created_at)} · ${key.last_used_at ? `最近使用 ${formatRelative(key.last_used_at)}` : '从未使用'}`)),
         rowAction('trash', '删除 API Key', async (event) => {
+          if (demoExperience()) {
+            showDemoRestriction('演示站无法删除 API Key。');
+            return;
+          }
           const ok = await confirmDialog({
             title: '删除 API Key',
             message: `确定删除「${key.name}」吗？使用该 Key 的脚本将立即失效。`,
@@ -2276,6 +2346,10 @@ export async function settingsPage({ ctx, query }) {
   }
 
   function openCreateKey() {
+    if (demoExperience()) {
+      showDemoRestriction('演示站无法创建 API Key。');
+      return;
+    }
     const nameInput = h('input', { class: 'input', type: 'text', maxlength: '60', placeholder: '例如：部署脚本' });
     const nameField = field('名称', nameInput, { required: true, hint: '用于识别这个 Key 的用途。' });
     const scopeSelect = h('select', { class: 'input' },
@@ -2515,7 +2589,7 @@ export async function settingsPage({ ctx, query }) {
     field('黑名单', blockedIPsInput, { hint: '支持 IPv4、IPv6 和 CIDR；修改后立即生效。' }),
   ], '黑名单已保存'));
 
-  const tabItems = [
+  const allTabItems = [
     { key: 'general', label: '基本设置', panel: generalPanel },
     { key: 'posts', label: '文章设置', panel: postsPanel },
     { key: 'comments', label: '评论设置', panel: commentsPanel },
@@ -2525,6 +2599,7 @@ export async function settingsPage({ ctx, query }) {
     { key: 'notify', label: '通知设置', panel: notifyPanel },
     { key: 'system', label: '系统', panel: systemPanel },
   ];
+  const tabItems = demo ? allTabItems.filter((item) => item.key !== 'notify' && item.key !== 'system') : allTabItems;
   const tabBar = h('div', { class: 'settings-tabs', role: 'tablist', 'aria-label': '设置分类' });
   const tabPanels = h('div', { class: 'settings-tab-panels' });
   let activeTab = 0;
@@ -2569,10 +2644,17 @@ export async function settingsPage({ ctx, query }) {
   const initialTab = tabItems.findIndex((item) => item.key === requestedTab);
   activateTab(initialTab >= 0 ? initialTab : 0, { syncHash: false });
 
-  const root = h('div', { class: 'page-stack settings-page' }, tabBar, tabPanels);
+  const root = h('div', { class: 'page-stack settings-page' },
+    demoExperience()
+      ? h('div', { class: 'notice notice-warning' }, svgIcon('info'),
+        h('span', {}, '演示站为只读体验：站点设置不可修改，通知与系统页不开放；密码和两步验证会被限制，通行密钥仍可正常添加。'))
+      : null,
+    tabBar, tabPanels);
 
-  loadSessions();
-  loadKeys();
+  if (!demoExperience()) {
+    loadSessions();
+    loadKeys();
+  }
   loadTOTP();
   loadPasskeys();
   return root;
@@ -2632,6 +2714,7 @@ function themeSettingValue(control) {
 }
 
 export async function themeSettingsPage({ ctx, embedded = false } = {}) {
+  const demo = Boolean(state.demo || (state.me && state.me.demo));
   let payload;
   try {
     const res = await api('/api/admin/theme-settings');
@@ -2662,8 +2745,14 @@ export async function themeSettingsPage({ ctx, embedded = false } = {}) {
     const controls = (Array.isArray(group.fields) ? group.fields : [])
       .map((spec) => themeSettingControl(spec, spec.value));
     if (!controls.length) return null;
+    if (demo) {
+      for (const control of controls) {
+        const el = control.kind === 'boolean' ? control.control.control : control.control;
+        if (el) el.disabled = true;
+      }
+    }
     const error = h('div', { class: 'form-error', role: 'alert', hidden: true });
-    const save = button('保存设置', { variant: 'primary', icon: 'check', type: 'submit' });
+    const save = button('保存设置', { variant: 'primary', icon: 'check', type: 'submit', disabled: demo });
     const form = h('form', { class: 'form-stack', novalidate: true, onSubmit: async (event) => {
       event.preventDefault();
       error.hidden = true;
@@ -2723,7 +2812,10 @@ export async function themeSettingsPage({ ctx, embedded = false } = {}) {
     }));
   }
 
-  return h('div', { class: 'page-stack' }, embedded ? null : header, ...cards);
+  return h('div', { class: 'page-stack' }, embedded ? null : header,
+    demo && !embedded ? h('div', { class: 'notice notice-warning' }, svgIcon('info'),
+      h('span', {}, '演示站的主题设置只读，不能修改。')) : null,
+    ...cards);
 }
 
 /* ------------------------------------------------------------------ */

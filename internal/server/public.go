@@ -39,6 +39,7 @@ func (s *Server) publicSitePayload(ctx context.Context) (map[string]any, error) 
 	publicSite.Stats = StatsConfig{}
 	payload := map[string]any{
 		"site":        publicSite,
+		"menu":        s.visibleMenu(),
 		"modules":     s.modulesPayload(),
 		"version":     versionPayload(),
 		"initialized": s.configSnapshot().Initialized,

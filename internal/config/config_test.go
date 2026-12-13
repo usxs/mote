@@ -186,3 +186,29 @@ func TestMarkInitialized(t *testing.T) {
 		t.Fatalf("persisted: %+v", reloaded)
 	}
 }
+
+func TestDemoEnvIsOptIn(t *testing.T) {
+	for _, tc := range []struct {
+		value string
+		want  bool
+	}{
+		{"", false},
+		{"0", false},
+		{"false", false},
+		{"off", false},
+		{"1", true},
+		{"true", true},
+		{"on", true},
+		{"YES", true},
+	} {
+		t.Setenv("MOTE_DATA_DIR", t.TempDir())
+		t.Setenv("MOTE_DEMO", tc.value)
+		cfg, err := Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.Demo != tc.want {
+			t.Errorf("MOTE_DEMO=%q demo=%v, want %v", tc.value, cfg.Demo, tc.want)
+		}
+	}
+}

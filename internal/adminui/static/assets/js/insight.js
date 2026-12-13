@@ -728,6 +728,7 @@ export async function statsPage() {
 /* ------------------------------------------------------------------ */
 
 export async function modulesPage() {
+  const demo = Boolean(state.demo || (state.me && state.me.demo));
   const root = h('div', { class: 'page-stack' }, loadingState('正在读取模块状态…'));
   try {
     const res = await api('/api/admin/modules');
@@ -737,8 +738,17 @@ export async function modulesPage() {
     const switches = {};
     const groups = h('div', { class: 'module-groups' });
 
-    const save = button('保存模块设置', { icon: 'check', variant: 'primary' });
+    const save = button('保存模块设置', {
+      icon: 'check',
+      variant: 'primary',
+      disabled: demo,
+      title: demo ? '演示站为只读体验' : '保存模块设置',
+    });
     save.addEventListener('click', async () => {
+      if (demo) {
+        toast('演示站为只读体验，模块设置不会保存', 'info');
+        return;
+      }
       const values = {};
       for (const [id, input] of Object.entries(switches)) values[id] = input.control.checked;
       setButtonBusy(save, true, '保存中…');
@@ -762,12 +772,17 @@ export async function modulesPage() {
         h('div', { class: 'card-body module-list' },
           items.map((m) => {
             const sw = checkboxField(m.label, modules[m.id] !== false, { hint: m.description });
+            sw.control.disabled = demo;
             switches[m.id] = sw;
             return sw;
           }))));
     }
+    const body = h('div', {},
+      demo ? h('div', { class: 'notice notice-warning' }, svgIcon('info'),
+        h('span', {}, '演示站的模块设置为只读体验，数据每小时重置。')) : null,
+      groups);
     root.replaceChildren(
-      card('模块管理', '关闭模块后，后台菜单、前台导航与相关 API 会同时下线；站点监测的调度 goroutine 会立即停止，重新开启后恢复。', groups,
+      card('模块管理', '关闭模块后，后台菜单、前台导航与相关 API 会同时下线；站点监测的调度 goroutine 会立即停止，重新开启后恢复。', body,
         save),
       builtinThemeHint());
   } catch (err) {
@@ -799,9 +814,10 @@ function themePreview(theme) {
 }
 
 export async function themesPage({ ctx }) {
+  const demo = Boolean(state.demo || (state.me && state.me.demo));
   const root = h('div', { class: 'page-stack' }, loadingState('正在扫描主题目录…'));
-  const fileInput = h('input', { type: 'file', accept: '.zip,application/zip', class: 'input' });
-  const uploadBtn = button('上传并安装', { icon: 'upload', variant: 'primary' });
+  const fileInput = h('input', { type: 'file', accept: '.zip,application/zip', class: 'input', disabled: demo });
+  const uploadBtn = button('上传并安装', { icon: 'upload', variant: 'primary', disabled: demo });
 
   const load = async () => {
     try {
@@ -825,7 +841,8 @@ export async function themesPage({ ctx }) {
             h('div', { class: 'theme-actions' },
               isActive ? button('正在使用', { icon: 'check', size: 'sm', disabled: true })
                 : button('切换到此主题', {
-                  icon: 'swap', size: 'sm', variant: 'primary',
+                  icon: 'swap', size: 'sm', variant: 'primary', disabled: demo,
+                  title: demo ? '演示站主题为只读体验' : '切换到此主题',
                   onClick: async (event) => {
                     const btn = event.currentTarget;
                     setButtonBusy(btn, true, '切换中…');
@@ -837,7 +854,7 @@ export async function themesPage({ ctx }) {
                   },
                 }),
               theme.external ? button('删除', {
-                icon: 'trash', size: 'sm', variant: 'ghost',
+                icon: 'trash', size: 'sm', variant: 'ghost', disabled: demo,
                 onClick: async () => {
                   const ok = await confirmDialog({ title: '删除主题', message: `确定删除外部主题「${theme.name}」吗？`, confirmText: '删除' });
                   if (!ok) return;
@@ -868,6 +885,8 @@ export async function themesPage({ ctx }) {
 
       const settings = await themeSettingsPage({ ctx, embedded: true });
       root.replaceChildren(
+        demo ? h('div', { class: 'notice notice-warning' }, svgIcon('info'),
+          h('span', {}, '演示站的主题为只读体验，不能上传、切换或删除主题。')) : null,
         card('主题', '主题按目录存放，切换立即生效。内置默认主题始终作为兜底，不会因外部主题损坏而无法启动。', grid),
         settings,
         card('安装外部主题', '上传 .zip 包，根目录或单层包装目录中需包含 theme.json 与 index.html；服务端已做 Zip Slip 路径穿越校验。', [

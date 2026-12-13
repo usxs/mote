@@ -36,14 +36,7 @@
           <span class="brand-tagline">{{MOTE_SITE_DESCRIPTION}}</span>
         </span>
       </a>
-      <nav class="primary-nav" aria-label="主导航">
-        <a href="/">首页</a>
-        <a href="/moments">瞬间</a>
-        <a href="/links">友链</a>
-        <a href="/nav">导航</a>
-        <a href="/archive">归档</a>
-        <a href="/search">搜索</a>
-      </nav>
+      <nav class="primary-nav" aria-label="主导航" data-menu-rendered="1">{{MOTE_NAV}}</nav>
     </div>
   </header>
 
@@ -74,5 +67,32 @@
       </div>
     </div>
   </footer>
+  <script>
+    (function () {
+      function closeAll(except) {
+        document.querySelectorAll('.nav-dropdown-toggle').forEach(function (button) {
+          var drop = button.parentElement;
+          if (drop === except) return;
+          button.setAttribute('aria-expanded', 'false');
+          var menu = drop.querySelector('.nav-dropdown-menu');
+          if (menu) menu.hidden = true;
+        });
+      }
+      document.querySelectorAll('.nav-dropdown-toggle').forEach(function (button) {
+        button.addEventListener('click', function (event) {
+          event.stopPropagation();
+          var open = button.getAttribute('aria-expanded') !== 'true';
+          closeAll(button.parentElement);
+          button.setAttribute('aria-expanded', open ? 'true' : 'false');
+          var menu = button.parentElement.querySelector('.nav-dropdown-menu');
+          if (menu) menu.hidden = !open;
+        });
+      });
+      document.addEventListener('click', function () { closeAll(null); });
+      document.addEventListener('keydown', function (event) {
+        if (event.key === 'Escape') closeAll(null);
+      });
+    })();
+  </script>
 </body>
 </html>

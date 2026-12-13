@@ -390,6 +390,83 @@ ol {
   font-weight: 600;
 }
 
+.nav-dropdown {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.primary-nav a.nav-dropdown-link {
+  padding-right: 6px;
+  border-radius: 999px 0 0 999px;
+}
+
+.nav-dropdown-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  padding: 6px 10px 6px 2px;
+  border: 0;
+  border-radius: 0 999px 999px 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 14.5px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 0.16s ease, background-color 0.16s ease;
+}
+
+.nav-dropdown:hover .nav-dropdown-link,
+.nav-dropdown:hover .nav-dropdown-toggle {
+  color: var(--text);
+  background: var(--surface-2);
+}
+
+.nav-dropdown.is-active .nav-dropdown-link,
+.nav-dropdown.is-active .nav-dropdown-toggle {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.nav-dropdown-chevron {
+  flex: none;
+  transition: transform 0.16s ease;
+}
+
+.nav-dropdown-toggle[aria-expanded="true"] .nav-dropdown-chevron {
+  transform: rotate(180deg);
+}
+
+.nav-dropdown-menu {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  left: auto;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 184px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+}
+
+.nav-dropdown-menu[hidden] {
+  display: none;
+}
+
+.primary-nav .nav-dropdown-menu a {
+  justify-content: flex-start;
+  min-height: 38px;
+  padding: 8px 12px;
+  border-radius: 9px;
+  font-size: 14.5px;
+}
+
 .header-actions {
   display: flex;
   align-items: center;
@@ -3081,6 +3158,51 @@ a.tag:hover {
     padding: 10px 14px;
     border-radius: 9px;
     font-size: 15px;
+  }
+
+  .site-header.nav-open .primary-nav .nav-dropdown {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    width: 100%;
+  }
+
+  .site-header.nav-open .primary-nav a.nav-dropdown-link {
+    flex: 1 1 auto;
+    min-height: 44px;
+    padding: 10px 6px 10px 14px;
+    border-radius: 9px 0 0 9px;
+    font-size: 15px;
+  }
+
+  .site-header.nav-open .nav-dropdown-toggle {
+    flex: none;
+    width: 44px;
+    min-height: 44px;
+    padding: 10px;
+    border-radius: 0 9px 9px 0;
+  }
+
+  .site-header.nav-open .nav-dropdown-menu {
+    position: static;
+    flex: 1 1 100%;
+    min-width: 0;
+    margin: 2px 0 4px;
+    padding: 0 0 0 14px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  .site-header.nav-open .primary-nav .nav-dropdown-menu[hidden] {
+    display: none;
+  }
+
+  .site-header.nav-open .primary-nav .nav-dropdown-menu a {
+    min-height: 40px;
+    padding: 8px 12px;
+    font-size: 14.5px;
   }
 
   .site-header.nav-open .menu-icon-open {
