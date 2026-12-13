@@ -1,12 +1,38 @@
+<p align="center">
+  <img src="docs/assets/logo.svg" alt="Mote" width="96">
+</p>
+
 # Mote
 
-> A lightweight self-hosted home for a serious blog, everyday moments and useful links.
+> A lightweight self-hosted site for a serious blog, everyday moments and useful links.
 
-Mote is a **single-binary, build-free, ready-to-run** content system. The backend is written in Go, uses SQLite by default (MySQL optional), and renders Markdown on the server. The admin console and public frontend are plain HTML/CSS/JS, embedded in and served by the same process on the same origin.
+Mote is a single-binary content system with a build-free frontend. The backend is written in Go, uses SQLite by default (MySQL optional), and renders Markdown on the server. The admin console and public frontend are plain HTML/CSS/JS, served by the same process on the same origin.
 
-It is for people who want to keep writing for years without maintaining a frontend toolchain: download one file or start one container, finish the web wizard, and start publishing.
+It is for people who want to keep writing for years without maintaining a frontend toolchain: download one file or start one container, finish the web wizard, and start writing.
 
 [中文 README](README.md) · [Documentation](docs/) · [API contract](api/openapi.yaml) · [Releases](https://github.com/usxs/mote/releases)
+
+## Table of contents
+
+- [Highlights](#highlights)
+- [Screenshots](#screenshots)
+- [Stack](#stack)
+- [Quick start](#quick-start)
+- [Native iOS app](#native-ios-app)
+- [Configuration](#configuration)
+- [Setup flow](#setup-flow)
+- [Admin entry](#admin-entry)
+- [Modules and themes](#modules-and-themes)
+- [Notification templates and bilingual UI](#notification-templates-and-bilingual-ui)
+- [Versions and updates](#versions-and-updates)
+- [Data and backups](#data-and-backups)
+- [Deployment](#deployment)
+- [Release process (maintainers)](#release-process-maintainers)
+- [Development](#development)
+- [Repository layout](#repository-layout)
+- [API and AI](#api-and-ai)
+- [Contributing and support](#contributing-and-support)
+- [License](#license)
 
 ---
 
@@ -16,45 +42,44 @@ It is for people who want to keep writing for years without maintaining a fronte
 
 - Manage **posts, pages, moments, categories, tags, media, comments and navigation** in the browser.
 - Markdown editor with **write / preview / compare** views, a formatting toolbar, shortcuts, and drag/paste image uploads.
-- Drafts, pinned posts, hidden posts, scheduled publication, excerpts, covers, tags and whole-post encryption.
-- Uploaded images produce 320 / 640 / 1280 / 2560 px WebP variants; originals are not kept long-term.
-- Comment moderation, replies, IP blocking, and SMTP / Bark notifications with editable templates.
-- SQLite FTS5 + trigram indexing for CJK substring search; short queries and MySQL fall back to `LIKE`.
+- Posts support drafts, pinned posts, hidden posts, scheduled publication, excerpts, covers, tags and whole-post encryption.
+- Uploads automatically generate 320 / 640 / 1280 / 2560 px wide WebP variants; originals are not kept long-term.
+- Comments support moderation, replies, IP blocking, blocking comments that use the owner's nickname or sensitive nicknames, plus SMTP / Bark notifications with editable templates.
+- Moments support anonymous likes (which can be canceled) and comments; the owner can reply from the admin, and replies show a verified badge on the public site, in the admin and in the app.
+- SQLite FTS5 + trigram indexing; Chinese text can be searched by substring, while short queries and MySQL fall back to `LIKE`.
 
-### Reading experience
+### Reading and site experience
 
 - Responsive home, post detail, category/tag, archive, search, moments timeline, standalone pages and bookmark navigation.
 - Per-page title, description, canonical, Open Graph, Twitter Card and Article/Breadcrumb JSON-LD.
 - Paged sitemap, RSS and robots.txt; search-engine verification and indexing controls in the admin.
-- `prefers-reduced-motion` is respected.
+- Reduced-motion support (`prefers-reduced-motion`).
 
 ### Modules, themes and links
 
-- **Built-in module switches**: links, probe, site monitoring and analytics are enabled by default and can be disabled independently in **Admin → System → Modules**. Disabled modules disappear from the sidebar and public navigation, and their pages and APIs return 404. The monitoring scheduler stops in-flight checks and resumes cleanly when re-enabled.
-- **Swappable themes**: the built-in default theme is always the fallback; external themes in `themes/<theme-id>/` are discovered automatically. **System → Themes** combines live switching, `.zip` installation, deletion and per-theme settings on one page without a restart. Themes can declare a settings form in `theme.json`, and the page renders it automatically.
-- **Link directory**: the public `/links` page lists approved links and provides an application form protected by captcha, rate limiting and a honeypot. The admin can filter by status, approve, reject, edit, reorder and add links. Public APIs only expose approved entries and never the owner's email.
-- **Avatar fallback**: when a link icon is empty or fails to load, Mote renders a themed initial block that supports Chinese, English and emoji.
+- **Built-in module switches**: links, probe, site monitoring and analytics are on by default and can be disabled individually in **Admin → System → Modules**. Disabling hides the sidebar and public navigation entries, and the related pages and APIs return 404. The monitoring scheduler cancels in-flight checks and waits for them to finish, then resumes automatically when re-enabled, so nothing is left running in the background.
+- **Swappable themes**: the built-in default theme is always the fallback; external themes in `themes/<theme-id>/` are discovered automatically. **System → Themes** supports live switching, `.zip` installation, deleting external themes and configuring the active theme's settings on one page, with no restart. A theme can declare a settings form in `theme.json`, which the page renders automatically.
+- **Link directory**: the public `/links` page lists approved links and provides an application form with captcha, rate limiting and a honeypot. The admin can filter by status, approve, reject, edit, reorder and add links. Public APIs only return approved entries and never expose the owner's email.
+- **Avatar fallback**: when a link icon is empty or fails to load, Mote shows a themed letter avatar that supports Chinese, English and emoji.
 
 ### Detection and analytics
 
-- **Detection section**: the public `/detection` page (the old `/probe` URL remains compatible) shows probe server status and site monitoring in a strictly read-only view with no write actions. In the admin, **Detection** configures the probe and monitors. Monitors perform timed requests with a User-Agent, treat only HTTP 200 as healthy, and record status codes, latency and errors. Manual checks, 24-hour/7-day uptime and status bars are included. Logs are kept for seven days.
-- **Umami traffic dashboard**: the backend proxies the Umami API with a five-minute in-memory cache and supports either an API token or username/password login. Credentials stay server-side and are never returned to the public site or public APIs. Missing configuration or failed requests show a friendly state, preferring cached data on failure.
-- **Local data charts**: posts, words, categories, tags, comments, links and views, plus publishing trends, category share, popular tags, popular posts, comment leaders and active commenters are aggregated from the local database. Charts are inline SVG with no third-party CDN.
+- **Detection section**: the public `/detection` page (the old `/probe` URL still works) shows probe server status and site monitoring in a read-only view with no write actions. **Detection** in the admin sidebar contains probe configuration and site monitoring. Monitors send requests at a custom interval with a timeout and User-Agent, treat only HTTP 200 as healthy, and record status code, latency and errors. Manual checks, 24-hour/7-day uptime and status bars are included. Logs are kept for seven days.
+- **Umami traffic dashboard**: the backend proxies the Umami API with a five-minute in-memory cache and supports either an API token or username/password login. Credentials stay on the server and are never returned to the public site or public APIs. If Umami is not configured or a request fails, the dashboard shows a clear message and prefers cached data.
+- **Local data charts**: posts, words, categories, tags, comments, links and views, plus publishing trends, category share, popular tags, popular posts, comment leaders and active commenters are aggregated from the local database. Charts use inline SVG with no third-party CDN.
 - **Availability overview**: reuses monitor data to show overall uptime, average latency and status bars, with an optional external Uptime Kuma status-page JSON URL.
 
 ### Security and operations
 
 - Single-origin deployment: pages, admin, API, media and RSS need no CORS or second domain.
 - bcrypt passwords, CSRF checks, login rate limits, session management, TOTP two-factor authentication, recovery codes and WebAuthn passkeys.
-- Scoped read-only / read-write API keys for scripts and external tools.
-- **Custom admin entry**: the default is `/admin`; change it in **Settings → Security → Admin entry**. The change requires the current password and, when enabled, a TOTP or recovery code. The old path immediately returns HTTP 401 with no redirect and no hint about the new address.
+- Scoped read-only/read-write API keys for scripts and external tools.
+- **Custom admin entry**: the default is `/admin`; change it in **Settings → Security → Admin entry**. Changing it requires the current password and, when 2FA is enabled, a TOTP code or recovery code. The old entry immediately returns HTTP 401, with no redirect and no hint about the new address.
 - Update checks only use formal GitHub **Releases**; release, prerelease and development builds are distinguished, and git commits or development builds are never mistaken for a newer version. Release notes are rendered as safe Markdown in the admin and adapt to light and dark themes.
 - **Unified notification templates**: **Settings → Notifications → Notification templates** edits the email subject, HTML body and Bark title/body/group/icon/sound for five scenes: link approved, link rejected, new comment, comment approved and comment reply. Built-in branded responsive email layouts support placeholders, live preview and one-click reset.
-- **Chinese/English interface**: the public site, admin console and setup wizard switch between Chinese and English immediately. During setup Mote reads the browser `Accept-Language` first and falls back to server `LANG` / `LC_ALL` to choose the wizard and default site language. The English dictionary is embedded in the binary and needs no external CDN or translation service.
+- **Chinese/English interface**: the public site, admin console and setup wizard switch between Chinese and English immediately. During setup Mote reads the browser `Accept-Language` first and falls back to server `LANG` / `LC_ALL` to choose the wizard and default site language. The English language pack is embedded in the binary and needs no external CDN or translation service.
 
 ## Screenshots
-
-> These screenshots come from an isolated local demo site, **Mote Demo**, with fictional posts, categories, accounts and a local data directory. They contain no production data, domains, accounts or secrets. The demo runs the same UI as this repository.
 
 | Home | Post detail |
 | --- | --- |
@@ -83,8 +108,8 @@ It is for people who want to keep writing for years without maintaining a fronte
 | Markdown | `goldmark` |
 | Media | `golang.org/x/image` + `gen2brain/vpx` for WebP variants |
 | Auth | bcrypt, TOTP, WebAuthn, HttpOnly sessions, CSRF, API keys |
-| Search | SQLite FTS5 + trigram, with `LIKE` fallback |
-| Releases | GitHub Actions multi-platform builds, bilingual GitHub Releases, multi-arch GHCR images |
+| Search | SQLite FTS5 + trigram (`LIKE` fallback for short queries and MySQL) |
+| Releases | GitHub Actions multi-platform builds + GitHub Release + GHCR images |
 
 ## Quick start
 
@@ -98,7 +123,7 @@ docker run -d --name mote \
   ghcr.io/usxs/mote:latest
 ```
 
-Open <http://localhost:8787/>. The first visit goes to the setup wizard. `ghcr.io/usxs/mote` publishes `linux/amd64` and `linux/arm64` images with version, `latest` and `sha-*` tags.
+Open <http://localhost:8787/>. The first visit opens the setup wizard. `ghcr.io/usxs/mote` publishes `linux/amd64` and `linux/arm64` images with version, `latest` and `sha-*` tags.
 
 Inside the container `/usr/local/bin` is read-only, so external themes default to `/data/themes`. You can also mount a dedicated theme volume and set `MOTE_THEMES_DIR`:
 
@@ -126,9 +151,9 @@ Run one command on a Linux server. The script detects `amd64`/`arm64`, downloads
 curl -fsSL https://raw.githubusercontent.com/usxs/mote/main/scripts/install.sh -o /tmp/mote-install.sh && sudo bash /tmp/mote-install.sh
 ```
 
-After installation, run `mote` to reopen the install and maintenance menu: install/upgrade, uninstall, change the admin username/password, disable 2FA, inspect status and logs, restart, and back up data. The defaults are `/opt/mote`, `/var/lib/mote` and the `mote` systemd service; override them with `MOTE_INSTALL_DIR`, `MOTE_DATA_DIR`, `MOTE_PORT`, `MOTE_VERSION`, `MOTE_PROXIES` and `MOTE_COMMAND`. See the [deployment guide](docs/deployment.md#二进制--systemd不使用-docker) for non-interactive usage.
+After installation, run `mote` to reopen the install and maintenance menu: install/upgrade, uninstall, change the admin username/password, disable 2FA, inspect status and logs, restart, and back up data. The defaults are `/opt/mote` for the install, `/var/lib/mote` for data and `mote` for the systemd service; override them with `MOTE_INSTALL_DIR`, `MOTE_DATA_DIR`, `MOTE_PORT`, `MOTE_VERSION`, `MOTE_PROXIES` and `MOTE_COMMAND`. See the [deployment guide](docs/deployment.md#二进制--systemd不使用-docker) for non-interactive usage.
 
-If `raw.githubusercontent.com` is unreachable, prefix the URL with a proxy such as `https://ghproxy.net/`.
+If `raw.githubusercontent.com` is unreachable, prefix the URL with a proxy, for example `https://ghproxy.net/https://raw.githubusercontent.com/usxs/mote/main/scripts/install.sh`.
 
 Run `scripts/package-release.sh` locally to build offline packages. `install.sh` prefers a binary next to it and copies bundled `themes/` into the theme directory on first install without overwriting existing themes.
 
@@ -165,9 +190,10 @@ The native SwiftUI admin app is maintained separately at [usxs/mote-app](https:/
 
 Phases 1–4 are complete:
 
-- The admin area under **System → Mobile app** creates a pairing QR code. The app validates the embedded `write` key with `/api/auth/me` and stores it in the Keychain.
+- The admin area under **System → Mobile app** creates a one-time pairing QR code. After scanning it, the app calls `/api/auth/me` with `X-API-Key` to verify `write` scope and stores the key in the Keychain.
 - Dashboard (stats, insights, shortcuts), post list and filters, Markdown editor, server-side preview, cover/body image upload, and moment publishing.
-- Comment moderation: status filters, detail sheet, approve/spam/reject/delete, swipe actions, and a pending-count tab badge.
+- Comment moderation: status filters, detail view, approve/spam/reject/delete, owner replies and swipe actions; the tab shows a pending badge. Each comment is labeled with its post or moment.
+- Moment interactions: like count, comment count, pending count, comment list and owner replies, with a verified badge on owner replies.
 - Full media library: thumbnail grid, search, pagination, photo upload with JPEG conversion, detail view, copy link/Markdown, and delete.
 - Standalone pages and navigation management: page list/editor/delete, plus nav group/item CRUD and up/down reordering.
 - Images are resized and converted to JPEG on-device before upload; private media is loaded through the authenticated `AuthorizedAsyncImage` component, and media inside the Markdown preview uses a custom URL scheme that adds `X-API-Key`.
@@ -231,7 +257,7 @@ Rules:
 
 Built-in modules are enabled by default and can be toggled in **Admin → System → Modules** at any time:
 
-| Module ID | Function | Behaviour when disabled |
+| Module ID | Function | Behavior when disabled |
 | --- | --- | --- |
 | `links` | Link directory and applications | Hides public and admin entries; pages and APIs return 404 |
 | `probe` | Probe data and the server-status section of the public detection page | Hides probe data and its page section; probe APIs return 404 |
@@ -255,9 +281,10 @@ themes/
 └── paper/
     ├── theme.json
     ├── index.html
+    ├── error.html       # optional: standalone error page
     ├── preview.png
     └── assets/
-        ├── app.js
+        ├── theme.js
         └── style.css
 ```
 
@@ -278,12 +305,14 @@ Rules:
 
 - `id` must match the directory name, contain only lowercase letters, digits, dots, underscores and hyphens, and must not be `default`.
 - The root must contain `theme.json` and `index.html`; an empty `name` falls back to the ID, and an empty `version` is treated as `1.0.0`.
-- Themes are static sites served from the same origin. Use relative API paths such as `/api/v1/posts`; do not hard-code a domain.
-- `/assets/config.js` is generated by the backend for the current site; themes can load it for the site name, version and timeout settings.
-- When `index.html` contains `<main id="main">`, the backend injects SSR content and SEO tags just like the default theme; without it, the file is served as a plain static page.
-- External theme assets use `no-cache`; refresh after switching or updating files. The default theme keeps long-lived caching.
+- The public site is a server-rendered MPA: a theme is an HTML/CSS/JS shell, and Mote injects the full page HTML into `<main id="main">`.
+- `index.html` must contain `<main id="main">` and `<!--seo:start-->...<!--seo:end-->`; the title, description, canonical, OG tags and body are all generated on the server.
+- Theme JS should only add enhancements such as theme switching, menus, comments and lightboxes; do not fetch page data, replace `#main`, or set title/meta with JS.
+- An optional `error.html` handles 401/404/500/503 and other errors; Mote returns the real status code and `X-Robots-Tag: noindex`.
+- `/assets/config.js` is generated by the backend for the current site; themes can load it to read the site name, version and timeout settings.
+- External theme assets use `no-cache`; refresh after switching themes or updating files. The default theme keeps long-lived caching.
 
-Full theme development guide (directory layout, `theme.json`, settings schema, SSR/SEO injection and the public API reference): [docs/theme-development.md](docs/theme-development.md).
+Full theme development guide (directory layout, `theme.json`, settings schema, SSR/SEO injection, error-page contract and public API): [docs/theme-development.md](docs/theme-development.md).
 
 **Admin → System → Themes** lists, activates and deletes external themes, and installs `.zip` packages. A package may be the theme root or a wrapper directory containing one theme. Installation rejects Zip Slip path traversal, absolute paths, symlinks, too many files and oversized archives. Default limits: 30 MB archive, 10 MB per file, 80 MB extracted, 1000 files. Deleting the active theme falls back to the built-in default.
 
@@ -371,15 +400,13 @@ Default emails use table/container layouts, inline CSS, the site logo/name, a cl
 
 - **Settings → General → Preferred language** offers Simplified Chinese and English. Saving applies immediately without a refresh or restart.
 - The public site and admin share the site language. Switching updates `<html lang>`, navigation, buttons, hints, the notification template editor and the version panel.
-- The English dictionary is embedded in the single binary and served from `/api/v1/i18n/en` with long-lived caching. User content such as posts, pages, comments and links is never machine-translated.
+- The English language pack is embedded in the single binary and served from `/api/v1/i18n/en` with long-lived caching. User content such as posts, pages, comments and links is never machine-translated.
 - The setup wizard detects the language automatically: browser `Accept-Language` first, then server `LANG`, `LC_ALL` or `LC_MESSAGES`. Chinese environments default to Chinese and everything else defaults to English; the wizard header still offers a manual switch.
 
 ## Versions and updates
 
-- **Current stable release**: see [Releases](https://github.com/usxs/mote/releases).
-- **Release notes**: see [CHANGELOG](CHANGELOG.md).
-- **Releases**: <https://github.com/usxs/mote/releases>
-- **Changelog**: [CHANGELOG.md](CHANGELOG.md)
+- **Current stable release**: [Releases](https://github.com/usxs/mote/releases)
+- **Changelog**: [CHANGELOG](CHANGELOG.md)
 
 The admin **Version & updates** panel shows:
 
@@ -402,12 +429,14 @@ data/
 ├── config.json     # setup state, database config, active/retired admin entries
 ├── mote.db         # SQLite (absent in MySQL mode)
 ├── uploads/        # media files, served at /media/
-└── themes/         # external theme fallback directory
+└── themes/         # fallback when MOTE_THEMES_DIR or binary themes/ is not used
 ```
 
 External themes are not necessarily inside the data directory. If you use `MOTE_THEMES_DIR` or `themes/` next to the binary, include that directory in backups. Module switches and the active theme live in the database.
 
-**Admin → System → Backup & restore** downloads a ZIP containing a consistent database snapshot and the `uploads/` directory. Uploading a ZIP stages it, then the next service start applies it before opening the database; the previous data is kept under `.pre-restore-*`. Backups and restores must use the same database driver (SQLite or MySQL). Configuration, external themes and the installation itself are not included; back those up separately.
+**Admin → System → Backup & restore** downloads a complete backup (`manifest.json`, a snapshot of the current database and `uploads/`), or uploads a backup package. An uploaded package is staged and applied on the next service start, before the database opens.
+
+A restore package does not include `config.json`, theme directories or the binary, so it does not overwrite the listen address, database connection or admin entry; the database driver must match the current instance. Data from before the restore is kept in a `.pre-restore-*` folder in the data directory.
 
 To back up manually:
 
@@ -448,9 +477,8 @@ Formal releases are driven only by Git tags; ordinary commits do not create a re
    - require matching Chinese and English CHANGELOG sections;
    - run `go vet` and the full test suite;
    - build Linux/macOS/Windows binaries;
-   - create a bilingual GitHub Release from both changelog sections.
-
-   It builds and pushes `ghcr.io/usxs/mote` images for `linux/amd64` and `linux/arm64` before creating the release, and the release notes include the matching `docker pull` command. The `docker-publish` workflow keeps handling `main` builds and manual runs.
+   - build and push `ghcr.io/usxs/mote` images for `linux/amd64` and `linux/arm64`;
+   - create a GitHub Release with bilingual notes generated from both changelogs; the notes include the matching `docker pull` command. The `docker-publish` workflow still handles `main` builds and manual runs.
 
 If tests, builds or notes are missing, no release is published. Confirm the tag points to the intended `main` commit first.
 
@@ -474,7 +502,7 @@ internal/store/         SQLite/MySQL data layer, migrations, CRUD
 internal/server/        HTTP API, module switches, themes, scheduler, RSS, setup and routing
 internal/theme/         external theme discovery, Zip install validation and safe paths
 internal/notify/        SMTP, Bark and notification template rendering
-internal/i18n/          embedded English dictionary and language detection
+internal/i18n/          embedded English language pack and language detection
 internal/adminui/       embedded build-free admin console
 internal/markdown/      Markdown renderer
 internal/update/        GitHub Release checker
@@ -487,10 +515,11 @@ scripts/                deployment, publish and release-notes tools
 
 ## API and AI
 
-- `GET /api/v1/openapi.yaml` — the full contract.
-- `GET /api/v1/ai-prompt` / `.md` — a ready-to-paste prompt for generating a frontend against the same API.
+- `GET /api/v1/openapi.yaml` — the full API contract.
+- `GET /api/v1/ai-prompt` / `.md` — a ready-to-paste prompt for AI-assisted frontend work, including page and API conventions.
 - Admin APIs live under `/api/admin/*`; authentication under `/api/auth/*`; responses use a consistent `{ok,data,meta}` envelope with stable error codes.
-- Pages, admin, API, media and RSS all come from the same process and domain. The default theme is embedded in the binary; prefer an external theme in `themes/` for appearance changes, or replace `frontend/` and rebuild if you need to change the built-in theme. The backend contract does not need to change.
+- Public pages are server-rendered; the API mainly serves comments, search suggestions and external clients, and does not supply above-the-fold content.
+- The default theme is embedded in the binary. To customize the appearance, prefer hot-switching an external theme in `themes/` without rebuilding. If you still need to replace the default theme source, edit `frontend/` and rebuild; the backend contract does not change.
 
 ## Contributing and support
 

@@ -1,11 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Mote">
-  <defs>
-    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#4f46e5"/>
-      <stop offset="1" stop-color="#0ea5e9"/>
-    </linearGradient>
-  </defs>
-  <rect width="64" height="64" rx="16" fill="url(#g)"/>
-  <path d="M18 44V21h6l8 11 8-11h6v23h-5V29l-7 10h-4l-7-10v15z" fill="#fff"/>
-  <circle cx="47" cy="18" r="4" fill="#fff" opacity=".85"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024" role="img" aria-label="Mote">
+  <rect width="1024" height="1024" rx="230" fill="#9B3520"/>
+  <circle cx="512" cy="512" r="300" fill="none" stroke="#FAF6F0" stroke-width="8" opacity="0.26"/>
+  <circle cx="460" cy="450" r="145" fill="#FAF6F0"/>
+  <circle cx="640" cy="555" r="90" fill="#EFA078"/>
+  <circle cx="395" cy="615" r="55" fill="#FAF6F0" opacity="0.78"/>
 </svg>
