@@ -768,11 +768,11 @@ export async function settingsPage({ ctx, query }) {
     spellcheck: 'false',
   }, site.analytics || '');
   const corsInput = textInput(site.cors_origins || '', { placeholder: 'https://a.com, https://b.com' });
-  const commentsEnabled = checkboxField('启用评论', Boolean(site.comments_enabled), {
+  const commentsEnabled = checkboxField('启用文章评论', Boolean(site.comments_enabled), {
     hint: '关闭后访客无法提交新评论。',
   });
   const momentsCommentsEnabled = checkboxField('启用瞬间评论', Boolean(site.moments_comments_enabled), {
-    hint: '独立于「启用评论」。关闭后瞬间下方不显示评论按钮，访客无法提交瞬间评论。',
+    hint: '独立于「启用文章评论」。关闭后瞬间下方不显示评论按钮，访客无法提交瞬间评论。',
   });
   const commentsModeration = checkboxField('新评论需要审核', Boolean(site.comments_moderation), {
     hint: '开启后新评论默认为待审核状态。',
