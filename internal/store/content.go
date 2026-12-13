@@ -24,18 +24,6 @@ var ErrPasswordRequired = errors.New("encryption password required")
 // ErrWrongPassword is returned when a post cannot be decrypted.
 var ErrWrongPassword = secure.ErrWrongPassword
 
-// PostRef is a lightweight neighbour reference.
-type PostRef struct {
-	Slug  string `json:"slug"`
-	Title string `json:"title"`
-}
-
-// PostNeighbors are the adjacent published posts for a detail page.
-type PostNeighbors struct {
-	Prev *PostRef `json:"prev"`
-	Next *PostRef `json:"next"`
-}
-
 // NormalizePage clamps page/limit to sane values.
 func NormalizePage(page, limit int) (int, int) {
 	if page < 1 {
@@ -368,32 +356,6 @@ func (s *Store) GetPostByID(ctx context.Context, id int64) (*Post, error) {
 	}
 	*p = list[0]
 	return p, nil
-}
-
-// PostNeighbors returns adjacent published posts.
-func (s *Store) PostNeighbors(ctx context.Context, p *Post) (PostNeighbors, error) {
-	var out PostNeighbors
-	var ref PostRef
-	err := s.db.QueryRowContext(ctx, `
-		SELECT slug, title FROM posts
-		WHERE status = 'published' AND hidden = 0 AND published_at <= ? AND published_at < ?
-		ORDER BY published_at DESC LIMIT 1`, time.Now().Unix(), p.PublishedAt).Scan(&ref.Slug, &ref.Title)
-	if err == nil {
-		out.Prev = &ref
-	} else if !errors.Is(err, sql.ErrNoRows) {
-		return out, err
-	}
-	ref = PostRef{}
-	err = s.db.QueryRowContext(ctx, `
-		SELECT slug, title FROM posts
-		WHERE status = 'published' AND hidden = 0 AND published_at <= ? AND published_at > ?
-		ORDER BY published_at ASC LIMIT 1`, time.Now().Unix(), p.PublishedAt).Scan(&ref.Slug, &ref.Title)
-	if err == nil {
-		out.Next = &ref
-	} else if !errors.Is(err, sql.ErrNoRows) {
-		return out, err
-	}
-	return out, nil
 }
 
 // CreatePost inserts a post and its tags.

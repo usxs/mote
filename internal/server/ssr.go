@@ -197,24 +197,6 @@ func (s *Server) renderPost(r *http.Request, view seoView, sc SiteConfig) (strin
 	} else {
 		b.WriteString(`<div class="prose rich-content">` + post.ContentHTML + `</div>`)
 	}
-	if st := s.db(); st != nil {
-		if neighbors, err := st.PostNeighbors(r.Context(), post); err == nil {
-			if neighbors.Prev != nil || neighbors.Next != nil {
-				b.WriteString(`<nav class="post-nav" aria-label="文章导航">`)
-				if neighbors.Prev != nil {
-					b.WriteString(`<a class="post-nav-link" href="/post/` + ssrEscape(url.PathEscape(neighbors.Prev.Slug)) + `"><span class="post-nav-label">上一篇</span><span class="post-nav-title">` + ssrEscape(neighbors.Prev.Title) + `</span></a>`)
-				} else {
-					b.WriteString(`<span class="post-nav-link post-nav-placeholder"></span>`)
-				}
-				if neighbors.Next != nil {
-					b.WriteString(`<a class="post-nav-link post-nav-link--next" href="/post/` + ssrEscape(url.PathEscape(neighbors.Next.Slug)) + `"><span class="post-nav-label">下一篇</span><span class="post-nav-title">` + ssrEscape(neighbors.Next.Title) + `</span></a>`)
-				} else {
-					b.WriteString(`<span class="post-nav-link post-nav-placeholder"></span>`)
-				}
-				b.WriteString(`</nav>`)
-			}
-		}
-	}
 	b.WriteString(`</article>`)
 	return ssrContainer(b.String()), nil
 }

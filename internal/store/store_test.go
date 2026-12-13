@@ -141,13 +141,6 @@ func TestPostLifecycle(t *testing.T) {
 	if got.Views != 1 {
 		t.Fatalf("views = %d", got.Views)
 	}
-	neigh, err := st.PostNeighbors(ctx, got)
-	if err != nil {
-		t.Fatalf("neighbors: %v", err)
-	}
-	if neigh.Next != nil {
-		t.Fatalf("unexpected neighbor: %+v", neigh.Next)
-	}
 	if err := st.DeletePost(ctx, post.ID); err != nil {
 		t.Fatalf("delete: %v", err)
 	}

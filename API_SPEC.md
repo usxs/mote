@@ -1878,10 +1878,6 @@ iOS 通常不需要写设置；读取 `GET /api/v1/site` 即可获得公开配�
     "reading_minutes": 3
   },
   "meta": {
-    "neighbors": {
-      "prev": {"slug": "older-post", "title": "上一篇"},
-      "next": {"slug": "newer-post", "title": "下一篇"}
-    },
     "comments_count": 8,
     "comments_enabled": true
   }
@@ -1891,7 +1887,6 @@ iOS 通常不需要写设置；读取 `GET /api/v1/site` 即可获得公开配�
 - 每次请求会把 `views` 加 1，并返回加过之后的值；不要用它做精确统计。
 - `comments_count` 只统计 `approved` 评论。
 - `comments_enabled` = 站点评论总开关 && 文章 `allow_comments` && 文章未加密。
-- `neighbors.prev` 是更早的文章，`next` 是更新的文章；没有时为 `null`。
 - 加密文章：
 
 ```json
@@ -1915,7 +1910,6 @@ iOS 通常不需要写设置；读取 `GET /api/v1/site` 即可获得公开配�
     "updated_at": 1760000000
   },
   "meta": {
-    "neighbors": {"prev": null, "next": null},
     "comments_count": 0,
     "comments_enabled": false
   }
@@ -2202,7 +2196,6 @@ iOS 通常不需要写设置；读取 `GET /api/v1/site` 即可获得公开配�
     "hello-world": {
       "data": {},
       "meta": {
-        "neighbors": {"prev": null, "next": null},
         "comments_count": 8,
         "comments_enabled": true
       }

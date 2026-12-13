@@ -46,7 +46,7 @@ paths:
       parameters:
         - {name: slug, in: path, required: true, schema: {type: string}}
       responses:
-        '200': {description: 文章内容、上一篇/下一篇和评论数；加密文章返回 locked=true 与空正文}
+        '200': {description: 文章内容和评论数；加密文章返回 locked=true 与空正文}
         '404': {description: 文章不存在或已隐藏}
   /v1/posts/{slug}/unlock:
     post:

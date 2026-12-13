@@ -113,10 +113,6 @@ func (s *Server) buildSnapshot(ctx context.Context) ([]byte, error) {
 			}
 			return nil, fmt.Errorf("读取文章 %s: %w", listed.Slug, err)
 		}
-		neighbors, err := st.PostNeighbors(ctx, post)
-		if err != nil {
-			return nil, fmt.Errorf("读取文章 %s 的相邻文章: %w", listed.Slug, err)
-		}
 		comments, err := st.CountApprovedComments(ctx, post.ID)
 		if err != nil {
 			return nil, fmt.Errorf("读取文章 %s 的评论数: %w", listed.Slug, err)
@@ -132,7 +128,6 @@ func (s *Server) buildSnapshot(ctx context.Context) ([]byte, error) {
 		postDetails[listed.Slug] = snapshotDetail{
 			Data: post,
 			Meta: map[string]any{
-				"neighbors":        neighbors,
 				"comments_count":   comments,
 				"comments_enabled": sc.CommentsEnabled && post.AllowComments && !locked,
 			},

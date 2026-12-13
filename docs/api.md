@@ -121,15 +121,9 @@ curl https://www.example.com/api/v1/posts/hello-mote
 
 ```json
 {
-  "neighbors": {
-    "prev": { "slug": "...", "title": "..." },
-    "next": null
-  },
   "comments_count": 3
 }
 ```
-
-`prev` 是时间上更早的一篇，`next` 更新的一篇，可能为 `null`。
 
 ### 评论
 

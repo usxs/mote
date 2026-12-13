@@ -100,11 +100,6 @@ func (s *Server) handlePublicPost(w http.ResponseWriter, r *http.Request) {
 	}
 	st.IncrementPostViews(r.Context(), post.ID)
 	post.Views++
-	neighbors, err := st.PostNeighbors(r.Context(), post)
-	if err != nil {
-		writeStoreError(w, err)
-		return
-	}
 	comments, err := st.CountApprovedComments(r.Context(), post.ID)
 	if err != nil {
 		writeStoreError(w, err)
@@ -120,7 +115,6 @@ func (s *Server) handlePublicPost(w http.ResponseWriter, r *http.Request) {
 		post.Locked = true
 	}
 	writeOK(w, post, map[string]any{
-		"neighbors":        neighbors,
 		"comments_count":   comments,
 		"comments_enabled": sc.CommentsEnabled && post.AllowComments && !locked,
 	})
