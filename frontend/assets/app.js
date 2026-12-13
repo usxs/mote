@@ -3643,7 +3643,7 @@
           var nextMeta = payload.meta || {};
           meta = nextMeta;
           var comments = Array.isArray(payload.data) ? payload.data : [];
-          if (nextMeta.comments_enabled !== true) {
+          if (nextMeta.moments_comments_enabled === false) {
             setCount(0);
             formRegion.replaceChildren();
             listRegion.replaceChildren(el('div', 'comment-empty', '评论功能已关闭。'));
@@ -3776,17 +3776,28 @@
     var actionStatus = el('p', 'moment-actions-status');
     actionStatus.setAttribute('role', 'status');
     actionStatus.setAttribute('aria-live', 'polite');
-    actions.append(likeButton, commentButton, actionStatus);
+    // Only an explicit false hides the comment controls, so a response without
+    // the field (older backend) keeps the current behaviour.
+    var commentsEnabled = meta.moments_comments_enabled !== false;
+    actions.append(likeButton);
+    if (commentsEnabled) actions.append(commentButton);
+    actions.append(actionStatus);
     card.append(actions);
 
-    var commentsPanel = initMomentComments(card, moment, ctx, meta, function (value) {
-      commentCount = value;
-      commentCountEl.textContent = value ? formatNumber(value) : '评论';
-      commentButton.setAttribute('aria-label', '查看评论，当前 ' + value + ' 条');
-    }, function (open) {
-      commentButton.setAttribute('aria-expanded', open ? 'true' : 'false');
-      commentButton.classList.toggle('is-active', open);
-    });
+    if (commentsEnabled) {
+      var commentsPanel = initMomentComments(card, moment, ctx, meta, function (value) {
+        commentCount = value;
+        commentCountEl.textContent = value ? formatNumber(value) : '评论';
+        commentButton.setAttribute('aria-label', '查看评论，当前 ' + value + ' 条');
+      }, function (open) {
+        commentButton.setAttribute('aria-expanded', open ? 'true' : 'false');
+        commentButton.classList.toggle('is-active', open);
+      });
+
+      commentButton.addEventListener('click', function () {
+        commentsPanel.toggle();
+      });
+    }
 
     likeButton.addEventListener('click', function () {
       if (likeButton.disabled) return;
@@ -3812,10 +3823,6 @@
       }).finally(function () {
         likeButton.disabled = false;
       });
-    });
-
-    commentButton.addEventListener('click', function () {
-      commentsPanel.toggle();
     });
 
     item.append(rail, card);
@@ -3890,14 +3897,19 @@
   function hydrateServerMoments() {
     var list = mainEl.querySelector('.moment-list');
     if (!list) return;
-    apiFetch('/moments').then(function (payload) {
+    state.renderToken += 1;
+    var controller = new AbortController();
+    var ctx = {
+      seq: state.renderToken,
+      signal: controller.signal,
+      route: { name: 'moments', path: location.pathname }
+    };
+    apiFetch('/moments', { signal: ctx.signal }).then(function (payload) {
       var moments = Array.isArray(payload.data) ? payload.data : [];
       if (!moments.length) return;
+      ctx.momentsMeta = payload.meta || {};
       var next = el('ol', 'moment-list');
-      buildMomentTimeline(moments, {
-        signal: null,
-        momentsMeta: payload.meta || {}
-      }).forEach(function (item) { next.append(item); });
+      buildMomentTimeline(moments, ctx).forEach(function (item) { next.append(item); });
       list.replaceWith(next);
     }).catch(function () {});
   }
@@ -5112,7 +5124,11 @@
   /* ---------- 渲染与路由 ---------- */
 
   function isCurrent(ctx) {
-    return Boolean(ctx) && !ctx.signal.aborted && ctx.seq === state.renderToken;
+    if (!ctx) return false;
+    // Hydrated server-rendered widgets may carry a context without a signal;
+    // they are current until their DOM is replaced.
+    if (!ctx.signal) return true;
+    return !ctx.signal.aborted && ctx.seq === state.renderToken;
   }
 
   // html { scroll-behavior: smooth } would turn route changes into an

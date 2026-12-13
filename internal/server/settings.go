@@ -20,35 +20,38 @@ import (
 
 // SiteConfig is the public personality of the instance.
 type SiteConfig struct {
-	Title               string      `json:"title"`
-	Description         string      `json:"description"`
-	Logo                string      `json:"logo"`
-	Favicon             string      `json:"favicon"`
-	Language            string      `json:"language"`
-	Private             bool        `json:"private"`
-	SiteURL             string      `json:"site_url"`
-	Footer              string      `json:"footer"`
-	Copyright           string      `json:"copyright"`
-	ICP                 string      `json:"icp"`
-	Analytics           string      `json:"analytics"`
-	CORSOrigins         string      `json:"cors_origins,omitempty"`
-	CommentsEnabled     bool        `json:"comments_enabled"`
-	CommentsModeration  bool        `json:"comments_moderation"`
-	CommentsCaptcha     bool        `json:"comments_captcha"`
-	CommentsCaptchaType string      `json:"comments_captcha_type"`
-	OwnerNickname       string      `json:"owner_nickname"`
-	BlockedNicknames    string      `json:"blocked_nicknames"`
-	PostsPerPage        int         `json:"posts_per_page"`
-	ArchivePerPage      int         `json:"archive_per_page"`
-	CategoryPerPage     int         `json:"category_per_page"`
-	TagPerPage          int         `json:"tag_per_page"`
-	SlugStrategy        string      `json:"slug_strategy"`
-	DefaultCover        bool        `json:"default_cover"`
-	Timezone            string      `json:"timezone"`
-	BlockedIPs          string      `json:"blocked_ips"`
-	Probe               ProbeConfig `json:"probe"`
-	SEO                 SEOConfig   `json:"seo"`
-	Stats               StatsConfig `json:"stats"`
+	Title           string `json:"title"`
+	Description     string `json:"description"`
+	Logo            string `json:"logo"`
+	Favicon         string `json:"favicon"`
+	Language        string `json:"language"`
+	Private         bool   `json:"private"`
+	SiteURL         string `json:"site_url"`
+	Footer          string `json:"footer"`
+	Copyright       string `json:"copyright"`
+	ICP             string `json:"icp"`
+	Analytics       string `json:"analytics"`
+	CORSOrigins     string `json:"cors_origins,omitempty"`
+	CommentsEnabled bool   `json:"comments_enabled"`
+	// MomentsCommentsEnabled is independent of CommentsEnabled: it alone decides
+	// whether moments show a comment button and accept new moment comments.
+	MomentsCommentsEnabled bool        `json:"moments_comments_enabled"`
+	CommentsModeration     bool        `json:"comments_moderation"`
+	CommentsCaptcha        bool        `json:"comments_captcha"`
+	CommentsCaptchaType    string      `json:"comments_captcha_type"`
+	OwnerNickname          string      `json:"owner_nickname"`
+	BlockedNicknames       string      `json:"blocked_nicknames"`
+	PostsPerPage           int         `json:"posts_per_page"`
+	ArchivePerPage         int         `json:"archive_per_page"`
+	CategoryPerPage        int         `json:"category_per_page"`
+	TagPerPage             int         `json:"tag_per_page"`
+	SlugStrategy           string      `json:"slug_strategy"`
+	DefaultCover           bool        `json:"default_cover"`
+	Timezone               string      `json:"timezone"`
+	BlockedIPs             string      `json:"blocked_ips"`
+	Probe                  ProbeConfig `json:"probe"`
+	SEO                    SEOConfig   `json:"seo"`
+	Stats                  StatsConfig `json:"stats"`
 }
 
 // StatsConfig holds optional external analytics/status integrations. Secrets are
@@ -85,22 +88,23 @@ func defaultSEOConfig() SEOConfig {
 
 func defaultSiteConfig() SiteConfig {
 	return SiteConfig{
-		Title:               "Mote",
-		Description:         "一个轻量、开放、AI 友好的博客与导航系统",
-		CommentsEnabled:     true,
-		CommentsModeration:  true,
-		CommentsCaptcha:     false,
-		CommentsCaptchaType: "math",
-		OwnerNickname:       "站长",
-		PostsPerPage:        10,
-		ArchivePerPage:      30,
-		CategoryPerPage:     10,
-		TagPerPage:          10,
-		SlugStrategy:        "title",
-		Language:            "zh-CN",
-		Timezone:            "Asia/Shanghai",
-		Probe:               ProbeConfig{Provider: "cf", Label: "CF 探针"},
-		SEO:                 defaultSEOConfig(),
+		Title:                  "Mote",
+		Description:            "一个轻量、开放、AI 友好的博客与导航系统",
+		CommentsEnabled:        true,
+		MomentsCommentsEnabled: true,
+		CommentsModeration:     true,
+		CommentsCaptcha:        false,
+		CommentsCaptchaType:    "math",
+		OwnerNickname:          "站长",
+		PostsPerPage:           10,
+		ArchivePerPage:         30,
+		CategoryPerPage:        10,
+		TagPerPage:             10,
+		SlugStrategy:           "title",
+		Language:               "zh-CN",
+		Timezone:               "Asia/Shanghai",
+		Probe:                  ProbeConfig{Provider: "cf", Label: "CF 探针"},
+		SEO:                    defaultSEOConfig(),
 	}
 }
 
@@ -146,6 +150,7 @@ func (s *Server) siteSettings() (SiteConfig, error) {
 	sc.Analytics = st.Setting("site.analytics", sc.Analytics)
 	sc.CORSOrigins = st.Setting("site.cors_origins", sc.CORSOrigins)
 	sc.CommentsEnabled = boolSetting(st, "site.comments_enabled", sc.CommentsEnabled)
+	sc.MomentsCommentsEnabled = boolSetting(st, "site.moments_comments_enabled", sc.MomentsCommentsEnabled)
 	sc.CommentsModeration = boolSetting(st, "site.comments_moderation", sc.CommentsModeration)
 	sc.CommentsCaptcha = boolSetting(st, "site.comments_captcha", sc.CommentsCaptcha)
 	sc.CommentsCaptchaType = st.Setting("site.comments_captcha_type", sc.CommentsCaptchaType)
@@ -371,35 +376,36 @@ func (sc SiteConfig) validateLegacy() error {
 func siteSettingsMap(sc SiteConfig) map[string]string {
 	sc = sc.normalized()
 	return map[string]string{
-		"site.title":                 sc.Title,
-		"site.description":           sc.Description,
-		"site.logo":                  sc.Logo,
-		"site.favicon":               sc.Favicon,
-		"site.language":              sc.Language,
-		"site.private":               boolString(sc.Private),
-		"site.url":                   sc.SiteURL,
-		"site.footer":                sc.Footer,
-		"site.copyright":             sc.Copyright,
-		"site.icp":                   sc.ICP,
-		"site.analytics":             sc.Analytics,
-		"site.cors_origins":          sc.CORSOrigins,
-		"site.comments_enabled":      boolString(sc.CommentsEnabled),
-		"site.comments_moderation":   boolString(sc.CommentsModeration),
-		"site.comments_captcha":      boolString(sc.CommentsCaptcha),
-		"site.comments_captcha_type": sc.CommentsCaptchaType,
-		"site.owner_nickname":        sc.OwnerNickname,
-		"site.blocked_nicknames":     sc.BlockedNicknames,
-		"site.posts_per_page":        strconv.Itoa(sc.PostsPerPage),
-		"site.archive_per_page":      strconv.Itoa(sc.ArchivePerPage),
-		"site.category_per_page":     strconv.Itoa(sc.CategoryPerPage),
-		"site.tag_per_page":          strconv.Itoa(sc.TagPerPage),
-		"site.slug_strategy":         sc.SlugStrategy,
-		"site.default_cover":         boolString(sc.DefaultCover),
-		"site.blocked_ips":           sc.BlockedIPs,
-		"site.timezone":              sc.Timezone,
-		"site.probe":                 probeSettingsJSON(sc.Probe),
-		"site.seo":                   seoSettingsJSON(sc.SEO),
-		"site.stats":                 statsSettingsJSON(sc.Stats),
+		"site.title":                    sc.Title,
+		"site.description":              sc.Description,
+		"site.logo":                     sc.Logo,
+		"site.favicon":                  sc.Favicon,
+		"site.language":                 sc.Language,
+		"site.private":                  boolString(sc.Private),
+		"site.url":                      sc.SiteURL,
+		"site.footer":                   sc.Footer,
+		"site.copyright":                sc.Copyright,
+		"site.icp":                      sc.ICP,
+		"site.analytics":                sc.Analytics,
+		"site.cors_origins":             sc.CORSOrigins,
+		"site.comments_enabled":         boolString(sc.CommentsEnabled),
+		"site.moments_comments_enabled": boolString(sc.MomentsCommentsEnabled),
+		"site.comments_moderation":      boolString(sc.CommentsModeration),
+		"site.comments_captcha":         boolString(sc.CommentsCaptcha),
+		"site.comments_captcha_type":    sc.CommentsCaptchaType,
+		"site.owner_nickname":           sc.OwnerNickname,
+		"site.blocked_nicknames":        sc.BlockedNicknames,
+		"site.posts_per_page":           strconv.Itoa(sc.PostsPerPage),
+		"site.archive_per_page":         strconv.Itoa(sc.ArchivePerPage),
+		"site.category_per_page":        strconv.Itoa(sc.CategoryPerPage),
+		"site.tag_per_page":             strconv.Itoa(sc.TagPerPage),
+		"site.slug_strategy":            sc.SlugStrategy,
+		"site.default_cover":            boolString(sc.DefaultCover),
+		"site.blocked_ips":              sc.BlockedIPs,
+		"site.timezone":                 sc.Timezone,
+		"site.probe":                    probeSettingsJSON(sc.Probe),
+		"site.seo":                      seoSettingsJSON(sc.SEO),
+		"site.stats":                    statsSettingsJSON(sc.Stats),
 	}
 }
 

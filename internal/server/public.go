@@ -360,10 +360,11 @@ func (s *Server) handlePublicMoments(w http.ResponseWriter, r *http.Request) {
 	}
 	sc, _ := s.siteSettings()
 	writeOK(w, items, map[string]any{
-		"comments_enabled":    sc.CommentsEnabled,
-		"moderation_required": sc.CommentsModeration,
-		"captcha_enabled":     sc.CommentsCaptcha && sc.CommentsEnabled,
-		"captcha_type":        sc.CommentsCaptchaType,
+		"comments_enabled":         sc.CommentsEnabled,
+		"moments_comments_enabled": sc.MomentsCommentsEnabled,
+		"moderation_required":      sc.CommentsModeration,
+		"captcha_enabled":          sc.CommentsCaptcha && sc.MomentsCommentsEnabled,
+		"captcha_type":             sc.CommentsCaptchaType,
 	})
 }
 
@@ -428,10 +429,11 @@ func (s *Server) handlePublicMomentComments(w http.ResponseWriter, r *http.Reque
 	}
 	sc, _ := s.siteSettings()
 	writeOK(w, out, map[string]any{
-		"comments_enabled":    sc.CommentsEnabled,
-		"moderation_required": sc.CommentsModeration,
-		"captcha_enabled":     sc.CommentsCaptcha && sc.CommentsEnabled,
-		"captcha_type":        sc.CommentsCaptchaType,
+		"comments_enabled":         sc.CommentsEnabled,
+		"moments_comments_enabled": sc.MomentsCommentsEnabled,
+		"moderation_required":      sc.CommentsModeration,
+		"captcha_enabled":          sc.CommentsCaptcha && sc.MomentsCommentsEnabled,
+		"captcha_type":             sc.CommentsCaptchaType,
 	})
 }
 
@@ -441,7 +443,9 @@ func (s *Server) handlePublicMomentCommentCreate(w http.ResponseWriter, r *http.
 		return
 	}
 	sc, _ := s.siteSettings()
-	if !sc.CommentsEnabled {
+	// Moment comments are gated by their own switch only; the site-wide switch
+	// governs post comments.
+	if !sc.MomentsCommentsEnabled {
 		s.forbidden(w, "comments_disabled")
 		return
 	}

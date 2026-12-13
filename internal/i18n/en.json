@@ -813,6 +813,8 @@
  "启用评论": "Enable comments",
  "启用评论验证码": "Enable comment verification code",
  "启用探针模块页面": "Enable probe module page",
+ "启用瞬间评论": "Enable moment comments",
+ "独立于「启用评论」。关闭后瞬间下方不显示评论按钮，访客无法提交瞬间评论。": "Independent of \"Enable comments\". When off, no comment button is shown under moments and visitors cannot submit moment comments.",
  "启用通知": "Enable notifications",
  "启用通知后至少需要配置 SMTP 或 Bark": "Enabling notifications requires at least SMTP or Bark configuration",
  "启用邮件通知": "Enable email notifications",

@@ -90,6 +90,7 @@ user:password@tcp(127.0.0.1:3306)/mote?charset=utf8mb4&parseTime=false&loc=Local
 | `site.analytics` | 统计代码（原样插入页脚，仅管理员可写） |
 | `site.cors_origins` | 额外允许的来源，逗号分隔 |
 | `site.comments_enabled` | 总评论开关 |
+| `site.moments_comments_enabled` | 瞬间评论开关，独立于总开关；关闭后瞬间不显示评论按钮，也不接受提交 |
 | `site.comments_moderation` | 新评论是否需要审核 |
 | `site.posts_per_page` | 列表每页数量（1–50） |
 | `site.timezone` | IANA 时区，默认 `Asia/Shanghai` |

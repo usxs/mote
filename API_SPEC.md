@@ -87,7 +87,7 @@ Cookie 方式不需要手动加 Header，使用 `URLSession` 的 `HTTPCookieStor
 ```
 
 - `data` 可能是对象、数组、字符串或数字。
-- `meta` 可选，分页、筛选项、相邻文章、评论开关等放在这里。
+- `meta` 可选，分页、筛选项、评论开关等放在这里。
 - `error.message` 是中文，可直接展示；`error.code` 用于程序判断。
 - **创建成功是 HTTP 201**，不是 200。
 - 少数端点不遵循包络：`/api/v1/snapshot`、`/snapshot.json`、`/feed.xml`、`/sitemap.xml`、`/media/*` 返回原始内容；模块关闭时返回纯文本 404。iOS 解码前先判断 `Content-Type` 和 HTTP 状态。
@@ -2081,6 +2081,7 @@ iOS 通常不需要写设置；读取 `GET /api/v1/site` 即可获得公开配�
 - `content` / `content_html` 都返回；
 - 无分页，服务端硬上限 200 条；
 - 没有单条详情接口。
+- `meta.moments_comments_enabled`：瞬间评论开关，独立于站点总开关；关闭时前端不显示瞬间评论按钮，`POST /api/v1/moments/{id}/comments` 返回 403 `comments_disabled`。`meta.comments_enabled` 仍是站点总开关，`meta.captcha_enabled` 按瞬间评论开关计算。
 
 ### 4.7 页面
 

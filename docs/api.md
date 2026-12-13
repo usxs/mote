@@ -206,7 +206,7 @@ curl -X POST https://www.example.com/api/admin/posts \
 - `slug` 可省略，会从标题生成；中文标题会回退为 `post-YYYYMMDD-xx`，建议手填。
 - `published_at` 为 Unix 秒，省略时发布即当前时间。
 - 正文最大 512KB；标签最多 20 个。
-- `hidden: true` 的文章不会出现在公开列表、详情、相邻文章和搜索中。
+- `hidden: true` 的文章不会出现在公开列表、详情和搜索中。
 - `encrypted: true` 的文章需要同时提交 `enc_password`。公开详情只返回
   `locked: true` 和 `enc_hint`，用 `POST /api/v1/posts/{slug}/unlock` 换取正文。
 

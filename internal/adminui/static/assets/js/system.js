@@ -771,6 +771,9 @@ export async function settingsPage({ ctx, query }) {
   const commentsEnabled = checkboxField('启用评论', Boolean(site.comments_enabled), {
     hint: '关闭后访客无法提交新评论。',
   });
+  const momentsCommentsEnabled = checkboxField('启用瞬间评论', Boolean(site.moments_comments_enabled), {
+    hint: '独立于「启用评论」。关闭后瞬间下方不显示评论按钮，访客无法提交瞬间评论。',
+  });
   const commentsModeration = checkboxField('新评论需要审核', Boolean(site.comments_moderation), {
     hint: '开启后新评论默认为待审核状态。',
   });
@@ -915,6 +918,7 @@ export async function settingsPage({ ctx, query }) {
       analytics: analyticsInput.value.trim(),
       cors_origins: corsInput.value.trim(),
       comments_enabled: commentsEnabled.control.checked,
+      moments_comments_enabled: momentsCommentsEnabled.control.checked,
       comments_moderation: commentsModeration.control.checked,
       comments_captcha: captchaEnabled.control.checked,
       comments_captcha_type: captchaType.value,
@@ -1116,6 +1120,7 @@ export async function settingsPage({ ctx, query }) {
 
   const commentsForm = siteFormCard('评论设置', '审核策略、站长身份与访客验证。', [
     h('div', { class: 'form-grid' }, commentsEnabled, commentsModeration),
+    h('div', { class: 'form-grid' }, momentsCommentsEnabled),
     h('div', { class: 'form-grid' },
       captchaEnabled,
       field('验证码类型', captchaType, {

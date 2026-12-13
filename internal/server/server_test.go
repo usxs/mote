@@ -479,6 +479,82 @@ func TestFullSetupAndContentFlow(t *testing.T) {
 	}
 }
 
+func TestMomentCommentsSwitch(t *testing.T) {
+	srv := newTestServer(t)
+	c := &client{t: t, srv: srv}
+	if code, _, _ := c.call(http.MethodPost, "/api/setup/site", "http://blog.example.com", map[string]string{
+		"name": "Mote Test", "description": "testing", "site_url": "https://blog.example.com",
+	}); code != 200 {
+		t.Fatalf("setup site: %d", code)
+	}
+	if code, _, _ := c.call(http.MethodPost, "/api/setup/database", "http://blog.example.com", map[string]string{"driver": "sqlite"}); code != 200 {
+		t.Fatalf("setup db: %d", code)
+	}
+	if code, resp, _ := c.call(http.MethodPost, "/api/setup/admin", "http://blog.example.com", map[string]string{
+		"username": "tester", "password": "very-secret-123",
+	}); code != 201 {
+		t.Fatalf("setup admin: %d %+v", code, resp.Error)
+	}
+	if code, resp, _ := c.call(http.MethodPost, "/api/admin/moments", "http://blog.example.com", map[string]any{
+		"content": "今天也有在好好记录。", "status": "published",
+	}); code != 201 {
+		t.Fatalf("create moment: %d %+v", code, resp.Error)
+	}
+
+	saveSwitches := func(siteComments, momentComments bool) {
+		t.Helper()
+		code, resp, _ := c.call(http.MethodGet, "/api/admin/settings", "", nil)
+		if code != 200 {
+			t.Fatalf("get settings: %d", code)
+		}
+		var settings struct {
+			Site map[string]any `json:"site"`
+		}
+		_ = json.Unmarshal(resp.Data, &settings)
+		settings.Site["comments_enabled"] = siteComments
+		settings.Site["moments_comments_enabled"] = momentComments
+		if code, resp, _ := c.call(http.MethodPut, "/api/admin/settings", "http://blog.example.com", map[string]any{"site": settings.Site}); code != 200 {
+			t.Fatalf("save settings: %d %+v", code, resp.Error)
+		}
+	}
+
+	// Enabled by default.
+	code, resp, _ := c.call(http.MethodGet, "/api/v1/moments", "", nil)
+	if code != 200 || !bytes.Contains(resp.Meta, []byte(`"moments_comments_enabled":true`)) {
+		t.Fatalf("moments meta: %d %s", code, resp.Meta)
+	}
+
+	// Independent from the site-wide switch.
+	saveSwitches(false, true)
+	code, resp, _ = c.call(http.MethodGet, "/api/v1/moments/1/comments", "", nil)
+	if code != 200 || !bytes.Contains(resp.Meta, []byte(`"moments_comments_enabled":true`)) || !bytes.Contains(resp.Meta, []byte(`"comments_enabled":false`)) {
+		t.Fatalf("moment comments meta: %d %s", code, resp.Meta)
+	}
+	code, resp, _ = c.call(http.MethodPost, "/api/v1/moments/1/comments", "http://blog.example.com", map[string]any{
+		"name": "访客", "content": "写得不错",
+	})
+	if code != 201 {
+		t.Fatalf("moment comment with site comments off: %d %+v", code, resp.Error)
+	}
+
+	// Turned off: reported as disabled and rejected on submit.
+	saveSwitches(true, false)
+	code, resp, _ = c.call(http.MethodGet, "/api/v1/moments", "", nil)
+	if code != 200 || !bytes.Contains(resp.Meta, []byte(`"moments_comments_enabled":false`)) {
+		t.Fatalf("moments meta after off: %d %s", code, resp.Meta)
+	}
+	code, resp, _ = c.call(http.MethodGet, "/api/v1/moments/1/comments", "", nil)
+	if code != 200 || !bytes.Contains(resp.Meta, []byte(`"moments_comments_enabled":false`)) {
+		t.Fatalf("moment comments meta after off: %d %s", code, resp.Meta)
+	}
+	code, resp, _ = c.call(http.MethodPost, "/api/v1/moments/1/comments", "http://blog.example.com", map[string]any{
+		"name": "访客", "content": "第二条",
+	})
+	if code != http.StatusForbidden || resp.Error == nil || resp.Error.Code != "comments_disabled" {
+		t.Fatalf("moment comment while off: %d %+v", code, resp.Error)
+	}
+}
+
 func TestAdminRequiresAuth(t *testing.T) {
 	srv := newTestServer(t)
 	req := httptest.NewRequest(http.MethodGet, "/api/admin/stats", nil)
