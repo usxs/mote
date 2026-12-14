@@ -4,7 +4,7 @@ All notable changes to Mote are documented here. This file mirrors
 [CHANGELOG.md](CHANGELOG.md); release notes are generated from both files so
 every GitHub Release is bilingual.
 
-## [Unreleased]
+## [0.9.3] - 2026-12-14
 
 ### Added
 
@@ -22,6 +22,8 @@ every GitHub Release is bilingual.
   links to it. After initialization, `/setup` and the old `/<admin>/setup`
   return 404 while setup APIs return 409.
 - Uploads no longer accept PDF; only JPG/PNG/GIF/WebP/AVIF images are allowed.
+- Bumped the static asset version to `0.9.3` so browsers do not keep using the
+  old `app.js` and `style.css`.
 
 ### Fixed
 

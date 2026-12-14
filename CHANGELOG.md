@@ -4,11 +4,11 @@ All notable changes to Mote are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project aims
 to use [Semantic Versioning](https://semver.org/).
 
-The latest release is **v0.9.2**. An English mirror is maintained in
+The latest release is **v0.9.3**. An English mirror is maintained in
 [CHANGELOG.en.md](CHANGELOG.en.md); both files are used to build bilingual
 GitHub Release notes.
 
-## [Unreleased]
+## [0.9.3] - 2026-12-14
 
 ### Added
 
@@ -23,6 +23,7 @@ GitHub Release notes.
 - 初始化入口固定为 `/setup`，登录页不再显示初始化链接；初始化完成后
   `/setup` 与旧的 `/<admin>/setup` 均返回 404，初始化 API 返回 409。
 - 上传不再接受 PDF，仅保留 JPG/PNG/GIF/WebP/AVIF 图片。
+- 提升静态资源版本号到 `0.9.3`，避免浏览器继续使用旧 `app.js`/`style.css`。
 
 ### Fixed
 
