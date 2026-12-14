@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="title-b4">
+  <title id="title-b4">Mote — Ridge concept, v4</title>
+  <g fill="currentColor">
+    <path d="M40 208 V64 H84 L128 208 L172 64 H216 V208 Z"/>
+    <circle cx="208" cy="36" r="16"/>
+  </g>
+</svg>

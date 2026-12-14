@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="title-c1">
+  <title id="title-c1">Mote — Seal concept</title>
+  <path fill="currentColor" fill-rule="evenodd" d="
+    M76 24 H180 Q232 24 232 76 V180 Q232 232 180 232 H76 Q24 232 24 180 V76 Q24 24 76 24 Z
+    M62 180 V76 H99 L128 180 L157 76 H194 V180 Z
+    M204 52 A15 15 0 1 0 204 82 A15 15 0 1 0 204 52 Z"/>
+</svg>

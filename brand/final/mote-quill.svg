@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="title">
+  <title id="title">Mote — Quill</title>
+  <g fill="currentColor">
+    <rect x="48" y="75" width="28" height="144"/>
+    <rect x="180" y="75" width="28" height="144"/>
+    <path d="M32 75 H104 V87 H32 Z"/>
+    <path d="M152 75 H224 V87 H152 Z"/>
+    <path d="M32 207 H104 V219 H32 Z"/>
+    <path d="M152 207 H224 V219 H152 Z"/>
+    <path d="M76 87 H93 L128 219 Z"/>
+    <path d="M128 219 L163 87 H190 Z"/>
+    <circle cx="216" cy="45" r="14"/>
+  </g>
+</svg>

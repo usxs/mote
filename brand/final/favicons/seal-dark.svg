@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="64" height="64" role="img" aria-label="Mote — Seal, dark favicon">
+  <rect width="256" height="256" fill="#161513"/>
+  <path fill="#EFA078" fill-rule="evenodd" d="M76 24 H180 Q232 24 232 76 V180 Q232 232 180 232 H76 Q24 232 24 180 V76 Q24 24 76 24 Z M62 180 V76 H100 L128 180 L156 76 H194 V180 Z M128 82 A16 16 0 1 1 128 114 A16 16 0 1 1 128 82 Z"/>
+</svg>

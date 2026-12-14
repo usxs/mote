@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="64" height="64" role="img" aria-label="Mote — Quill, light favicon">
+  <rect width="256" height="256" fill="#FAF6F0"/>
+  <g fill="#9B3520">
+    <rect x="40" y="82" width="32" height="144"/>
+    <rect x="184" y="82" width="32" height="144"/>
+    <path d="M32 82 H80 V90 H32 Z"/>
+    <path d="M176 82 H224 V90 H176 Z"/>
+    <path d="M32 218 H80 V226 H32 Z"/>
+    <path d="M176 218 H224 V226 H176 Z"/>
+    <path d="M72 90 H92 L128 226 Z"/>
+    <path d="M128 226 L164 90 H184 Z"/>
+    <circle cx="202" cy="48" r="17"/>
+  </g>
+</svg>

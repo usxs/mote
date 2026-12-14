@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="64" height="64" role="img" aria-label="Mote — Ridge, dark favicon">
+  <rect width="256" height="256" fill="#161513"/>
+  <g fill="#EFA078">
+    <path d="M40 226 V82 H81 L128 226 L175 82 H216 V226 Z"/>
+    <circle cx="128" cy="44" r="18"/>
+  </g>
+</svg>

@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="title-d2">
+  <title id="title-d2">Mote — Quill concept, v2</title>
+  <g fill="currentColor">
+    <!-- left stem -->
+    <rect x="56" y="56" width="28" height="144"/>
+    <!-- right stem -->
+    <rect x="172" y="56" width="28" height="144"/>
+    <!-- top serifs -->
+    <path d="M40 56 H104 V68 H40 Z"/>
+    <path d="M152 56 H216 V68 H152 Z"/>
+    <!-- bottom serifs -->
+    <path d="M40 188 H104 V200 H40 Z"/>
+    <path d="M152 188 H216 V200 H152 Z"/>
+    <!-- thin left diagonal, tapering to the V -->
+    <path d="M84 68 H96 L128 200 Z"/>
+    <!-- thick right diagonal, tapering to the V -->
+    <path d="M128 200 L164 68 H192 Z"/>
+    <!-- ink mote -->
+    <circle cx="232" cy="190" r="12"/>
+  </g>
+</svg>

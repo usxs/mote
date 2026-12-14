@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="title-d-small">
+  <title id="title-d-small">Mote — Quill small cut</title>
+  <g fill="currentColor">
+    <!-- left stem -->
+    <rect x="40" y="72" width="32" height="144"/>
+    <!-- right stem -->
+    <rect x="184" y="72" width="32" height="144"/>
+    <!-- small flares -->
+    <path d="M32 72 H80 V80 H32 Z"/>
+    <path d="M176 72 H224 V80 H176 Z"/>
+    <path d="M32 208 H80 V216 H32 Z"/>
+    <path d="M176 208 H224 V216 H176 Z"/>
+    <!-- diagonals -->
+    <path d="M72 80 H92 L128 216 Z"/>
+    <path d="M128 216 L164 80 H184 Z"/>
+    <!-- floating mote -->
+    <circle cx="202" cy="38" r="17"/>
+  </g>
+</svg>

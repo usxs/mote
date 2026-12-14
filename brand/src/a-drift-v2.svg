@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="title-a2">
+  <title id="title-a2">Mote — Drift concept</title>
+  <g fill="none" stroke="currentColor" stroke-width="32" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M44 196 L44 88 C44 68 58 54 78 54 H83 L128 132 L173 54 H178 C198 54 212 68 212 88 L212 196"/>
+  </g>
+  <circle cx="128" cy="86" r="20" fill="currentColor"/>
+</svg>

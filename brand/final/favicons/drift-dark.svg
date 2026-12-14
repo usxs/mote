@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="64" height="64" role="img" aria-label="Mote — Drift, dark favicon">
+  <rect width="256" height="256" fill="#161513"/>
+  <g fill="none" stroke="#EFA078" stroke-width="36" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M44 224 L44 116 C44 96 58 82 78 82 H83 L128 160 L173 82 H178 C198 82 212 96 212 116 L212 224"/>
+  </g>
+  <circle cx="128" cy="48" r="16" fill="#EFA078"/>
+</svg>
