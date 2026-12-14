@@ -33,6 +33,21 @@ func TestSiteConfigSiteURLValidation(t *testing.T) {
 	}
 }
 
+func TestDecodeSEOConfigPreservesIndexingDefault(t *testing.T) {
+	got := decodeSEOConfig(`{"default_title":"Custom title"}`, defaultSEOConfig())
+	if !got.AllowIndexing {
+		t.Fatal("missing allow_indexing must keep the default true")
+	}
+	if got.DefaultTitle != "Custom title" {
+		t.Fatalf("default_title = %q", got.DefaultTitle)
+	}
+
+	got = decodeSEOConfig(`{"allow_indexing":false}`, defaultSEOConfig())
+	if got.AllowIndexing {
+		t.Fatal("explicit allow_indexing=false must be honored")
+	}
+}
+
 func TestSiteConfigSiteURLNormalized(t *testing.T) {
 	sc := defaultSiteConfig()
 	sc.SiteURL = "  https://www.example.com/  "

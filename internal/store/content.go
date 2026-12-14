@@ -595,13 +595,15 @@ func (s *Store) IncrementPostViews(ctx context.Context, id int64) {
 // ListCategories returns categories with published (or total) post counts.
 func (s *Store) ListCategories(ctx context.Context, public bool) ([]Category, error) {
 	joinStatus := ""
+	having := ""
 	if public {
-		joinStatus = " AND p.status = 'published' AND p.published_at <= " + strconv.FormatInt(time.Now().Unix(), 10)
+		joinStatus = " AND p.status = 'published' AND p.published_at <= " + strconv.FormatInt(time.Now().Unix(), 10) + " AND p.hidden = 0"
+		having = " HAVING COUNT(p.id) > 0"
 	}
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT c.id, c.name, c.slug, c.description, c.sort, c.created_at, c.updated_at, COUNT(p.id)
 		FROM categories c LEFT JOIN posts p ON p.category_id = c.id`+joinStatus+`
-		GROUP BY c.id, c.name, c.slug, c.description, c.sort, c.created_at, c.updated_at
+		GROUP BY c.id, c.name, c.slug, c.description, c.sort, c.created_at, c.updated_at`+having+`
 		ORDER BY c.sort ASC, c.id ASC`)
 	if err != nil {
 		return nil, err
@@ -706,7 +708,7 @@ func (s *Store) ListTags(ctx context.Context, public bool) ([]Tag, error) {
 	join := `LEFT JOIN post_tags pt ON pt.tag_id = t.id LEFT JOIN posts p ON p.id = pt.post_id`
 	where := ""
 	if public {
-		where = ` WHERE (p.status = 'published' AND p.published_at <= ` + strconv.FormatInt(time.Now().Unix(), 10) + `)`
+		where = ` WHERE (p.status = 'published' AND p.published_at <= ` + strconv.FormatInt(time.Now().Unix(), 10) + ` AND p.hidden = 0)`
 	}
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT t.id, t.name, t.slug, COUNT(p.id) FROM tags t `+join+where+`

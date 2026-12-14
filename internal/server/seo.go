@@ -203,6 +203,14 @@ func (s *Server) resolveSEO(r *http.Request, sc SiteConfig) (seoView, error) {
 		view.Title = s.seoTitle(sc) + pageSuffix()
 		view.Description = s.seoDescription(sc)
 		view.Canonical = withPage(base + "/")
+		if st != nil {
+			_, meta, err := st.ListPosts(r.Context(), store.ListOptions{Page: 1, Limit: 1}, true)
+			if err == nil && meta.Total == 0 {
+				// The home page stays reachable for a brand-new site, but an
+				// empty stream must not be indexed as a soft 404.
+				view.NoIndex = true
+			}
+		}
 		return view, nil
 	}
 
@@ -647,12 +655,14 @@ func (s *Server) sitemapEntries(r *http.Request, sc SiteConfig) ([]sitemapEntry,
 	// Posts: ListPosts caps a page at 100, so walk until the reported total is
 	// covered instead of silently truncating a large blog.
 	latest := int64(0)
+	postCount := 0
 	for page := 1; page <= 1000; page++ {
 		posts, meta, err := st.ListPosts(r.Context(), store.ListOptions{Page: page, Limit: 100}, true)
 		if err != nil {
 			return nil, err
 		}
 		for _, post := range posts {
+			postCount++
 			if post.Encrypted {
 				continue
 			}
@@ -698,9 +708,21 @@ func (s *Server) sitemapEntries(r *http.Request, sc SiteConfig) ([]sitemapEntry,
 	if momentLast > latest {
 		latest = momentLast
 	}
-	appendURL(base+"/moments", momentLast, "0.6")
-	appendURL(base+"/nav", latest, "0.4")
-	appendURL(base+"/archive", latest, "0.5")
+	if len(moments) > 0 {
+		appendURL(base+"/moments", momentLast, "0.6")
+	}
+	navLinks := 0
+	if groups, err := s.publicNavGroups(r.Context()); err == nil {
+		for _, group := range groups {
+			navLinks += len(group.Items)
+		}
+	}
+	if navLinks > 0 {
+		appendURL(base+"/nav", latest, "0.4")
+	}
+	if postCount > 0 {
+		appendURL(base+"/archive", latest, "0.5")
+	}
 
 	categories, err := st.ListCategories(r.Context(), true)
 	if err != nil {
@@ -754,7 +776,9 @@ func (s *Server) sitemapEntries(r *http.Request, sc SiteConfig) ([]sitemapEntry,
 			appendURL(base+"/links", latest, "0.4")
 		}
 	}
-	appendURL(base+"/", latest, "1.0")
+	if postCount > 0 {
+		appendURL(base+"/", latest, "1.0")
+	}
 
 	// Deduplicate while preserving the first (canonical) occurrence and keep
 	// the newest lastmod for that URL.

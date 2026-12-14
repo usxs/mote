@@ -79,7 +79,7 @@ func (s *Server) renderMain(r *http.Request, view seoView, sc SiteConfig) (strin
 	case "links":
 		return s.renderLinks(r, sc)
 	case "links-apply":
-		return s.renderLinksApply(sc)
+		return s.renderLinksApply(r, sc)
 	case "detection":
 		return ssrContainer(`<section class="state-page" data-page="detection"><p class="eyebrow">检测</p><h1 class="page-title">检测</h1><p class="page-lead">服务器运行状况与站点 HTTP 200 可用性一览，数据每 30 秒刷新。</p></section>`), nil
 	case "category", "tag":
@@ -132,7 +132,7 @@ func (s *Server) renderPostListPage(r *http.Request, view seoView, sc SiteConfig
 	if err != nil {
 		return "", pageErrorFrom(err)
 	}
-	if len(posts) == 0 && ssrPageNumber(r) > 1 {
+	if len(posts) == 0 {
 		return "", errPageNotFound()
 	}
 	if meta.Total > 0 {
@@ -228,10 +228,10 @@ func (s *Server) renderMoments(r *http.Request, sc SiteConfig) (string, error) {
 	if err != nil {
 		return "", pageErrorFrom(err)
 	}
-	body := ssrPageHead("瞬间", "瞬间", "记录日常生活的短篇瞬间、图片与片段。", fmt.Sprintf("共 %d 条", len(moments)))
 	if len(moments) == 0 {
-		return ssrContainer(body + `<div class="empty-state"><p>这里还没有发布瞬间。</p></div>`), nil
+		return "", errPageNotFound()
 	}
+	body := ssrPageHead("瞬间", "瞬间", "记录日常生活的短篇瞬间、图片与片段。", fmt.Sprintf("共 %d 条", len(moments)))
 	body += `<ol class="moment-list">`
 	var lastDay string
 	for _, moment := range moments {
@@ -284,12 +284,11 @@ func (s *Server) renderNav(r *http.Request, sc SiteConfig) (string, error) {
 	for _, group := range groups {
 		totalLinks += len(group.Items)
 	}
+	if totalLinks == 0 {
+		return "", errPageNotFound()
+	}
 	count := fmt.Sprintf("共 %d 个分组 · %d 个链接", len(groups), totalLinks)
 	body := `<div class="nav-page" data-nav-page>` + ssrPageHead("收藏", "导航", "常用网站、服务与工具，按分组整理。", count)
-	if len(groups) == 0 {
-		body += `<div class="nav-empty">还没有配置导航链接。</div></div>`
-		return ssrContainer(body), nil
-	}
 
 	body += `<div class="nav-toolbar"><div class="search-field">` +
 		ssrIcon("search", "search-icon", 17) +
@@ -400,20 +399,15 @@ func (s *Server) renderLinks(r *http.Request, sc SiteConfig) (string, error) {
 	if err != nil {
 		return "", pageErrorFrom(err)
 	}
-	count := "期待第一位朋友"
-	if len(links) > 0 {
-		count = fmt.Sprintf("共 %d 位朋友", len(links))
+	if len(links) == 0 {
+		return "", errPageNotFound()
 	}
-	body := `<div class="links-page"><div class="page-head page-head--list"><div><p class="eyebrow">朋友</p><h1 class="page-title">友链</h1><p class="page-lead">一些长期关注、彼此欣赏的站点。</p><p class="page-count">` + ssrEscape(count) + `</p></div><a class="button" href="/links/apply">申请友链</a></div>`
-	if len(links) > 0 {
-		body += `<div class="friend-grid">`
-		for _, link := range links {
-			body += ssrFriendCard(link)
-		}
-		body += `</div>`
-	} else {
-		body += `<div class="friend-empty">还没有公开的友链，欢迎成为第一位朋友。</div>`
+	body := `<div class="links-page"><div class="page-head page-head--list"><div><p class="eyebrow">朋友</p><h1 class="page-title">友链</h1><p class="page-lead">一些长期关注、彼此欣赏的站点。</p><p class="page-count">共 ` + strconv.Itoa(len(links)) + ` 位朋友</p></div><a class="button" href="/links/apply">申请友链</a></div>`
+	body += `<div class="friend-grid">`
+	for _, link := range links {
+		body += ssrFriendCard(link)
 	}
+	body += `</div>`
 	body += `</div>`
 	return ssrContainer(body), nil
 }
@@ -438,8 +432,14 @@ func ssrFriendCard(link store.PublicLink) string {
 	return b.String()
 }
 
-func (s *Server) renderLinksApply(sc SiteConfig) (string, error) {
-	body := `<div class="links-page" data-friend-apply><div class="page-head page-head--list"><div><p class="eyebrow">朋友</p><h1 class="page-title">申请友链</h1><p class="page-lead">欢迎交换友链。提交后会进入人工审核，通过后自动展示。</p></div><a class="button button-secondary" href="/links">返回友链</a></div>`
+func (s *Server) renderLinksApply(r *http.Request, sc SiteConfig) (string, error) {
+	backHref, backLabel := "/", "返回首页"
+	if st := s.db(); st != nil {
+		if links, err := st.PublicLinks(r.Context()); err == nil && len(links) > 0 {
+			backHref, backLabel = "/links", "返回友链"
+		}
+	}
+	body := `<div class="links-page" data-friend-apply><div class="page-head page-head--list"><div><p class="eyebrow">朋友</p><h1 class="page-title">申请友链</h1><p class="page-lead">欢迎交换友链。提交后会进入人工审核，通过后自动展示。</p></div><a class="button button-secondary" href="` + backHref + `">` + backLabel + `</a></div>`
 	body += `<div class="friend-form-wrap">` + s.renderFriendForm(sc) + `</div></div>`
 	return ssrContainer(body), nil
 }
@@ -500,40 +500,36 @@ func (s *Server) renderArchive(r *http.Request, sc SiteConfig, view seoView) (st
 			year.Max = bucket.Count
 		}
 	}
-	count := "暂无文章"
-	if totalPosts > 0 {
-		count = fmt.Sprintf("共 %d 篇文章 · %d 个年份", totalPosts, len(years))
+	if totalPosts == 0 {
+		return "", errPageNotFound()
 	}
+	count := fmt.Sprintf("共 %d 篇文章 · %d 个年份", totalPosts, len(years))
 	var b strings.Builder
 	b.WriteString(`<div class="archive-page">`)
 	b.WriteString(ssrPageHead("时间", "归档", "按发布时间浏览走过的日子。", count))
 	b.WriteString(`<p class="archive-note">点击年份展开月份，条目对应该月发布的文章数量。</p>`)
-	if len(years) == 0 {
-		b.WriteString(`<div class="empty-state"><p>还没有可以归档的文章。</p><a class="button" href="/">回到首页</a></div>`)
-	} else {
-		b.WriteString(`<div class="archive-list">`)
-		for i, year := range years {
-			open := ""
-			if i == 0 {
-				open = " open"
-			}
-			b.WriteString(`<details class="archive-year"` + open + `><summary class="archive-year-summary"><span class="archive-year-title">` + strconv.Itoa(year.Year) + ` 年</span><span class="archive-year-count">` + strconv.Itoa(year.Total) + ` 篇</span>` + ssrIcon("chevron", "archive-chevron", 16) + `</summary><ul class="archive-months">`)
-			for _, month := range year.Months {
-				max := year.Max
-				if max < 1 {
-					max = 1
-				}
-				percent := (month.Count*100 + max/2) / max
-				if percent < 5 {
-					percent = 5
-				}
-				title := fmt.Sprintf("%d 年 %d 月 · %d 篇文章", year.Year, month.Month, month.Count)
-				b.WriteString(`<li class="archive-month" title="` + ssrEscape(title) + `"><span class="archive-month-name">` + strconv.Itoa(month.Month) + ` 月</span><div class="archive-bar" aria-hidden="true"><span class="archive-bar-fill" style="width:` + strconv.Itoa(percent) + `%"></span></div><span class="archive-month-count">` + strconv.Itoa(month.Count) + ` 篇</span></li>`)
-			}
-			b.WriteString(`</ul></details>`)
+	b.WriteString(`<div class="archive-list">`)
+	for i, year := range years {
+		open := ""
+		if i == 0 {
+			open = " open"
 		}
-		b.WriteString(`</div>`)
+		b.WriteString(`<details class="archive-year"` + open + `><summary class="archive-year-summary"><span class="archive-year-title">` + strconv.Itoa(year.Year) + ` 年</span><span class="archive-year-count">` + strconv.Itoa(year.Total) + ` 篇</span>` + ssrIcon("chevron", "archive-chevron", 16) + `</summary><ul class="archive-months">`)
+		for _, month := range year.Months {
+			max := year.Max
+			if max < 1 {
+				max = 1
+			}
+			percent := (month.Count*100 + max/2) / max
+			if percent < 5 {
+				percent = 5
+			}
+			title := fmt.Sprintf("%d 年 %d 月 · %d 篇文章", year.Year, month.Month, month.Count)
+			b.WriteString(`<li class="archive-month" title="` + ssrEscape(title) + `"><span class="archive-month-name">` + strconv.Itoa(month.Month) + ` 月</span><div class="archive-bar" aria-hidden="true"><span class="archive-bar-fill" style="width:` + strconv.Itoa(percent) + `%"></span></div><span class="archive-month-count">` + strconv.Itoa(month.Count) + ` 篇</span></li>`)
+		}
+		b.WriteString(`</ul></details>`)
 	}
+	b.WriteString(`</div>`)
 	b.WriteString(`</div>`)
 	return ssrContainer(b.String()), nil
 }
@@ -644,14 +640,23 @@ func (s *Server) renderSidebar(categories []store.Category, tags []store.Tag, mo
 	var b strings.Builder
 	b.WriteString(`<aside class="sidebar" aria-label="文章筛选">`)
 	b.WriteString(`<section class="sidebar-card"><h2 class="sidebar-title">分类<small>按主题浏览</small></h2>`)
+	visibleCategories := 0
+	for _, category := range categories {
+		if category.PostCount > 0 {
+			visibleCategories++
+		}
+	}
 	switch {
 	case categories == nil:
 		b.WriteString(`<div class="sidebar-error"><span>分类加载失败。</span></div>`)
-	case len(categories) == 0:
+	case visibleCategories == 0:
 		b.WriteString(`<p class="sidebar-note">还没有分类。</p>`)
 	default:
 		b.WriteString(`<ul class="category-list">`)
 		for _, category := range categories {
+			if category.PostCount <= 0 {
+				continue
+			}
 			active := ""
 			if mode == "category" && category.Slug == slug {
 				active = " is-active"

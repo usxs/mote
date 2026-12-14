@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"html"
@@ -312,6 +313,9 @@ func (s *Server) visibleMenu() MenuConfig {
 			if def.Module == "probe" && !modules["probe"] && !modules["monitor"] {
 				continue
 			}
+			if !s.systemMenuHasContent(item.Key) {
+				continue
+			}
 		}
 		children := make([]MenuItem, 0, len(item.Children))
 		for _, child := range item.Children {
@@ -323,6 +327,49 @@ func (s *Server) visibleMenu() MenuConfig {
 		items = append(items, item)
 	}
 	return MenuConfig{Items: items}
+}
+
+// systemMenuHasContent keeps header links away from public routes that now
+// return 404 because their section has no content yet. On a database error we
+// keep the link instead of hiding navigation; the route itself reports 5xx.
+func (s *Server) systemMenuHasContent(key string) bool {
+	st := s.db()
+	if st == nil {
+		return true
+	}
+	ctx := context.Background()
+	switch key {
+	case "moments":
+		items, err := st.ListMoments(ctx, true)
+		return err != nil || len(items) > 0
+	case "links":
+		items, err := st.PublicLinks(ctx)
+		return err != nil || len(items) > 0
+	case "nav":
+		groups, err := s.publicNavGroups(ctx)
+		if err != nil {
+			return true
+		}
+		for _, group := range groups {
+			if len(group.Items) > 0 {
+				return true
+			}
+		}
+		return false
+	case "archive":
+		buckets, err := st.Archive(ctx)
+		if err != nil {
+			return true
+		}
+		for _, bucket := range buckets {
+			if bucket.Count > 0 {
+				return true
+			}
+		}
+		return false
+	default:
+		return true
+	}
 }
 
 func renderMenuHTML(cfg MenuConfig) string {

@@ -86,6 +86,20 @@ func defaultSEOConfig() SEOConfig {
 	return SEOConfig{AllowIndexing: true}
 }
 
+// decodeSEOConfig overlays a stored payload on the defaults. Unmarshalling
+// directly into a zero-value struct would turn a missing allow_indexing field
+// into false, silently de-indexing an existing site.
+func decodeSEOConfig(raw string, base SEOConfig) SEOConfig {
+	if strings.TrimSpace(raw) == "" {
+		return base
+	}
+	decoded := base
+	if err := json.Unmarshal([]byte(raw), &decoded); err != nil {
+		return base
+	}
+	return decoded
+}
+
 func defaultSiteConfig() SiteConfig {
 	return SiteConfig{
 		Title:                  "Mote",
@@ -177,10 +191,7 @@ func (s *Server) siteSettings() (SiteConfig, error) {
 		}
 	}
 	if raw := st.Setting("site.seo", ""); raw != "" {
-		var seo SEOConfig
-		if err := json.Unmarshal([]byte(raw), &seo); err == nil {
-			sc.SEO = seo
-		}
+		sc.SEO = decodeSEOConfig(raw, sc.SEO)
 	}
 	if raw := st.Setting("site.stats", ""); raw != "" {
 		var stats StatsConfig

@@ -150,6 +150,14 @@ func TestAllModuleSwitchesHideRoutes(t *testing.T) {
 	if code != http.StatusOK || !resp.OK {
 		t.Fatalf("enable modules: %d %+v", code, resp.Error)
 	}
+	// An enabled links module with no approved links is intentionally a 404
+	// now, so seed one before checking that the public route came back.
+	code, resp, _ = c.call(http.MethodPost, "/api/admin/links", "http://blog.example.com", map[string]any{
+		"name": "Example", "url": "https://example.com", "status": "approved",
+	})
+	if code != http.StatusCreated {
+		t.Fatalf("create link after re-enable: %d %+v", code, resp.Error)
+	}
 	for _, path := range routes {
 		if code, _, _ := c.call(http.MethodGet, path, "", nil); code != http.StatusOK {
 			t.Errorf("%s after re-enable = %d, want 200", path, code)

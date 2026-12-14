@@ -23,6 +23,20 @@ every GitHub Release is bilingual.
   return 404 while setup APIs return 409.
 - Uploads no longer accept PDF; only JPG/PNG/GIF/WebP/AVIF images are allowed.
 
+### Fixed
+
+- Empty content pages now return 404: empty friend links, moments, navigation,
+  archive, category, tag and out-of-range pagination pages are no longer
+  indexed as soft 404s. Empty sections are also removed from the primary menu
+  and sitemap. The home page keeps a 200 response with zero posts, but emits
+  `noindex` and is omitted from the sitemap.
+- Category and tag counts no longer include hidden posts, and the archive no
+  longer lists hidden posts, avoiding “count greater than zero, empty list”
+  soft 404s.
+- Fixed stored `site.seo` payloads without `allow_indexing` being decoded as
+  `false`, which could silently add `noindex` to the whole site. The default
+  now stays indexable.
+
 ## [0.9.2] - 2026-12-13
 
 ### Fixed

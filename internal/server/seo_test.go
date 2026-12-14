@@ -43,6 +43,171 @@ func configuredInstance(t *testing.T) (*server.Server, *client) {
 	return srv, c
 }
 
+func bareInstance(t *testing.T) (*server.Server, *client) {
+	t.Helper()
+	srv := newTestServer(t)
+	c := &client{t: t, srv: srv}
+	if code, resp, _ := c.call(http.MethodPost, "/api/setup/site", "http://blog.example.com", map[string]string{
+		"name": "Mote Test", "description": "A tiny test site",
+		"site_url": "https://blog.example.com",
+	}); code != 200 {
+		t.Fatalf("setup site: %d %+v", code, resp.Error)
+	}
+	if code, resp, _ := c.call(http.MethodPost, "/api/setup/database", "http://blog.example.com", map[string]string{"driver": "sqlite"}); code != 200 {
+		t.Fatalf("setup db: %d %+v", code, resp.Error)
+	}
+	if code, resp, _ := c.call(http.MethodPost, "/api/setup/admin", "http://blog.example.com", map[string]string{
+		"username": "tester", "password": "very-secret-123",
+	}); code != 201 {
+		t.Fatalf("setup admin: %d %+v", code, resp.Error)
+	}
+	return srv, c
+}
+
+func TestEmptyHomeIsNoIndexAndSitemapHasNoEmptySections(t *testing.T) {
+	_, c := bareInstance(t)
+
+	code, _, body := c.call(http.MethodGet, "/", "", nil)
+	if code != 200 {
+		t.Fatalf("empty home status = %d", code)
+	}
+	if !strings.Contains(string(body), `content="noindex,nofollow"`) {
+		t.Error("empty home should carry a noindex robots meta")
+	}
+	if got := c.last.Get("X-Robots-Tag"); !strings.Contains(got, "noindex") {
+		t.Errorf("empty home X-Robots-Tag = %q", got)
+	}
+
+	code, _, body = c.call(http.MethodGet, "/sitemap.xml", "", nil)
+	if code != 200 {
+		t.Fatalf("sitemap status = %d", code)
+	}
+	for _, unwanted := range []string{
+		"<loc>https://blog.example.com/</loc>",
+		"/moments</loc>", "/archive</loc>", "/links</loc>",
+	} {
+		if strings.Contains(string(body), unwanted) {
+			t.Errorf("empty site sitemap should not contain %q\n%s", unwanted, body)
+		}
+	}
+	if !strings.Contains(string(body), "/nav</loc>") {
+		t.Errorf("seeded nav content should stay in the sitemap\n%s", body)
+	}
+}
+
+func TestEmptyPublicSectionsReturn404(t *testing.T) {
+	_, c := configuredInstance(t)
+
+	for _, path := range []string{"/links", "/moments"} {
+		code, _, body := c.call(http.MethodGet, path, "", nil)
+		if code != http.StatusNotFound {
+			t.Errorf("%s status = %d, want 404", path, code)
+		}
+		if !strings.Contains(string(body), "HTTP 404") {
+			t.Errorf("%s should use the error template, got %s", path, body)
+		}
+		if got := c.last.Get("X-Robots-Tag"); !strings.Contains(got, "noindex") {
+			t.Errorf("%s X-Robots-Tag = %q", path, got)
+		}
+	}
+
+	code, _, body := c.call(http.MethodGet, "/links/apply", "", nil)
+	if code != http.StatusOK {
+		t.Fatalf("/links/apply status = %d, want 200", code)
+	}
+	if !strings.Contains(string(body), `href="/">返回首页`) {
+		t.Errorf("/links/apply should not point back to an empty /links page\n%s", body)
+	}
+
+	_, _, body = c.call(http.MethodGet, "/", "", nil)
+	for _, href := range []string{`href="/links"`, `href="/moments"`} {
+		if strings.Contains(string(body), href) {
+			t.Errorf("home menu should not link to empty section %q", href)
+		}
+	}
+
+	_, _, body = c.call(http.MethodGet, "/sitemap.xml", "", nil)
+	for _, unwanted := range []string{"/links</loc>", "/moments</loc>"} {
+		if strings.Contains(string(body), unwanted) {
+			t.Errorf("sitemap should not contain empty section %q\n%s", unwanted, body)
+		}
+	}
+}
+
+func TestEmptyCategoryIs404AndHiddenFromDiscovery(t *testing.T) {
+	_, c := configuredInstance(t)
+
+	code, resp, _ := c.call(http.MethodPost, "/api/admin/categories", "http://blog.example.com", map[string]any{
+		"name": "空分类", "slug": "empty-category",
+	})
+	if code != http.StatusCreated {
+		t.Fatalf("create empty category: %d %+v", code, resp.Error)
+	}
+
+	code, _, body := c.call(http.MethodGet, "/category/empty-category", "", nil)
+	if code != http.StatusNotFound {
+		t.Fatalf("empty category status = %d, want 404", code)
+	}
+	if !strings.Contains(string(body), "HTTP 404") {
+		t.Error("empty category should use the error template")
+	}
+
+	_, _, home := c.call(http.MethodGet, "/", "", nil)
+	if strings.Contains(string(home), `href="/category/empty-category"`) {
+		t.Error("sidebar should not link to a category with no visible posts")
+	}
+
+	_, _, sitemap := c.call(http.MethodGet, "/sitemap.xml", "", nil)
+	if strings.Contains(string(sitemap), "category/empty-category") {
+		t.Error("sitemap should not contain a category with no visible posts")
+	}
+}
+
+func TestHiddenPostDoesNotCreateVisibleCategoryOrTag(t *testing.T) {
+	_, c := configuredInstance(t)
+
+	code, resp, _ := c.call(http.MethodPost, "/api/admin/categories", "http://blog.example.com", map[string]any{
+		"name": "隐藏分类", "slug": "hidden-category",
+	})
+	if code != http.StatusCreated {
+		t.Fatalf("create hidden category: %d %+v", code, resp.Error)
+	}
+	var category struct {
+		ID int64 `json:"id"`
+	}
+	if err := json.Unmarshal(resp.Data, &category); err != nil {
+		t.Fatalf("decode category: %v", err)
+	}
+	code, resp, _ = c.call(http.MethodPost, "/api/admin/posts", "http://blog.example.com", map[string]any{
+		"title": "Hidden Post", "slug": "hidden-post", "content": "only for the owner",
+		"status": "published", "hidden": true, "category_id": category.ID,
+		"tags": []string{"Hidden Tag"},
+	})
+	if code != http.StatusCreated {
+		t.Fatalf("create hidden post: %d %+v", code, resp.Error)
+	}
+
+	for _, path := range []string{"/post/hidden-post", "/category/hidden-category", "/tag/hidden-tag"} {
+		if code, _, _ := c.call(http.MethodGet, path, "", nil); code != http.StatusNotFound {
+			t.Errorf("%s status = %d, want 404", path, code)
+		}
+	}
+
+	_, _, home := c.call(http.MethodGet, "/", "", nil)
+	for _, unwanted := range []string{"/category/hidden-category", "/tag/hidden-tag"} {
+		if strings.Contains(string(home), unwanted) {
+			t.Errorf("home should not link to %q", unwanted)
+		}
+	}
+
+	_, _, sitemap := c.call(http.MethodGet, "/sitemap.xml", "", nil)
+	for _, unwanted := range []string{"category/hidden-category", "tag/hidden-tag", "post/hidden-post"} {
+		if strings.Contains(string(sitemap), unwanted) {
+			t.Errorf("sitemap should not contain %q", unwanted)
+		}
+	}
+}
+
 func TestSEOMetadataAndSitemap(t *testing.T) {
 	_, c := configuredInstance(t)
 

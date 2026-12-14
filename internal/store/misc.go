@@ -716,7 +716,7 @@ func (s *Store) Archive(ctx context.Context) ([]ArchiveBucket, error) {
 	}
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT `+yearExpr+` AS y, `+monthExpr+` AS m, COUNT(*) FROM posts
-		WHERE status = 'published' AND published_at <= ?
+		WHERE status = 'published' AND published_at <= ? AND hidden = 0
 		GROUP BY y, m ORDER BY y DESC, m DESC`, time.Now().Unix())
 	if err != nil {
 		return nil, err
