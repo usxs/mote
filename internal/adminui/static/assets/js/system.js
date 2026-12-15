@@ -7,7 +7,7 @@ import {
   formatBytes, formatRelative, statusBadge, statusLabel, copyText, isHttpUrl, isHttpOrigin,
   safeHref, setButtonBusy, flashButtonSuccess, textInput, truncate,
   passkeySupported, passkeyErrorMessage, createPasskey, credentialToJSON, labelTable,
-} from './core.js?v=0.6.8';
+} from './core.js?v=0.6.9';
 
 /* ------------------------------------------------------------------ */
 /* Shared bits                                                         */
@@ -2783,6 +2783,7 @@ export async function themeSettingsPage({ ctx, embedded = false } = {}) {
           }
         }
         toast('主题设置已保存', 'success');
+        setButtonBusy(save, false);
         flashButtonSuccess(save, '已保存', 1100);
       } catch (err) {
         error.textContent = err.message;

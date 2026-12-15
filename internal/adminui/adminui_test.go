@@ -141,6 +141,29 @@ func TestSitePayloadPreservesThemeOwnedFields(t *testing.T) {
 	}
 }
 
+func TestThemeSettingsSaveResetsBusyState(t *testing.T) {
+	system := readStatic(t, "assets/js/system.js")
+	start := strings.Index(system, "export async function themeSettingsPage(")
+	if start < 0 {
+		t.Fatal("system.js missing themeSettingsPage")
+	}
+	page := system[start:]
+	success := "toast('主题设置已保存', 'success');"
+	busyEnd := fmt.Sprintf("%s\n        setButtonBusy(save, false);", success)
+	flash := "flashButtonSuccess(save, '已保存', 1100);"
+	if !strings.Contains(page, busyEnd) {
+		t.Error("theme settings save does not clear the busy state after a successful save")
+	}
+	if strings.Index(page, busyEnd) > strings.Index(page, flash) || strings.Index(page, flash) < 0 {
+		t.Error("theme settings save flashes success before clearing the busy state")
+	}
+
+	core := readStatic(t, "assets/js/core.js")
+	if !strings.Contains(core, "if (btn.classList.contains('is-busy')) setButtonBusy(btn, false);\n  clearButtonSuccess(btn);") {
+		t.Error("flashButtonSuccess should clear a lingering busy state before showing success")
+	}
+}
+
 func TestSystemSettingsGrid(t *testing.T) {
 	system := readStatic(t, "assets/js/system.js")
 	if !strings.Contains(system, `const systemGrid = h('div', { class: 'settings-grid' });`) {

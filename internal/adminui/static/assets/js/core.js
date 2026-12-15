@@ -376,6 +376,7 @@ export function setButtonBusy(btn, busy, busyLabel = '处理中…') {
 /** 短暂显示静态成功态（绿色对勾 + 文案），结束后恢复按钮原始状态。 */
 export function flashButtonSuccess(btn, successLabel = '已保存', duration = 1600) {
   if (!btn) return;
+  if (btn.classList.contains('is-busy')) setButtonBusy(btn, false);
   clearButtonSuccess(btn);
   const label = btn.querySelector('.btn-label');
   if (label) {
