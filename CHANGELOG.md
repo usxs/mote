@@ -4,9 +4,26 @@ All notable changes to Mote are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project aims
 to use [Semantic Versioning](https://semver.org/).
 
-The latest release is **v0.9.3**. An English mirror is maintained in
+The latest release is **v0.9.4**. An English mirror is maintained in
 [CHANGELOG.en.md](CHANGELOG.en.md); both files are used to build bilingual
 GitHub Release notes.
+
+## [0.9.4] - 2026-12-15
+
+### Added
+
+- 首页恢复 Hero 首屏：服务端直接渲染站点标题、描述与 Logo，首次访问会播放
+  完整的标题收拢动画，并在向下滚动后平滑衔接到文章列表。
+- 主题设置新增「首页 Hero」开关，默认开启；关闭后首页隐藏 Hero，直接从文章
+  列表开始。
+- 访客首次完整看过 Hero 后会在本地记录并直接进入文章列表；返回访客通过
+  首屏内联脚本提前隐藏 Hero，避免页面闪烁。
+
+### Changed
+
+- 移动端 Hero 动画适配：避免地址栏高度变化触发重建，遵循系统“减少动态效果”
+  设置，以静态 Hero 展示。
+- 提升静态资源版本号到 `0.9.4`，避免浏览器继续使用旧 `app.js`/`style.css`。
 
 ## [0.9.3] - 2026-12-14
 

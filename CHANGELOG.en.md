@@ -4,6 +4,28 @@ All notable changes to Mote are documented here. This file mirrors
 [CHANGELOG.md](CHANGELOG.md); release notes are generated from both files so
 every GitHub Release is bilingual.
 
+The latest release is **v0.9.4**.
+
+## [0.9.4] - 2026-12-15
+
+### Added
+
+- Restored the home Hero: the server renders the site title, description and
+  logo directly, and first-time visitors see the full title-collapse animation
+  that transitions into the post list on scroll.
+- Added a "Home Hero" switch under Theme settings, enabled by default; turning
+  it off hides the Hero and starts the home page directly with the post list.
+- Visitors who have seen the full Hero skip it on later visits, and returning
+  visitors hide it via an early inline script to prevent a flash.
+
+### Changed
+
+- Improved mobile Hero animation smoothness by avoiding rebuilds when the
+  browser toolbar changes viewport height, and respecting
+  `prefers-reduced-motion` with a static Hero.
+- Bumped the static asset version to `0.9.4` so browsers do not keep using the
+  old `app.js` and `style.css`.
+
 ## [0.9.3] - 2026-12-14
 
 ### Added
