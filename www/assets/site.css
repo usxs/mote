@@ -934,6 +934,7 @@ p:last-child {
 .access-row {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) 40px;
+  min-height: 58px;
   gap: 8px;
   align-items: center;
   padding: 8px 8px 8px 16px;
