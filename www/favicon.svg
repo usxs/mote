@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024" role="img" aria-label="Mote">
+  <rect width="1024" height="1024" rx="230" fill="#9B3520"/>
+  <circle cx="512" cy="512" r="300" fill="none" stroke="#FAF6F0" stroke-width="8" opacity="0.26"/>
+  <circle cx="460" cy="450" r="145" fill="#FAF6F0"/>
+  <circle cx="640" cy="555" r="90" fill="#EFA078"/>
+  <circle cx="395" cy="615" r="55" fill="#FAF6F0" opacity="0.78"/>
+</svg>

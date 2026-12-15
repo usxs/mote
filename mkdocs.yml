@@ -1,6 +1,7 @@
 site_name: Mote 文档
 site_description: 可自托管的博客、瞬间与导航站，Go + SQLite/MySQL，单域名同源部署。
 site_author: usxs
+site_url: https://www.mote.blog/docs/
 
 repo_name: usxs/mote
 repo_url: https://github.com/usxs/mote
@@ -9,20 +10,21 @@ edit_uri: edit/main/docs/
 theme:
   name: material
   language: zh
+  font: false
   logo: assets/logo.svg
   favicon: assets/logo.svg
   palette:
     - media: "(prefers-color-scheme: light)"
       scheme: default
-      primary: indigo
-      accent: indigo
+      primary: custom
+      accent: custom
       toggle:
         icon: material/weather-night
         name: 切换到深色
     - media: "(prefers-color-scheme: dark)"
       scheme: slate
-      primary: indigo
-      accent: indigo
+      primary: custom
+      accent: custom
       toggle:
         icon: material/weather-sunny
         name: 切换到浅色
@@ -40,6 +42,7 @@ nav:
   - 部署指南: deployment.md
   - 自动发布: publish.md
   - 配置说明: configuration.md
+  - 演示模式: demo.md
   - 导航与图标: navigation.md
   - 前端模板: frontend.md
   - 主题开发: theme-development.md
@@ -64,7 +67,13 @@ markdown_extensions:
 plugins:
   - search
 
+extra_css:
+  - assets/custom.css
+
 extra:
   social:
     - icon: fontawesome/brands/github
       link: https://github.com/usxs/mote
+    - icon: material/home
+      link: https://www.mote.blog/
+      name: 返回官网

@@ -41,3 +41,10 @@ coverage.out
 
 # MkDocs build output
 /site/
+
+# Local software copyright application materials (may contain personal info in future edits)
+/软著申请材料/
+
+# Official website build output and local docs tooling
+/.www-build/
+/.venv-www/

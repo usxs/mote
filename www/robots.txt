@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://www.mote.blog/sitemap.xml
+Sitemap: https://www.mote.blog/docs/sitemap.xml

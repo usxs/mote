@@ -1,0 +1,547 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mote — 轻量的自托管站点，用于博客、瞬间和书签导航</title>
+  <meta name="description" content="Mote 是轻量的自托管站点，用于博客文章、瞬间和书签导航。单个 Go 二进制，默认 SQLite，可选 MySQL，Markdown 在服务端渲染，前端零构建。">
+  <link rel="canonical" href="https://www.mote.blog/">
+  <link rel="alternate" hreflang="zh-Hans" href="https://www.mote.blog/">
+  <link rel="alternate" hreflang="en" href="https://www.mote.blog/en/">
+  <link rel="alternate" hreflang="x-default" href="https://www.mote.blog/">
+  <meta name="theme-color" content="#f7f3ea">
+  <meta property="og:title" content="Mote — 一个可以认真写博客、随手发瞬间、顺手收藏链接的轻量自托管站点">
+  <meta property="og:description" content="单个 Go 二进制，默认 SQLite，可选 MySQL，Markdown 服务端渲染，前端零构建。">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://www.mote.blog/">
+  <meta property="og:image" content="https://www.mote.blog/og.png">
+  <meta property="og:locale" content="zh_CN">
+  <meta property="og:site_name" content="Mote">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Mote — 轻量的自托管站点">
+  <meta name="twitter:description" content="博客文章、瞬间和书签导航，单个 Go 二进制，前端零构建。">
+  <meta name="twitter:image" content="https://www.mote.blog/og.png">
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('mote.theme');
+        var theme = saved === 'light' || saved === 'dark' ? saved : null;
+        if (theme) document.documentElement.setAttribute('data-theme', theme);
+        var dark = theme ? theme === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches;
+        var meta = document.querySelector('meta[name="theme-color"]');
+        if (meta) meta.setAttribute('content', dark ? '#141411' : '#f7f3ea');
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="icon" href="./favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="./favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="apple-touch-icon" href="./apple-touch-icon.png">
+  <link rel="preload" as="image" href="assets/img/home.webp" type="image/webp" fetchpriority="high">
+  <link rel="stylesheet" href="assets/site.css">
+  <script src="assets/site.js" defer></script>
+  <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "SoftwareApplication",
+      "name": "Mote",
+      "description": "轻量的自托管站点，用于博客文章、瞬间和书签导航。单个 Go 二进制，默认 SQLite，Markdown 服务端渲染，前端零构建。",
+      "url": "https://www.mote.blog/",
+      "license": "MIT",
+      "downloadUrl": "https://github.com/usxs/mote/releases",
+      "sameAs": "https://github.com/usxs/mote",
+      "applicationCategory": "WebApplication",
+      "operatingSystem": "Linux, macOS, Windows"
+    }
+  </script>
+</head>
+<body>
+  <a class="skip-link" href="#main">跳到主要内容</a>
+
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="./" aria-label="Mote 首页">
+        <img src="./favicon.svg" width="28" height="28" alt="Mote" loading="lazy" decoding="async">
+        <span>Mote</span>
+      </a>
+
+      <nav class="site-nav" aria-label="主导航">
+        <a href="#features">特性</a>
+        <a href="#admin">后台</a>
+        <a href="#demo">演示站</a>
+        <a href="#deploy">部署</a>
+        <a href="#app">App</a>
+        <a href="/docs/" target="_blank" rel="noopener">文档</a>
+      </nav>
+
+      <div class="header-actions">
+        <a class="control lang-switch" href="./en/" hreflang="en" lang="en" aria-label="Switch to English">EN</a>
+        <button class="control theme-toggle" type="button" data-theme-toggle aria-label="切换到深色" data-label-light="切换到浅色" data-label-dark="切换到深色">
+          <svg class="icon icon-moon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M21 12.8A8.5 8.5 0 1 1 11.2 3a6.5 6.5 0 0 0 9.8 9.8Z"/></svg>
+          <svg class="icon icon-sun" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
+        </button>
+        <a class="control github-link" href="https://github.com/usxs/mote" target="_blank" rel="noopener" aria-label="GitHub 仓库 usxs/mote">
+          <svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.4 5.4 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4"/><path d="M9 18c-4.51 2-5-2-7-2"/></svg>
+          <span class="github-stars" data-github-stars hidden></span>
+        </a>
+        <details class="mobile-menu">
+          <summary class="control menu-btn" aria-label="菜单">
+            <svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+            <span class="menu-label">菜单</span>
+          </summary>
+          <nav class="mobile-panel" aria-label="移动端导航">
+            <a href="#features">特性</a>
+            <a href="#admin">后台</a>
+            <a href="#demo">演示站</a>
+            <a href="#deploy">部署</a>
+            <a href="#app">App</a>
+            <a href="/docs/" target="_blank" rel="noopener">文档</a>
+          </nav>
+        </details>
+      </div>
+    </div>
+  </header>
+
+  <main id="main" tabindex="-1">
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="wrap">
+        <div class="hero-inner">
+          <a class="release-badge" href="https://github.com/usxs/mote/blob/main/CHANGELOG.md" target="_blank" rel="noopener"><span class="release-version" data-github-version hidden></span><span>查看更新</span></a>
+          <h1 id="hero-title">一个可以认真写<span class="nowrap">博客</span>、随手发<span class="nowrap">瞬间</span>、顺手<span class="nowrap">收藏</span><span class="nowrap">链接</span><wbr>的<span class="nowrap">轻量自托管</span><span class="nowrap">站点</span>。</h1>
+          <p class="hero-desc">Mote 是单二进制、零构建前端的内容系统：后端使用 Go，默认 SQLite，在服务端渲染 Markdown。下载一个文件或启动一个容器，完成网页向导，就可以开始写。</p>
+          <div class="button-row hero-actions">
+            <a class="btn btn-primary" href="#deploy">立即部署</a>
+            <a class="btn btn-secondary" href="https://demo.mote.blog" target="_blank" rel="noopener">进入演示站</a>
+          </div>
+        </div>
+        <figure class="frame hero-frame">
+          <img src="assets/img/home.webp" width="800" height="500" alt="Mote 默认主题首页，展示站点标题、文章列表和导航。" loading="eager" fetchpriority="high" decoding="async">
+        </figure>
+      </div>
+    </section>
+
+    <section class="stats" aria-label="关键数字">
+      <div class="wrap stats-grid">
+        <div class="stat-item">
+          <p class="stat-number"><span class="stat-value">1</span><span class="stat-unit">个二进制</span></p>
+          <p class="stat-label">下载后直接运行</p>
+        </div>
+        <div class="stat-item">
+          <p class="stat-number"><span class="stat-value">0</span><span class="stat-unit">构建步骤</span></p>
+          <p class="stat-label">前端不需要打包</p>
+        </div>
+        <div class="stat-item">
+          <p class="stat-number"><span class="stat-value">0</span><span class="stat-unit">CDN 依赖</span></p>
+          <p class="stat-label">不加载外部脚本、字体或资源</p>
+        </div>
+        <div class="stat-item">
+          <p class="stat-number"><span class="stat-value">5</span><span class="stat-unit">个平台</span></p>
+          <p class="stat-label">Linux、macOS、Windows 共 5 种构建</p>
+        </div>
+        <div class="stat-item">
+          <p class="stat-number"><span class="stat-value">2</span><span class="stat-unit">种数据库</span></p>
+          <p class="stat-label">SQLite，可选 MySQL</p>
+        </div>
+        <div class="stat-item">
+          <p class="stat-number"><span class="stat-value">2</span><span class="stat-unit">种界面语言</span></p>
+          <p class="stat-label">中文与英文</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="scenes" aria-labelledby="scenes-title">
+      <div class="wrap">
+        <h2 id="scenes-title">文章、瞬间、书签，一个站点装下</h2>
+        <div class="grid-3">
+          <article class="card scene-card">
+            <figure class="frame"><img src="assets/img/post.webp" width="720" height="450" alt="文章页，包含标题、日期、正文插图和排版后的文字。" loading="lazy" decoding="async"></figure>
+            <h3>文章</h3>
+            <p>用 Markdown 写作，支持草稿、置顶、定时发布和整篇加密。上传的图片自动生成响应式 WebP。</p>
+          </article>
+          <article class="card scene-card">
+            <figure class="frame"><img src="assets/img/moments.webp" width="720" height="450" alt="瞬间页面的时间线，展示带图片的短内容。" loading="lazy" decoding="async"></figure>
+            <h3>瞬间</h3>
+            <p>随手发一条短内容，可以带图片，支持评论和匿名点赞，按时间线展示。</p>
+          </article>
+          <article class="card scene-card">
+            <figure class="frame"><img src="assets/img/links.webp" width="720" height="450" alt="导航页，按分组展示常用站点链接。" loading="lazy" decoding="async"></figure>
+            <h3>书签导航</h3>
+            <p>把常用站点整理成可分组的导航页。友链通过前台表单申请，在后台审核。</p>
+          </article>
+        </div>
+        <p class="section-note">友链、站点监测、数据统计等模块可以在后台单独关闭，关闭后前台不留下入口。</p>
+      </div>
+    </section>
+
+    <section class="section" id="admin" aria-labelledby="admin-title">
+      <div class="wrap">
+        <h2 id="admin-title">后台一览</h2>
+        <div class="tabs tour" data-tabs>
+          <div class="tablist" role="tablist" aria-label="后台功能">
+            <button class="tab" type="button" role="tab" id="tab-admin-dashboard" aria-controls="panel-admin-dashboard" aria-selected="true" tabindex="0">仪表盘</button>
+            <button class="tab" type="button" role="tab" id="tab-admin-editor" aria-controls="panel-admin-editor" aria-selected="false" tabindex="-1">Markdown 编辑器</button>
+            <button class="tab" type="button" role="tab" id="tab-admin-media" aria-controls="panel-admin-media" aria-selected="false" tabindex="-1">媒体库</button>
+            <button class="tab" type="button" role="tab" id="tab-admin-comments" aria-controls="panel-admin-comments" aria-selected="false" tabindex="-1">评论</button>
+            <button class="tab" type="button" role="tab" id="tab-admin-themes" aria-controls="panel-admin-themes" aria-selected="false" tabindex="-1">主题与模块</button>
+            <button class="tab" type="button" role="tab" id="tab-admin-security" aria-controls="panel-admin-security" aria-selected="false" tabindex="-1">安全设置</button>
+          </div>
+          <div class="tab-panels">
+            <div class="tab-panel" role="tabpanel" id="panel-admin-dashboard" aria-labelledby="tab-admin-dashboard" tabindex="0">
+              <figure class="frame"><img src="assets/img/admin-dashboard.webp" width="720" height="450" alt="Mote 管理后台仪表盘，展示文章、草稿、瞬间、评论和媒体数量，以及系统信息。" loading="lazy" decoding="async"></figure>
+              <p class="tab-desc">文章、草稿、瞬间、评论、媒体的数量一览，快捷入口直达写作和上传。</p>
+            </div>
+            <div class="tab-panel" role="tabpanel" id="panel-admin-editor" aria-labelledby="tab-admin-editor" tabindex="0" hidden>
+              <figure class="frame"><img src="assets/img/admin-editor.webp" width="720" height="450" alt="Mote 后台 Markdown 编辑器，包含写作区、预览区和格式工具栏。" loading="lazy" decoding="async"></figure>
+              <p class="tab-desc">写作、预览、对照三种视图，带格式工具栏和快捷键。拖拽或粘贴即可上传图片。</p>
+            </div>
+            <div class="tab-panel" role="tabpanel" id="panel-admin-media" aria-labelledby="tab-admin-media" tabindex="0" hidden>
+              <figure class="frame"><img src="assets/img/admin-media.webp" width="720" height="450" alt="Mote 后台媒体库，以网格展示上传的图片。" loading="lazy" decoding="async"></figure>
+              <p class="tab-desc">上传后自动生成 320、640、1280、2560 宽的 WebP 变体，可以复制直链或 Markdown。</p>
+            </div>
+            <div class="tab-panel" role="tabpanel" id="panel-admin-comments" aria-labelledby="tab-admin-comments" tabindex="0" hidden>
+              <figure class="frame"><img src="assets/img/admin-comments.webp" width="720" height="450" alt="Mote 后台评论管理页面，列出评论并显示审核操作。" loading="lazy" decoding="async"></figure>
+              <p class="tab-desc">审核、回复、IP 黑名单和昵称拦截。新评论可以通过邮件或 Bark 通知。</p>
+            </div>
+            <div class="tab-panel" role="tabpanel" id="panel-admin-themes" aria-labelledby="tab-admin-themes" tabindex="0" hidden>
+              <figure class="frame"><img src="assets/img/admin-themes.webp" width="720" height="450" alt="Mote 后台主题与模块页面，展示主题管理和模块开关。" loading="lazy" decoding="async"></figure>
+              <p class="tab-desc">上传 zip 安装主题，即时切换。友链、探针、站点监测、数据统计可以单独开关。</p>
+            </div>
+            <div class="tab-panel" role="tabpanel" id="panel-admin-security" aria-labelledby="tab-admin-security" tabindex="0" hidden>
+              <figure class="frame"><img src="assets/img/admin-security.webp" width="720" height="450" alt="Mote 后台安全设置页面，包含两步验证、通行密钥和 API Key 设置。" loading="lazy" decoding="async"></figure>
+              <p class="tab-desc">两步验证、通行密钥、API Key 作用域，以及可以自定义的管理员入口。</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="features" aria-labelledby="features-title">
+      <div class="wrap">
+        <h2 id="features-title">为什么选 Mote</h2>
+        <div class="grid-3">
+          <article class="card feature-card">
+            <span class="icon-box"><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8M8 17h5"/></svg></span>
+            <h3>单个文件，零构建</h3>
+            <p>一个二进制或一个容器就能运行。前端没有框架、没有打包、没有 CDN。</p>
+          </article>
+          <article class="card feature-card">
+            <span class="icon-box"><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></svg></span>
+            <h3>数据在自己手里</h3>
+            <p>默认使用 SQLite，一个数据目录装下全部内容和媒体。后台可以备份和恢复。</p>
+          </article>
+          <article class="card feature-card">
+            <span class="icon-box"><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg></span>
+            <h3>同源单域名</h3>
+            <p>页面、后台、API、媒体和 RSS 由同一个进程提供，不需要跨域配置。</p>
+          </article>
+          <article class="card feature-card">
+            <span class="icon-box"><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg></span>
+            <h3>为阅读和搜索而做</h3>
+            <p>Markdown 在服务端渲染，每页都有独立 meta、Open Graph 和结构化数据，自动生成 sitemap 和 RSS。中文可以按子串搜索。</p>
+          </article>
+          <article class="card feature-card">
+            <span class="icon-box"><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 22s8-3.6 8-10V5l-8-3-8 3v7c0 6.4 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg></span>
+            <h3>默认安全</h3>
+            <p>bcrypt、CSRF 校验、登录限流、两步验证、通行密钥，以及可以自定义的管理员入口。</p>
+          </article>
+          <article class="card feature-card">
+            <span class="icon-box"><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></svg></span>
+            <h3>随手可改</h3>
+            <p>中英双语界面，主题即时切换，模块按需开关。</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section demo" id="demo" aria-labelledby="demo-title">
+      <div class="wrap">
+        <h2 id="demo-title">先试试，再决定</h2>
+        <div class="split demo-split">
+          <div class="split-copy">
+            <div class="demo-group">
+              <h3>可以体验</h3>
+              <ul class="check-list">
+                <li><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg><span>登录</span></li>
+                <li><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg><span>写文章、页面和瞬间</span></li>
+                <li><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg><span>管理分类与标签</span></li>
+                <li><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg><span>发表评论</span></li>
+                <li><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg><span>上传图片</span></li>
+                <li><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg><span>添加通行密钥</span></li>
+              </ul>
+            </div>
+            <div class="demo-group">
+              <h3>只读限制</h3>
+              <ul class="chips">
+                <li>修改密码</li>
+                <li>两步验证</li>
+                <li>API Key</li>
+                <li>备份与恢复</li>
+                <li>通知设置</li>
+                <li>菜单</li>
+                <li>模块</li>
+                <li>站点设置</li>
+                <li>主题安装与切换</li>
+              </ul>
+            </div>
+            <div class="demo-group">
+              <h3>访问方式</h3>
+              <div class="access-list">
+                <div class="access-row">
+                  <span class="access-label">地址</span>
+                  <code class="access-value">https://demo.mote.blog</code>
+                  <button class="copy-btn" type="button" data-copy-text="https://demo.mote.blog" data-copied-label="已复制" aria-label="复制演示站地址">
+                    <svg class="icon icon-copy" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                    <svg class="icon icon-check" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg>
+                  </button>
+                  <span class="sr-only copy-status" aria-live="polite"></span>
+                </div>
+                <div class="access-row">
+                  <span class="access-label">账号</span>
+                  <code class="access-value">admin</code>
+                  <button class="copy-btn" type="button" data-copy-text="admin" data-copied-label="已复制" aria-label="复制演示账号">
+                    <svg class="icon icon-copy" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                    <svg class="icon icon-check" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg>
+                  </button>
+                  <span class="sr-only copy-status" aria-live="polite"></span>
+                </div>
+                <div class="access-row">
+                  <span class="access-label">密码</span>
+                  <code class="access-value">Hn88ckr5Cb</code>
+                  <button class="copy-btn" type="button" data-copy-text="Hn88ckr5Cb" data-copied-label="已复制" aria-label="复制演示密码">
+                    <svg class="icon icon-copy" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                    <svg class="icon icon-check" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg>
+                  </button>
+                  <span class="sr-only copy-status" aria-live="polite"></span>
+                </div>
+              </div>
+            </div>
+            <div class="callout">
+              <svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
+              <p>演示数据每小时整点重置。演示站不是安全沙箱，请勿上传隐私内容。</p>
+            </div>
+            <div class="button-row">
+              <a class="btn btn-primary" href="https://demo.mote.blog" target="_blank" rel="noopener">进入演示站</a>
+            </div>
+          </div>
+          <figure class="frame demo-frame">
+            <img src="assets/img/admin-dashboard.webp" width="720" height="450" alt="Mote 后台仪表盘页面，展示内容数量、快捷入口和系统信息。" loading="lazy" decoding="async">
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="deploy" aria-labelledby="deploy-title">
+      <div class="wrap">
+        <h2 id="deploy-title">三步开始</h2>
+        <div class="steps">
+          <div class="step">
+            <h3 class="step-title"><span class="step-tag">第一步</span>运行 Mote</h3>
+            <div class="tabs deploy-tabs" data-tabs>
+              <div class="tablist" role="tablist" aria-label="运行方式">
+                <button class="tab" type="button" role="tab" id="tab-deploy-docker" aria-controls="panel-deploy-docker" aria-selected="true" tabindex="0">Docker</button>
+                <button class="tab" type="button" role="tab" id="tab-deploy-linux" aria-controls="panel-deploy-linux" aria-selected="false" tabindex="-1">Linux 一键安装</button>
+                <button class="tab" type="button" role="tab" id="tab-deploy-binary" aria-controls="panel-deploy-binary" aria-selected="false" tabindex="-1">二进制</button>
+              </div>
+              <div class="tab-panels">
+                <div class="tab-panel" role="tabpanel" id="panel-deploy-docker" aria-labelledby="tab-deploy-docker" tabindex="0">
+                  <div class="code-block">
+                    <pre tabindex="0" aria-label="Docker 运行命令"><code id="code-docker">docker run -d --name mote \
+  -p 8787:8787 \
+  -v mote-data:/data \
+  -e TZ=Asia/Shanghai \
+  ghcr.io/usxs/mote:latest</code></pre>
+                    <button class="copy-btn code-copy" type="button" data-copy-target="code-docker" data-copied-label="已复制" aria-label="复制 Docker 命令">
+                      <svg class="icon icon-copy" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                      <svg class="icon icon-check" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg>
+                    </button>
+                    <span class="sr-only copy-status" aria-live="polite"></span>
+                  </div>
+                </div>
+                <div class="tab-panel" role="tabpanel" id="panel-deploy-linux" aria-labelledby="tab-deploy-linux" tabindex="0" hidden>
+                  <div class="code-block">
+                    <pre tabindex="0" aria-label="Linux 一键安装命令"><code id="code-linux">curl -fsSL https://raw.githubusercontent.com/usxs/mote/main/scripts/install.sh -o /tmp/mote-install.sh &amp;&amp; sudo bash /tmp/mote-install.sh</code></pre>
+                    <button class="copy-btn code-copy" type="button" data-copy-target="code-linux" data-copied-label="已复制" aria-label="复制 Linux 安装命令">
+                      <svg class="icon icon-copy" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                      <svg class="icon icon-check" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg>
+                    </button>
+                    <span class="sr-only copy-status" aria-live="polite"></span>
+                  </div>
+                </div>
+                <div class="tab-panel" role="tabpanel" id="panel-deploy-binary" aria-labelledby="tab-deploy-binary" tabindex="0" hidden>
+                  <div class="code-block">
+                    <pre tabindex="0" aria-label="二进制运行命令"><code id="code-binary">chmod +x mote-linux-amd64
+MOTE_DATA_DIR=./data ./mote-linux-amd64</code></pre>
+                    <button class="copy-btn code-copy" type="button" data-copy-target="code-binary" data-copied-label="已复制" aria-label="复制二进制运行命令">
+                      <svg class="icon icon-copy" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                      <svg class="icon icon-check" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg>
+                    </button>
+                    <span class="sr-only copy-status" aria-live="polite"></span>
+                  </div>
+                  <p class="code-note">先到 <a class="text-link" href="https://github.com/usxs/mote/releases" target="_blank" rel="noopener">Releases</a> 下载对应平台的文件。</p>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="step">
+            <h3 class="step-title"><span class="step-tag">第二步</span>完成向导</h3>
+            <p class="step-desc">打开 <code>http://localhost:8787/</code>，按向导填写站点、数据库和管理员。</p>
+          </div>
+
+          <div class="step">
+            <h3 class="step-title"><span class="step-tag">第三步</span>开始写作</h3>
+            <p class="step-desc">打开 <code>/admin/</code> 写第一篇文章。建议在安全设置中开启两步验证。</p>
+          </div>
+        </div>
+
+        <div class="help-grid">
+          <div class="info-panel">
+            <h3>需要域名和 HTTPS？</h3>
+            <p>可以用 Nginx 反向代理或 Cloudflare Tunnel，详见<a class="text-link" href="/docs/deployment/">部署指南</a>。</p>
+          </div>
+          <div class="info-panel">
+            <h3>升级与备份</h3>
+            <p>保留数据目录即可，详见<a class="text-link" href="/docs/faq/">常见问题</a>。</p>
+          </div>
+        </div>
+
+        <div class="button-row section-actions">
+          <a class="btn btn-primary" href="/docs/">阅读完整文档</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="section app" id="app" aria-labelledby="app-title">
+      <div class="wrap">
+        <h2 id="app-title">在手机上管理站点</h2>
+        <div class="split app-split">
+          <div class="app-shots">
+            <figure class="frame app-shot">
+              <img src="assets/img/app-android-dashboard.webp" width="375" height="666" alt="Mote Android App 仪表盘界面，展示站点内容概览。" loading="lazy" decoding="async">
+            </figure>
+            <figure class="frame app-shot">
+              <img src="assets/img/app-editor.webp" width="375" height="815" alt="Mote App 的 Markdown 编辑器界面，包含编辑区与预览。" loading="lazy" decoding="async">
+            </figure>
+            <figure class="frame app-shot">
+              <img src="assets/img/app-android-moments.webp" width="375" height="666" alt="Mote Android App 瞬间列表界面，展示已发布的短内容。" loading="lazy" decoding="async">
+            </figure>
+          </div>
+          <div class="split-copy">
+            <div class="app-group">
+              <h3>平台</h3>
+              <ul class="plain-list">
+                <li>iPhone（iOS 17 以上）</li>
+                <li>iPad（iPadOS 17 以上）</li>
+                <li>Android（8.0 以上）</li>
+                <li>折叠屏按宽度自适应</li>
+              </ul>
+            </div>
+            <div class="app-group">
+              <h3>功能</h3>
+              <p>扫码绑定、仪表盘、Markdown 编辑与预览、瞬间发布、评论审核与回复、媒体库、页面与导航管理。</p>
+            </div>
+            <p class="status-pill">当前为 0.3.7 全平台 Beta。</p>
+            <div class="button-row app-actions">
+              <a class="btn btn-primary" href="https://github.com/usxs/mote-app/releases/latest" target="_blank" rel="noopener">Android APK</a>
+              <span class="ios-group">
+                <a class="btn btn-secondary" href="https://github.com/usxs/mote-app/releases/latest" target="_blank" rel="noopener">iOS IPA</a>
+                <span class="hint">未签名，需要自行重签</span>
+              </span>
+            </div>
+            <p class="app-source"><a class="text-link" href="https://github.com/usxs/mote-app" target="_blank" rel="noopener">查看源码</a></p>
+            <div class="callout">
+              <svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 22s8-3.6 8-10V5l-8-3-8 3v7c0 6.4 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+              <p>绑定二维码等同于管理员凭证，请勿分享或截图保存。</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="github" aria-labelledby="github-title">
+      <div class="wrap">
+        <h2 id="github-title">开源，持续更新</h2>
+        <div class="card github-card">
+          <div class="github-main">
+            <h3 class="repo-name">usxs/mote</h3>
+            <p class="repo-desc">Mote 是轻量的自托管站点，采用 MIT 许可证，署名 usxs。</p>
+            <ul class="link-list">
+              <li><a class="text-link" href="https://github.com/usxs/mote/releases" target="_blank" rel="noopener">Releases</a></li>
+              <li><a class="text-link" href="https://github.com/usxs/mote/blob/main/CHANGELOG.md" target="_blank" rel="noopener">更新日志</a></li>
+              <li><a class="text-link" href="https://github.com/usxs/mote/issues" target="_blank" rel="noopener">Issues</a></li>
+              <li><a class="text-link" href="https://github.com/usxs/mote/blob/main/LICENSE" target="_blank" rel="noopener">MIT License</a></li>
+            </ul>
+          </div>
+          <div class="repo-stats" data-github-stats hidden>
+            <div class="repo-stat" data-stat="stars" hidden>
+              <p class="stat-value" data-github-stars></p>
+              <p class="stat-label">Star 数</p>
+            </div>
+            <div class="repo-stat" data-stat="version" hidden>
+              <p class="stat-value" data-github-version></p>
+              <p class="stat-label">最新版本</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section cta" id="cta" aria-labelledby="cta-title">
+      <div class="wrap cta-inner">
+        <h2 id="cta-title">准备好开始了吗？</h2>
+        <p class="cta-desc">跟着文档几分钟就能跑起来，也可以先到演示站看看。</p>
+        <div class="button-row cta-actions">
+          <a class="btn btn-primary" href="/docs/quickstart/">阅读部署文档</a>
+          <a class="btn btn-secondary" href="https://demo.mote.blog" target="_blank" rel="noopener">进入演示站</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <div class="footer-grid">
+        <div class="footer-brand">
+          <a class="brand" href="./" aria-label="Mote 首页">
+            <img src="./favicon.svg" width="28" height="28" alt="Mote" loading="lazy" decoding="async">
+            <span>Mote</span>
+          </a>
+          <p>轻量的自托管站点，用于博客文章、瞬间和书签导航。</p>
+        </div>
+        <nav class="footer-col" aria-label="产品">
+          <h3>产品</h3>
+          <ul>
+            <li><a href="#features">特性</a></li>
+            <li><a href="#admin">后台</a></li>
+            <li><a href="#demo">演示站</a></li>
+            <li><a href="#deploy">部署</a></li>
+            <li><a href="#app">App</a></li>
+          </ul>
+        </nav>
+        <nav class="footer-col" aria-label="资源">
+          <h3>资源</h3>
+          <ul>
+            <li><a href="/docs/">文档</a></li>
+            <li><a href="/docs/quickstart/">快速开始</a></li>
+            <li><a href="/docs/deployment/">部署指南</a></li>
+            <li><a href="https://github.com/usxs/mote/blob/main/CHANGELOG.md" target="_blank" rel="noopener">更新日志</a></li>
+            <li><a href="https://github.com/usxs/mote/blob/main/api/openapi.yaml" target="_blank" rel="noopener">API 契约</a></li>
+          </ul>
+        </nav>
+        <nav class="footer-col" aria-label="开源">
+          <h3>开源</h3>
+          <ul>
+            <li><a href="https://github.com/usxs/mote" target="_blank" rel="noopener">GitHub</a></li>
+            <li><a href="https://github.com/usxs/mote/releases" target="_blank" rel="noopener">Releases</a></li>
+            <li><a href="https://github.com/usxs/mote/issues" target="_blank" rel="noopener">Issues</a></li>
+            <li><a href="https://github.com/usxs/mote-app" target="_blank" rel="noopener">mote-app</a></li>
+          </ul>
+        </nav>
+      </div>
+      <div class="footer-bottom">
+        <p>© 2026 usxs · MIT License</p>
+        <a class="footer-lang" href="./en/" hreflang="en" lang="en" aria-label="Switch to English">EN</a>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

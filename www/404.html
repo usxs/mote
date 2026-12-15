@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <base href="/">
+  <title>页面不存在 · Page not found · Mote</title>
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#f7f3ea">
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem('mote.theme');
+        if (t === 'light' || t === 'dark') {
+          document.documentElement.setAttribute('data-theme', t);
+          document.querySelector('meta[name="theme-color"]').setAttribute('content', t === 'dark' ? '#141411' : '#f7f3ea');
+        }
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="icon" href="./favicon.svg" type="image/svg+xml">
+  <link rel="alternate icon" href="favicon-32.png" type="image/png">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="stylesheet" href="assets/site.css">
+  <style>
+    .not-found { display: grid; min-height: 100vh; place-items: center; padding: 64px 20px; text-align: center; }
+    .not-found-inner { max-width: 560px; }
+    .not-found img { width: 56px; height: 56px; margin: 0 auto 24px; border-radius: 12px; }
+    .not-found h1 { margin: 0 0 16px; font-size: 32px; line-height: 1.25; }
+    .not-found p { margin: 0 0 32px; color: var(--muted); }
+    .not-found-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 16px; }
+  </style>
+</head>
+<body>
+  <main id="main" class="not-found">
+    <div class="not-found-inner">
+      <img src="./favicon.svg" width="56" height="56" alt="Mote" loading="lazy" decoding="async">
+      <h1>页面不存在</h1>
+      <p>Page not found</p>
+      <div class="not-found-actions">
+        <a class="btn btn-primary" href="./">返回首页</a>
+        <a class="btn btn-secondary" href="./en/" lang="en">English home</a>
+      </div>
+    </div>
+  </main>
+</body>
+</html>
