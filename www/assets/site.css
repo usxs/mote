@@ -948,12 +948,26 @@ p:last-child {
   line-height: 1.5;
 }
 
+.access-row-link {
+  grid-template-columns: auto minmax(0, 1fr);
+}
+
 .access-value {
   overflow-wrap: anywhere;
   color: var(--text);
   font-family: var(--font-mono);
   font-size: 13px;
   line-height: 1.6;
+}
+
+.access-value.access-link {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.access-value.access-link:hover {
+  color: var(--accent-strong);
 }
 
 .callout {
