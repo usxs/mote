@@ -584,9 +584,20 @@ p:last-child {
   margin: 0 0 24px;
 }
 
+.hero-phrase {
+  display: contents;
+}
+
 @media (min-width: 640px) {
   .hero h1 {
     word-break: keep-all;
+  }
+}
+
+@media (max-width: 639px) {
+  .hero-phrase {
+    display: inline-block;
+    max-width: 100%;
   }
 }
 
