@@ -937,6 +937,7 @@ export async function settingsPage({ ctx, query }) {
       tag_per_page: Number(site.tag_per_page) || 10,
       slug_strategy: slugStrategy.value,
       default_cover: Boolean(site.default_cover),
+      hero_enabled: Boolean(site.hero_enabled),
       timezone: timezone.input.value.trim(),
       blocked_ips: blockedIPsInput.value.trim(),
       seo: {

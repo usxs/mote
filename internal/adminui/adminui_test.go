@@ -117,6 +117,30 @@ func TestSettingsTabsStayOnPageAfterReload(t *testing.T) {
 	}
 }
 
+func TestSitePayloadPreservesThemeOwnedFields(t *testing.T) {
+	system := readStatic(t, "assets/js/system.js")
+	start := strings.Index(system, "function sitePayload() {")
+	if start < 0 {
+		t.Fatal("system.js missing sitePayload")
+	}
+	end := strings.Index(system[start:], "\n  }")
+	if end < 0 {
+		t.Fatal("system.js sitePayload body not terminated")
+	}
+	body := system[start : start+end]
+	for _, fragment := range []string{
+		"footer: site.footer || ''",
+		"copyright: site.copyright || ''",
+		"icp: site.icp || ''",
+		"default_cover: Boolean(site.default_cover)",
+		"hero_enabled: Boolean(site.hero_enabled)",
+	} {
+		if !strings.Contains(body, fragment) {
+			t.Errorf("sitePayload would reset theme-owned field %q", fragment)
+		}
+	}
+}
+
 func TestSystemSettingsGrid(t *testing.T) {
 	system := readStatic(t, "assets/js/system.js")
 	if !strings.Contains(system, `const systemGrid = h('div', { class: 'settings-grid' });`) {

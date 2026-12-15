@@ -2525,6 +2525,15 @@
     var brand = document.querySelector('.site-header .brand');
     if (!hero || !brand) { resetHeroNavState(); return; }
 
+    var staticInner = hero.querySelector('.home-hero-inner');
+    if (staticInner) {
+      var staticLogo = staticInner.querySelector('.home-hero-logo');
+      if (staticLogo) {
+        staticLogo.setAttribute('tabindex', '-1');
+        staticLogo.setAttribute('aria-hidden', 'true');
+      }
+    }
+
     var mark = brand.querySelector('.brand-mark');
     var logoWrap = brand.querySelector('.brand-logo');
     var name = brand.querySelector('.brand-name');
@@ -2649,7 +2658,15 @@
     logoEl.setAttribute('aria-label', '查看全部文章');
     logoEl.addEventListener('click', function (event) {
       event.stopPropagation();
-      navigateTo('/', { homeList: true });
+      var posts = document.getElementById('home-posts');
+      if (posts) {
+        posts.scrollIntoView({
+          behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+          block: 'start'
+        });
+      } else {
+        window.scrollTo({ top: 0, behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
+      }
     });
     root.addEventListener('click', function () {
       window.scrollTo({ top: 0, behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
@@ -2787,6 +2804,46 @@
     updateHeaderState();
     window.addEventListener('scroll', requestScrollFrame, { passive: true });
     window.addEventListener('resize', onHeroResize, { passive: true });
+  }
+
+  // The server renders the hero once for first-paint crawlers and no-JS
+  // visitors. Here we either take over with the scroll morph or drop the hero
+  // for returning visitors so the article list starts at the top immediately.
+  function initServerHero() {
+    var hero = document.getElementById('home-hero');
+    if (!hero || state.heroSeen) {
+      clearHeroMorph();
+      if (hero && hero.parentNode) hero.parentNode.removeChild(hero);
+      document.body.classList.remove(
+        'has-hero', 'hero-motion', 'hero-done', 'hero-nav', 'hero-static', 'hero-pending'
+      );
+      document.documentElement.classList.remove('hero-first-pending');
+      rememberHeroSeen();
+      return;
+    }
+    document.body.classList.remove('hero-pending');
+    document.documentElement.classList.remove('hero-first-pending');
+    if (prefersReducedMotion() || document.documentElement.classList.contains('hero-reduced')) {
+      clearHeroMorph();
+      document.documentElement.classList.add('hero-reduced', 'hero-static');
+      document.body.classList.add('hero-static');
+      document.body.classList.remove('hero-motion', 'hero-done', 'hero-nav');
+      rememberHeroSeen();
+      return;
+    }
+    document.documentElement.classList.remove('hero-static');
+    document.body.classList.add('has-hero');
+    document.body.classList.remove('hero-static');
+    mountHeroMorph();
+    if (!heroMorph) {
+      // Mount failed (for example a malformed custom header): keep the visible
+      // static hero instead of leaving the real header brand hidden.
+      document.documentElement.classList.add('hero-static');
+      document.body.classList.add('hero-static');
+      document.body.classList.remove('hero-motion', 'hero-done', 'hero-nav');
+      resetHeroNavState();
+    }
+    rememberHeroSeen();
   }
 
   /* ---------- 文章页 ---------- */
@@ -5794,6 +5851,7 @@
     setupTheme();
     setupMenu();
     setupScrollEffects();
+    initServerHero();
     window.addEventListener('online', function () {
       clearOffline();
       hideOfflineNotice();

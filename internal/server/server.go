@@ -804,6 +804,9 @@ func (s *Server) handleFrontend(w http.ResponseWriter, r *http.Request) {
 		data = injectSEO(data, sc.Language, s.seoHead(view, sc))
 		data = injectMain(data, main)
 		data = injectBranding(data, sc)
+		if s.showHomeHero(r, sc) {
+			data = bytes.Replace(data, []byte("<body>"), []byte(`<body class="has-hero">`), 1)
+		}
 		data = injectMenu(data, s.visibleMenu())
 	}
 	_, _ = w.Write(data)

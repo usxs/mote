@@ -16,6 +16,17 @@
     // Apply stored theme and site branding before first paint to avoid a
     // colour flash and a flash of the default product name.
     (function () {
+      document.documentElement.classList.add('js');
+      try {
+        if (localStorage.getItem('mote.hero.seen') === '1') {
+          document.documentElement.classList.add('hero-seen');
+        }
+      } catch (e) { /* storage can be unavailable */ }
+      try {
+        if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+          document.documentElement.classList.add('hero-reduced');
+        }
+      } catch (e) { /* matchMedia can be unavailable */ }
       try {
         var mode = localStorage.getItem('mote.theme');
         if (mode !== 'light' && mode !== 'dark') mode = 'auto';
@@ -48,8 +59,8 @@
   <header class="site-header" id="site-header">
     <div class="container header-inner">
       <a class="brand" href="/" aria-label="返回首页">
-        <span class="brand-logo" id="brand-logo" hidden>
-          <img id="brand-logo-img" src="" alt="" width="36" height="36" decoding="async">
+        <span class="brand-logo" id="brand-logo"{{MOTE_BRAND_LOGO_ATTR}}>
+          <img id="brand-logo-img" src="{{MOTE_BRAND_LOGO_URL}}" alt="{{MOTE_SITE_TITLE}}" width="36" height="36" decoding="async">
         </span>
         <span class="brand-mark" id="brand-mark" aria-hidden="true">{{MOTE_SITE_MARK}}</span>
         <span class="brand-text">

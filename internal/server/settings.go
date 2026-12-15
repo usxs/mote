@@ -47,6 +47,7 @@ type SiteConfig struct {
 	TagPerPage             int         `json:"tag_per_page"`
 	SlugStrategy           string      `json:"slug_strategy"`
 	DefaultCover           bool        `json:"default_cover"`
+	HeroEnabled            bool        `json:"hero_enabled"`
 	Timezone               string      `json:"timezone"`
 	BlockedIPs             string      `json:"blocked_ips"`
 	Probe                  ProbeConfig `json:"probe"`
@@ -115,6 +116,7 @@ func defaultSiteConfig() SiteConfig {
 		CategoryPerPage:        10,
 		TagPerPage:             10,
 		SlugStrategy:           "title",
+		HeroEnabled:            true,
 		Language:               "zh-CN",
 		Timezone:               "Asia/Shanghai",
 		Probe:                  ProbeConfig{Provider: "cf", Label: "CF 探针"},
@@ -172,6 +174,7 @@ func (s *Server) siteSettings() (SiteConfig, error) {
 	sc.BlockedNicknames = st.Setting("site.blocked_nicknames", sc.BlockedNicknames)
 	sc.SlugStrategy = st.Setting("site.slug_strategy", sc.SlugStrategy)
 	sc.DefaultCover = boolSetting(st, "site.default_cover", sc.DefaultCover)
+	sc.HeroEnabled = boolSetting(st, "site.hero_enabled", sc.HeroEnabled)
 	sc.BlockedIPs = st.Setting("site.blocked_ips", sc.BlockedIPs)
 	for key, dst := range map[string]*int{
 		"site.posts_per_page":    &sc.PostsPerPage,
@@ -412,6 +415,7 @@ func siteSettingsMap(sc SiteConfig) map[string]string {
 		"site.tag_per_page":             strconv.Itoa(sc.TagPerPage),
 		"site.slug_strategy":            sc.SlugStrategy,
 		"site.default_cover":            boolString(sc.DefaultCover),
+		"site.hero_enabled":             boolString(sc.HeroEnabled),
 		"site.blocked_ips":              sc.BlockedIPs,
 		"site.timezone":                 sc.Timezone,
 		"site.probe":                    probeSettingsJSON(sc.Probe),

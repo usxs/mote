@@ -4238,17 +4238,33 @@ html.hero-first-pending .site-main {
   visibility: hidden;
 }
 
-body.has-hero .site-main {
+/* The server renders the hero so it is present without JavaScript. For
+   returning visitors the head script adds .hero-seen before first paint:
+   hide the hero and neutralise the body.has-hero header overrides so the
+   article list starts exactly like a normal page. */
+html.hero-seen #home-hero {
+  display: none;
+}
+
+/* Before app.js takes over, the static hero stays as the no-JS shell. Hide its
+   inner composition for motion-enabled visitors so the measured morph clone
+   can replace it without a double-text flash. */
+html.js:not(.hero-reduced):not(.hero-static) .home-hero-inner,
+html.js:not(.hero-reduced):not(.hero-static) .home-hero-scroll {
+  visibility: hidden;
+}
+
+html:not(.hero-seen) body.has-hero .site-main {
   padding-top: 0;
 }
 
-body.has-hero .site-header {
+html:not(.hero-seen) body.has-hero .site-header {
   background: transparent;
   border-bottom-color: transparent;
   box-shadow: none;
 }
 
-body.has-hero .site-header.is-scrolled {
+html:not(.hero-seen) body.has-hero .site-header.is-scrolled {
   background: color-mix(in srgb, var(--bg) 86%, transparent);
   border-bottom-color: var(--border);
   box-shadow: 0 10px 30px -26px rgba(40, 30, 18, 0.5);
@@ -4258,18 +4274,18 @@ body.has-hero .site-header.is-scrolled {
    header for backdrop blur to sample. Removing it on touch devices keeps a
    costly full-width effect out of the scroll/render pipeline. */
 @media (pointer: coarse) {
-  body.has-hero:not(.hero-done) .site-header {
+  html:not(.hero-seen) body.has-hero:not(.hero-done) .site-header {
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
 }
 
-body.has-hero .site-header .brand {
+html:not(.hero-seen) body.has-hero .site-header .brand {
   opacity: 0;
   pointer-events: none;
 }
 
-body.hero-pending .site-header .brand {
+html:not(.hero-seen) body.hero-pending .site-header .brand {
   opacity: 0;
   pointer-events: none;
   visibility: hidden;
@@ -4279,7 +4295,7 @@ body.hero-pending .site-header .brand {
 /* The clone is inked in the hero's serif face, so cross-fading it against the
    header's sans face would show two overlapping names for a few frames. Swap
    at the same measured position instead. */
-body.hero-done .site-header .brand {
+html:not(.hero-seen) body.hero-done .site-header .brand {
   opacity: 1;
   pointer-events: auto;
   visibility: visible;
@@ -4287,7 +4303,7 @@ body.hero-done .site-header .brand {
 
 /* Reduced-motion visitors get a static hero with no morph to fade from, so
    the real header brand must stay visible while the hero is on screen. */
-body.has-hero:not(.hero-motion):not(.hero-pending) .site-header .brand {
+html:not(.hero-seen) body.has-hero:not(.hero-motion):not(.hero-pending) .site-header .brand {
   opacity: 1;
   pointer-events: auto;
   visibility: visible;
@@ -4313,6 +4329,7 @@ body.hero-done .hero-morph {
   inset: 0;
   z-index: 70;
   overflow: hidden;
+  contain: layout paint style;
   color: var(--text);
   pointer-events: none;
   opacity: 1;
@@ -4540,8 +4557,8 @@ body.hero-pending .home-hero-scroll {
    controls never shift; pointer-events and tabindex keep it inert while
    hidden. */
 @media (max-width: 860px) {
-  body.has-hero.hero-motion:not(.hero-nav) .menu-toggle,
-  body.hero-pending .menu-toggle {
+  html:not(.hero-seen) body.has-hero.hero-motion:not(.hero-nav) .menu-toggle,
+  html:not(.hero-seen) body.hero-pending .menu-toggle {
     opacity: 0;
     visibility: hidden;
     pointer-events: none;

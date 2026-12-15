@@ -47,10 +47,19 @@ func injectBranding(data []byte, sc SiteConfig) []byte {
 	if title == "" {
 		title = "Mote"
 	}
+	logo := strings.TrimSpace(sc.Logo)
+	logoAttr := " hidden"
+	logoURL := ""
+	if logo != "" {
+		logoAttr = ""
+		logoURL = ssrAssetHref(logo)
+	}
 	replacer := strings.NewReplacer(
 		"{{MOTE_SITE_TITLE}}", html.EscapeString(title),
 		"{{MOTE_SITE_MARK}}", html.EscapeString(textutil.Initial(title)),
 		"{{MOTE_SITE_DESCRIPTION}}", html.EscapeString(strings.TrimSpace(sc.Description)),
+		"{{MOTE_BRAND_LOGO_ATTR}}", logoAttr,
+		"{{MOTE_BRAND_LOGO_URL}}", html.EscapeString(logoURL),
 	)
 	return []byte(replacer.Replace(string(data)))
 }
@@ -89,6 +98,49 @@ func (s *Server) renderMain(r *http.Request, view seoView, sc SiteConfig) (strin
 	}
 }
 
+func (s *Server) showHomeHero(r *http.Request, sc SiteConfig) bool {
+	return sc.HeroEnabled &&
+		!s.activeThemeIsExternal() &&
+		r.URL.Path == "/" &&
+		r.URL.RawQuery == "" &&
+		ssrPageNumber(r) == 1
+}
+
+// ssrHomeHero renders the same welcome composition as the once-per-visitor
+// client hero. It is visible without JavaScript, for reduced-motion visitors
+// and as the first paint before app.js mounts the scroll morph.
+func ssrHomeHero(sc SiteConfig) string {
+	title := strings.TrimSpace(sc.Title)
+	if title == "" {
+		title = "Mote"
+	}
+	description := strings.TrimSpace(sc.Description)
+	logo := ssrAssetHref(sc.Logo)
+	var b strings.Builder
+	b.WriteString(`<section class="home-hero" id="home-hero" aria-label="站点介绍">`)
+	b.WriteString(`<div class="home-hero-ring" aria-hidden="true"></div>`)
+	b.WriteString(`<div class="home-hero-inner">`)
+	b.WriteString(`<a class="home-hero-logo`)
+	if logo != "" {
+		b.WriteString(` home-hero-logo--image`)
+	}
+	b.WriteString(`" href="#home-posts" aria-label="查看文章列表">`)
+	if logo != "" {
+		b.WriteString(`<img src="` + ssrEscape(logo) + `" alt="` + ssrEscape(title) + `" decoding="async">`)
+	} else {
+		b.WriteString(ssrEscape(textutil.Initial(title)))
+	}
+	b.WriteString(`</a>`)
+	b.WriteString(`<h1 class="home-hero-title">` + ssrEscape(title) + `</h1>`)
+	if description != "" {
+		b.WriteString(`<p class="home-hero-tagline">` + ssrEscape(description) + `</p>`)
+	}
+	b.WriteString(`</div>`)
+	b.WriteString(`<a class="home-hero-scroll" href="#home-posts">向下滚动阅读</a>`)
+	b.WriteString(`</section>`)
+	return b.String()
+}
+
 func (s *Server) renderHome(r *http.Request, sc SiteConfig) (string, error) {
 	body := ssrPageHead("最新文章", sc.Title, sc.Description, "")
 	posts, meta, err := s.listPosts(r, store.ListOptions{
@@ -113,7 +165,11 @@ func (s *Server) renderHome(r *http.Request, sc SiteConfig) (string, error) {
 		categories, _ = st.ListCategories(r.Context(), true)
 		tags, _ = st.ListTags(r.Context(), true)
 	}
-	return ssrContainer(`<div class="home-layout"><section class="post-column" aria-label="文章列表">` + body + `</section>` + s.renderSidebar(categories, tags, "home", "", sc) + `</div>`), nil
+	layout := `<div class="home-layout"><section class="post-column" aria-label="文章列表">` + body + `</section>` + s.renderSidebar(categories, tags, "home", "", sc) + `</div>`
+	if s.showHomeHero(r, sc) {
+		return ssrHomeHero(sc) + `<div class="container" id="home-posts">` + layout + `</div>`, nil
+	}
+	return ssrContainer(layout), nil
 }
 
 func (s *Server) renderPostListPage(r *http.Request, view seoView, sc SiteConfig) (string, error) {

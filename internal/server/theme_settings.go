@@ -54,6 +54,17 @@ func float64Ptr(v float64) *float64 { return &v }
 func defaultThemeSettingGroups() []theme.SettingGroup {
 	return []theme.SettingGroup{
 		{
+			Key:         "hero",
+			Label:       "首页 Hero",
+			Description: "首次访问首页时展示的欢迎页，直接使用站点标题、描述和 Logo。",
+			Fields: []theme.Setting{
+				{
+					Key: "hero_enabled", Label: "启用首页 Hero", Type: "boolean", Default: true,
+					Help: "首页 Hero 每个浏览器只展示一次；关闭后首页直接展示文章列表。",
+				},
+			},
+		},
+		{
 			Key:         "listing",
 			Label:       "列表与分页",
 			Description: "控制首页、归档、分类和标签页每页显示的内容数量。",
@@ -212,6 +223,8 @@ func (s *Server) saveDefaultThemeSettings(r *http.Request, values map[string]jso
 			return err
 		}
 		switch key {
+		case "hero_enabled":
+			sc.HeroEnabled = value.(bool)
 		case "posts_per_page":
 			sc.PostsPerPage = int(value.(float64))
 		case "archive_per_page":
@@ -295,6 +308,8 @@ func (s *Server) themeSettingsPayload() (themeSettingsPayload, error) {
 
 func defaultThemeSettingValue(sc SiteConfig, f theme.Setting) any {
 	switch f.Key {
+	case "hero_enabled":
+		return sc.HeroEnabled
 	case "posts_per_page":
 		return float64(sc.PostsPerPage)
 	case "archive_per_page":
