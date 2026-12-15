@@ -4,9 +4,17 @@ All notable changes to Mote are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project aims
 to use [Semantic Versioning](https://semver.org/).
 
-The latest release is **v0.9.4**. An English mirror is maintained in
+The latest release is **v0.9.5**. An English mirror is maintained in
 [CHANGELOG.en.md](CHANGELOG.en.md); both files are used to build bilingual
 GitHub Release notes.
+
+## [0.9.5] - 2026-12-15
+
+### Fixed
+
+- 修复主题设置保存成功后「保存设置」按钮仍保持加载状态、持续转圈且无法再次
+  点击的问题；成功提示现在会正常结束，按钮随后恢复可点击。
+- 提升后台静态资源版本号，避免浏览器继续使用缓存的旧后台脚本。
 
 ## [0.9.4] - 2026-12-15
 

@@ -4,7 +4,17 @@ All notable changes to Mote are documented here. This file mirrors
 [CHANGELOG.md](CHANGELOG.md); release notes are generated from both files so
 every GitHub Release is bilingual.
 
-The latest release is **v0.9.4**.
+The latest release is **v0.9.5**.
+
+## [0.9.5] - 2026-12-15
+
+### Fixed
+
+- Fixed the Theme settings "Save" button staying in a loading state and
+  remaining disabled after a successful save; the success flash now ends
+  cleanly and the button becomes clickable again.
+- Bumped the admin static asset version so browsers do not keep using cached
+  admin scripts.
 
 ## [0.9.4] - 2026-12-15
 
