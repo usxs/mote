@@ -181,7 +181,8 @@ button:disabled {
 
 .mono {
   font-family: var(--mono);
-  font-size: 12.5px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
 
 .nowrap {
@@ -655,7 +656,7 @@ button:disabled {
   min-height: 40px;
   padding: 8px 11px;
   border: 1px solid var(--border-strong);
-  border-radius: var(--radius-sm);
+  border-radius: 8px;
   background: var(--surface);
   color: var(--text);
   font-size: 13.5px;
@@ -740,7 +741,8 @@ select.input {
 .form-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
+  gap: var(--panel-gap, 14px);
+  align-items: start;
 }
 
 .form-grid .field-span-2,
@@ -1171,7 +1173,7 @@ select.input {
 
 .card-header {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 16px;
   padding: 18px 20px 0;
@@ -2229,12 +2231,12 @@ select.input {
 
 .setup-token-input {
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   gap: 8px;
   max-width: 560px;
 }
 
-.setup-token-input .input {
+.setup-token-input .field {
   flex: 1;
   min-width: 0;
 }
@@ -2501,8 +2503,9 @@ select.input {
 
 .stats-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(auto-fill, minmax(158px, 1fr));
+  gap: 10px;
+  align-items: stretch;
 }
 
 .stat-card {
@@ -2610,9 +2613,9 @@ select.input {
 
 .dashboard-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.65fr) minmax(300px, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
-  align-items: start;
+  align-items: stretch;
 }
 
 .info-card .card-body {
@@ -2641,17 +2644,23 @@ select.input {
   border-bottom: 0;
 }
 
-.info-item > span:first-child {
+.info-item > span:first-child,
+.info-item > dt {
   color: var(--muted);
   flex: none;
 }
 
 .info-item > span:last-child,
-.info-item > code {
+.info-item > code,
+.info-item > dd {
   color: var(--text-2);
   text-align: right;
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+.info-item > dd {
+  margin: 0;
 }
 
 .info-list.compact .info-item {
@@ -3879,18 +3888,15 @@ select.input {
 .key-list {
   display: flex;
   flex-direction: column;
-  max-height: 340px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-gutter: stable;
-  padding-right: 2px;
 }
 
 .session-row,
 .key-row {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 11px;
+  flex: 0 0 auto;
   min-width: 0;
   min-height: 58px;
   padding: 11px 0;
@@ -3903,10 +3909,17 @@ select.input {
 }
 
 .session-row.is-current {
-  background: linear-gradient(90deg, var(--accent-soft), transparent 70%);
+  isolation: isolate;
+}
+
+.session-row.is-current::before {
+  content: "";
+  position: absolute;
+  inset: 0 -9px;
+  z-index: -1;
   border-radius: 8px;
-  padding-left: 9px;
-  padding-right: 9px;
+  background: linear-gradient(90deg, var(--accent-soft), transparent 70%);
+  pointer-events: none;
 }
 
 .session-icon {
@@ -3922,9 +3935,40 @@ select.input {
   color: var(--muted);
 }
 
-.session-icon svg {
+.session-icon > svg {
   width: 16px;
   height: 16px;
+}
+
+.device-glyph {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+}
+
+.device-glyph-main {
+  width: 17px;
+  height: 17px;
+}
+
+.device-glyph.has-os .device-glyph-main {
+  position: absolute;
+  top: 0;
+  left: 1px;
+  width: 15px;
+  height: 15px;
+}
+
+.device-glyph-os {
+  position: absolute;
+  right: 1px;
+  bottom: 0;
+  width: 11px;
+  height: 11px;
+  stroke-width: 2.4;
 }
 
 .session-info {
@@ -3971,6 +4015,50 @@ select.input {
   min-width: 0;
 }
 
+.list-more {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 0 2px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.list-more-sep {
+  color: var(--muted);
+  opacity: .7;
+}
+
+.list-more-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  cursor: pointer;
+}
+
+.list-more-toggle:hover {
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.list-more-toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.list-more-toggle svg {
+  width: 13px;
+  height: 13px;
+}
+
 /* --------------------------------------------------------------------------
    16. 加载页 / 响应式
    -------------------------------------------------------------------------- */
@@ -4008,14 +4096,6 @@ select.input {
 @media (max-width: 1180px) {
   .editor-layout {
     grid-template-columns: minmax(0, 1fr) 290px;
-  }
-
-  .dashboard-grid {
-    grid-template-columns: minmax(0, 1.4fr) minmax(280px, 1fr);
-  }
-
-  .stats-grid {
-    grid-template-columns: repeat(auto-fill, minmax(158px, 1fr));
   }
 }
 
@@ -4070,10 +4150,6 @@ select.input {
   }
 
   .editor-layout {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .dashboard-grid {
     grid-template-columns: minmax(0, 1fr);
   }
 
@@ -4245,6 +4321,7 @@ select.input {
   .card-header {
     padding: 15px 15px 0;
     flex-direction: column;
+    align-items: stretch;
     gap: 10px;
   }
 
@@ -4391,7 +4468,8 @@ select.input {
   }
 
   .info-item > span:last-child,
-  .info-item > code {
+  .info-item > code,
+  .info-item > dd {
     text-align: left;
   }
 
@@ -4548,7 +4626,7 @@ select.input {
     border-color: rgba(45, 212, 191, 0.18);
   }
 
-  .session-row.is-current {
+  .session-row.is-current::before {
     background: linear-gradient(90deg, rgba(45, 212, 191, 0.08), transparent 70%);
   }
 
@@ -4891,25 +4969,7 @@ body {
   max-width: 1040px;
 }
 
-.form-grid {
-  gap: var(--panel-gap, 14px);
-}
-
-.input {
-  border-radius: 8px;
-  background: var(--surface);
-}
-
-.input:focus {
-  box-shadow: 0 0 0 3px var(--accent-ring);
-}
-
 /* Dashboard: less ornament, more information. */
-.stats-grid {
-  grid-template-columns: repeat(auto-fill, minmax(158px, 1fr));
-  gap: 10px;
-}
-
 .stat-card {
   display: grid;
   grid-template-columns: 30px minmax(0, 1fr);
@@ -4968,10 +5028,6 @@ body {
 .tone-rose {
   --tone: var(--accent);
   --tone-soft: var(--accent-soft);
-}
-
-.dashboard-grid {
-  grid-template-columns: minmax(0, 1.4fr) minmax(300px, 1fr);
 }
 
 .page-intro h2 {
@@ -5129,17 +5185,18 @@ body {
 }
 
 .editor-meta-card .card-body {
-  padding: 18px 20px;
+  padding: 18px 20px 20px;
 }
 
 .editor-meta-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 14px 16px;
+  align-items: start;
 }
 
 .editor-protection .card-body {
-  padding: 18px 20px;
+  padding: 18px 20px 20px;
 }
 
 .protection-head {
@@ -5282,16 +5339,9 @@ body {
   display: flex;
 }
 
-.editor-source > .float-field {
-  display: flex;
+.editor-source > .editor-textarea {
   flex: 1 1 auto;
-  width: 100%;
   min-width: 0;
-}
-
-.editor-source > .float-field .editor-textarea {
-  flex: 1 1 auto;
-  width: 100%;
 }
 
 .editor-textarea {
@@ -5698,79 +5748,6 @@ body {
   font-weight: 600;
 }
 
-/* --------------------------------------------------------------------------
-   浮动标签（所有文本输入框）
-   -------------------------------------------------------------------------- */
-
-.field > .float-field {
-  position: relative;
-  min-width: 0;
-}
-
-.float-field .input {
-  height: 58px;
-  min-height: 58px;
-  padding: 22px 13px 7px;
-  font-size: 14px;
-}
-
-.float-field textarea.input {
-  height: auto;
-  min-height: 112px;
-  padding-top: 25px;
-}
-
-.float-field .field-label {
-  position: absolute;
-  left: 12px;
-  top: 50%;
-  z-index: 1;
-  max-width: calc(100% - 24px);
-  margin: 0;
-  overflow: hidden;
-  transform: translateY(-50%);
-  color: var(--muted-2);
-  font-size: 13.5px;
-  font-weight: 400;
-  line-height: 1.2;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  pointer-events: none;
-  transition: top 0.16s ease, transform 0.16s ease, font-size 0.16s ease, color 0.16s ease;
-}
-
-.float-field--area .field-label {
-  top: 22px;
-  transform: none;
-}
-
-.float-field .input:focus + .field-label,
-.float-field .input:not(:placeholder-shown) + .field-label {
-  top: 7px;
-  transform: none;
-  color: var(--muted);
-  font-size: 10.5px;
-  font-weight: 600;
-  letter-spacing: 0.03em;
-}
-
-.float-field .input:focus + .field-label {
-  color: var(--accent);
-}
-
-.float-field .input:focus {
-  outline: none;
-}
-
-.float-field .input::placeholder {
-  color: transparent !important;
-  opacity: 0;
-}
-
-.float-label-hidden {
-  display: none !important;
-}
-
 /* Settings tabs */
 .settings-tabs {
   display: flex;
@@ -5809,10 +5786,6 @@ body {
 
 .settings-tab-panels {
   min-width: 0;
-}
-
-.settings-tab-panel[hidden] {
-  display: none !important;
 }
 
 @media (max-width: 640px) {
@@ -6426,12 +6399,6 @@ body {
    so they would otherwise win on phones.
    -------------------------------------------------------------------------- */
 
-@media (max-width: 1024px) {
-  .dashboard-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
 @media (max-width: 860px) {
   /* Put the editor before the metadata/protection cards on phones. */
   .editor-form > .editor-bar { order: 0; }
@@ -6459,8 +6426,7 @@ body {
   }
 
   .editor-panes,
-  .editor-pane,
-  .editor-source > .float-field .editor-textarea {
+  .editor-pane {
     min-height: 380px;
   }
 
@@ -6774,8 +6740,7 @@ body {
 }
 
 .mono {
-  font-family: var(--mono);
-  font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
 
 .row-actions {
@@ -6806,6 +6771,7 @@ body {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 12px;
+  align-items: stretch;
 }
 
 .metric-grid-2 {
@@ -6968,6 +6934,7 @@ body {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
   margin-bottom: 20px;
+  align-items: stretch;
 }
 
 .range-card {
@@ -6999,6 +6966,7 @@ body {
 .insight-split {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: stretch;
   gap: 22px;
   margin-top: 22px;
 }
@@ -7083,6 +7051,7 @@ a.rank-name:hover { color: var(--accent); }
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 14px;
+  align-items: stretch;
 }
 
 .donut-block {
@@ -7153,6 +7122,7 @@ a.rank-name:hover { color: var(--accent); }
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
   gap: 16px;
+  align-items: stretch;
 }
 
 .theme-card {
@@ -7275,7 +7245,7 @@ a.rank-name:hover { color: var(--accent); }
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  min-height: 38px;
+  min-height: 40px;
   flex-wrap: wrap;
 }
 
@@ -7839,6 +7809,11 @@ a.rank-name:hover { color: var(--accent); }
 .auto-backup-file-meta {
   color: var(--muted);
   font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.auto-backup-files > .list-more {
+  padding: 9px 12px;
 }
 
 .auto-backup-file-actions {

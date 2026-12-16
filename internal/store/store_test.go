@@ -73,6 +73,19 @@ func TestAdminAndSession(t *testing.T) {
 	if err := st.DeleteOtherSessions(ctx, admin.ID, "hash-1"); err != nil {
 		t.Fatalf("delete others: %v", err)
 	}
+	expired := &store.Session{TokenHash: "hash-expired", AdminID: admin.ID, ExpiresAt: 1}
+	if err := st.CreateSession(ctx, expired); err != nil {
+		t.Fatalf("create expired session: %v", err)
+	}
+	if err := st.PurgeExpiredSessions(ctx); err != nil {
+		t.Fatalf("purge expired sessions: %v", err)
+	}
+	if err := st.CreateSession(ctx, expired); err != nil {
+		t.Fatalf("expired session was not purged: %v", err)
+	}
+	if list, err := st.ListSessions(ctx, admin.ID); err != nil || len(list) != 1 || list[0].TokenHash != "hash-1" {
+		t.Fatalf("list sessions after purge: %v %+v", err, list)
+	}
 }
 
 func TestPostLifecycle(t *testing.T) {

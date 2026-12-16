@@ -1530,102 +1530,6 @@
     });
   }
 
-  /* ---------- 浮动标签 ---------- */
-
-  var floatFieldSeq = 0;
-  var floatScheduled = false;
-
-  function floatLabelFor(input) {
-    var explicit = input.getAttribute('data-float-label');
-    if (explicit) return explicit;
-    var aria = input.getAttribute('aria-label');
-    if (aria) return aria;
-    var name = (input.getAttribute('name') || '').toLowerCase();
-    var byName = {
-      name: '昵称',
-      author: '昵称',
-      email: '邮箱',
-      website: '网站',
-      url: '网站',
-      content: '评论内容',
-      comment: '评论内容',
-      q: '搜索',
-      query: '搜索',
-      password: '访问口令'
-    };
-    if (byName[name]) return byName[name];
-    var placeholder = input.getAttribute('placeholder') || '';
-    if (placeholder) return placeholder;
-    var id = input.getAttribute('id');
-    if (id) {
-      var label = document.querySelector('label[for="' + (window.CSS && CSS.escape ? CSS.escape(id) : id) + '"]');
-      if (label && label.textContent.trim()) return label.textContent.trim();
-    }
-    return '';
-  }
-
-  function enhanceFloatingLabels(root) {
-    if (!root || !root.querySelectorAll) return;
-    var inputs = root.querySelectorAll('input, textarea');
-    Array.prototype.forEach.call(inputs, function (input) {
-      if (!input.closest('[data-float]')) return;
-      if (input.closest('.float-field') || input.closest('[data-no-float]') || input.closest('.hp-field')) return;
-      if (input.getAttribute('aria-hidden') === 'true') return;
-      if (input.disabled || input.readOnly) return;
-      var type = (input.getAttribute('type') || 'text').toLowerCase();
-      if (input.tagName === 'INPUT' && ['hidden', 'checkbox', 'radio', 'file', 'range', 'color', 'submit', 'button', 'reset', 'image'].indexOf(type) !== -1) return;
-      var labelText = floatLabelFor(input);
-      if (!labelText) return;
-      if (!input.id) {
-        floatFieldSeq += 1;
-        input.id = 'float-field-' + floatFieldSeq;
-      }
-      var existingLabel = null;
-      if (input.id) {
-        try {
-          existingLabel = document.querySelector('label[for="' + (window.CSS && CSS.escape ? CSS.escape(input.id) : input.id) + '"]');
-        } catch (errLabel) { existingLabel = null; }
-      }
-      if (existingLabel) existingLabel.classList.add('float-label-hidden');
-      var wrapper = document.createElement('span');
-      wrapper.className = 'float-field' + (input.tagName === 'TEXTAREA' ? ' float-field--area' : '');
-      input.parentNode.insertBefore(wrapper, input);
-      wrapper.appendChild(input);
-      var label = document.createElement('label');
-      label.className = 'float-label';
-      label.setAttribute('for', input.id);
-      label.textContent = labelText;
-      wrapper.appendChild(label);
-      input.removeAttribute('placeholder');
-      input.setAttribute('data-float-ready', '1');
-      var sync = function () {
-        wrapper.classList.toggle('is-filled', Boolean(input.value && String(input.value).length));
-      };
-      input.addEventListener('input', sync);
-      input.addEventListener('change', sync);
-      input.addEventListener('animationstart', function (event) {
-        if (event.animationName === 'float-autofill') sync();
-      });
-      sync();
-    });
-  }
-
-  function scheduleFloatingLabels() {
-    if (floatScheduled) return;
-    floatScheduled = true;
-    window.requestAnimationFrame(function () {
-      floatScheduled = false;
-      enhanceFloatingLabels(document.body);
-    });
-  }
-
-  function setupFloatingLabels() {
-    enhanceFloatingLabels(document.body);
-    if (!window.MutationObserver) return;
-    var observer = new MutationObserver(scheduleFloatingLabels);
-    observer.observe(document.body, { childList: true, subtree: true });
-  }
-
   /* ---------- 通用 UI ---------- */
 
   function pageHead(options) {
@@ -3406,7 +3310,6 @@
 
     var form = el('form', 'comment-form');
     form.setAttribute('novalidate', '');
-    form.setAttribute('data-float', '');
     wrap.append(form);
 
     var honey = el('div', 'hp-field');
@@ -5464,7 +5367,6 @@
         document.documentElement.classList.remove('hero-first-pending');
         if (!document.body.classList.contains('has-hero')) rememberHeroSeen();
         mainEl.setAttribute('aria-busy', 'false');
-        enhanceFloatingLabels(mainEl);
         if (document.body.classList.contains('has-hero') && !prefersReducedMotion()) {
           // mountHeroMorph() measures once and applies the current scroll
           // position synchronously, so no extra frame is needed here.
@@ -5868,7 +5770,6 @@
       probeOfflineRecovery();
     });
     setupLightbox();
-    setupFloatingLabels();
     // The detection dashboard is live data with no SEO value; render it after
     // the server-rendered shell so the static page is never mistaken for the
     // final dashboard.

@@ -5,14 +5,14 @@ import {
   setFieldError, toast, confirmDialog, emptyState, errorState, loadingState,
   formatNumber, formatDateTime, formatRelative, safeHref, isHttpUrl,
   setButtonBusy, statusBadge, initialOf, passkeySupported, passkeyErrorMessage,
-  getPasskeyAssertion, credentialToJSON, setupFloatingLabels,
-} from './js/core.js?v=0.9.6';
-import { contentRoutes } from './js/content.js?v=0.9.6';
-import { navRoutes } from './js/nav.js?v=0.9.6';
-import { mobileRoutes } from './js/mobile.js?v=0.9.6';
-import { systemRoutes } from './js/system.js?v=0.9.6';
-import { insightRoutes } from './js/insight.js?v=0.9.6';
-import { menuRoutes } from './js/menu.js?v=0.9.6';
+  getPasskeyAssertion, credentialToJSON,
+} from './js/core.js?v=0.9.7';
+import { contentRoutes } from './js/content.js?v=0.9.7';
+import { navRoutes } from './js/nav.js?v=0.9.7';
+import { mobileRoutes } from './js/mobile.js?v=0.9.7';
+import { systemRoutes } from './js/system.js?v=0.9.7';
+import { insightRoutes } from './js/insight.js?v=0.9.7';
+import { menuRoutes } from './js/menu.js?v=0.9.7';
 
 /* ------------------------------------------------------------------ */
 /* Helpers                                                             */
@@ -978,12 +978,13 @@ function buildSetupTokenPanel() {
       renderSetup();
     },
   });
+  const tokenField = field('安装令牌', input);
   return h('div', { class: 'notice notice-warning setup-token' },
     svgIcon('key'),
     h('div', { class: 'setup-token-body' },
       h('strong', {}, '需要安装令牌'),
       h('p', { class: 'muted small' }, '服务端启用了安装令牌保护。请填写启动时设置的令牌，所有初始化请求会自动携带。'),
-      h('div', { class: 'setup-token-input' }, input, saveBtn)));
+      h('div', { class: 'setup-token-input' }, tokenField, saveBtn)));
 }
 
 function renderSetupComplete(status) {
@@ -1400,7 +1401,7 @@ function systemCard(system) {
         h('div', { class: 'info-item' }, h('dt', {}, '连接'), h('dd', {}, describeSummary(system.database_summary))),
         h('div', { class: 'info-item' }, h('dt', {}, '运行环境'), h('dd', { class: 'mono' }, system.go_version || '—')),
         h('div', { class: 'info-item' }, h('dt', {}, '时区'), h('dd', {}, system.timezone || '—')),
-        h('div', { class: 'info-item' }, h('dt', {}, '服务器时间'), h('dd', {}, formatDateTime(system.server_time))),
+        h('div', { class: 'info-item' }, h('dt', {}, '服务器时间'), h('dd', { class: 'num' }, formatDateTime(system.server_time))),
         h('div', { class: 'info-item' }, h('dt', {}, '数据目录'), h('dd', { class: 'mono break-all' }, system.data_dir || '—')))));
 }
 
@@ -1483,7 +1484,6 @@ async function boot() {
     if (state.me && shell) renderShell();
   });
   document.addEventListener('click', onSkipLinkClick);
-  setupFloatingLabels();
   await setAdminLanguage(initialAdminLanguage());
 
   if (isSetupPath()) {

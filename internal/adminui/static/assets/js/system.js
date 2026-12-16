@@ -7,8 +7,9 @@ import {
   formatBytes, formatRelative, statusBadge, statusLabel, copyText, isHttpUrl, isHttpOrigin,
   safeHref, setButtonBusy, flashButtonSuccess, textInput, truncate,
   passkeySupported, passkeyErrorMessage, createPasskey, credentialToJSON, labelTable,
-} from './core.js?v=0.9.6';
-import { autoBackupPanel } from './auto_backup.js?v=0.9.6';
+  identifyDevice, deviceGlyph, collapsibleList,
+} from './core.js?v=0.9.7';
+import { autoBackupPanel } from './auto_backup.js?v=0.9.7';
 
 /* ------------------------------------------------------------------ */
 /* Shared bits                                                         */
@@ -395,7 +396,6 @@ export async function mediaPage({ query, ctx }) {
     value: q,
     placeholder: '搜索文件名…',
     'aria-label': '搜索媒体文件',
-    'data-no-float': 'true',
   });
   const form = h('form', { class: 'filter-form', role: 'search' },
     searchInput,
@@ -673,6 +673,7 @@ export function updatePanel(initialState = undefined) {
     description: '从 GitHub Releases 检查是否有新版本可用。',
     actions: checkBtn,
     body,
+    className: 'card-span-2',
   });
 
   let state = initialState;
@@ -1100,9 +1101,8 @@ export async function settingsPage({ ctx, query }) {
     field('站点标题', titleInput, { required: true, hint: '显示在浏览器标题和页头。' }),
     field('站点描述', descInput, { hint: '最多 500 个字符，用于 SEO 描述、页头和页脚。' }),
     h('div', { class: 'form-grid' }, logoField, faviconField),
-    h('div', { class: 'form-grid' },
-      field('首选语言', languageSelect, { hint: '用于公开界面的默认语言。' }),
-      privateField),
+    field('首选语言', languageSelect, { hint: '用于公开界面的默认语言。' }),
+    privateField,
     siteURLField,
     timezone.wrap,
     field('CORS 允许来源', corsInput, { hint: '多个来源用逗号分隔；同源部署通常留空，仅跨域调用 API 时需要。' }),
@@ -1133,13 +1133,13 @@ export async function settingsPage({ ctx, query }) {
   ], '数据统计设置已保存');
 
   const commentsForm = siteFormCard('评论设置', '审核策略、站长身份与访客验证。', [
-    h('div', { class: 'form-grid' }, commentsEnabled, commentsModeration),
-    h('div', { class: 'form-grid' }, momentsCommentsEnabled),
-    h('div', { class: 'form-grid' },
-      captchaEnabled,
-      field('验证码类型', captchaType, {
-        hint: '算术题与字符验证码由 Mote 自行生成；Cloudflare Turnstile 需在服务端配置密钥。',
-      })),
+    commentsEnabled,
+    commentsModeration,
+    momentsCommentsEnabled,
+    captchaEnabled,
+    field('验证码类型', captchaType, {
+      hint: '算术题与字符验证码由 Mote 自行生成；Cloudflare Turnstile 需在服务端配置密钥。',
+    }),
     field('站长昵称', ownerNicknameInput, {
       hint: '站长回复时显示的名称，修改后历史站长回复会同步更新。',
     }),
@@ -1241,12 +1241,11 @@ export async function settingsPage({ ctx, query }) {
       field('加密方式', smtpTLS)),
     field('站长邮箱', adminEmail, { hint: '接收新评论邮件；留空则只发 Bark。' }),
     h('h3', { class: 'form-section-title' }, '即时通知'),
+    barkEnabled,
     h('div', { class: 'form-grid' },
-      barkEnabled,
-      field('Bark 服务地址', barkServer, { hint: '默认 https://api.day.app。' })),
-    h('div', { class: 'form-grid' },
-      barkKeyField,
+      field('Bark 服务地址', barkServer, { hint: '默认 https://api.day.app。' }),
       field('Bark 分组', barkGroup)),
+    barkKeyField,
     h('div', { class: 'form-actions' }, notifyTest, notifySave));
 
   function showNotifyError(message) {
@@ -1515,11 +1514,10 @@ export async function settingsPage({ ctx, query }) {
 
   const templateForm = h('div', { class: 'form-stack' },
     templateLoadError ? inlineError(`通知模板加载失败：${templateLoadError}`) : null,
-    h('div', { class: 'form-grid' },
-      field('通知场景', templateSelect, { hint: '不同场景可分别设置主题、HTML 正文与 Bark 参数。' }),
-      h('div', { class: 'field' },
-        h('span', { class: 'field-label' }, '状态'),
-        h('div', { class: 'template-status-line' }, templateStateText, templatePreviewBtn))),
+    field('通知场景', templateSelect, { hint: '不同场景可分别设置主题、HTML 正文与 Bark 参数。' }),
+    h('div', { class: 'field' },
+      h('span', { class: 'field-label' }, '状态'),
+      h('div', { class: 'template-status-line' }, templateStateText, templatePreviewBtn)),
     templateSceneHint,
     field('邮件主题（Subject）', templateSubject, { required: true }),
     field('邮件正文（HTML）', templateHTML, {
@@ -1846,6 +1844,7 @@ export async function settingsPage({ ctx, query }) {
   accountGrid.append(sectionCard('修改密码', {
     description: '修改后会登出除当前浏览器之外的其他设备。',
     body: passwordForm,
+    className: 'card-span-2',
   }));
 
   /* Two-factor authentication */
@@ -1853,6 +1852,7 @@ export async function settingsPage({ ctx, query }) {
   const totpCard = sectionCard('两步验证', {
     description: '登录时除密码外再验证一次动态码，支持身份验证器 App。',
     body: totpBody,
+    className: 'card-span-2',
   });
   accountGrid.append(totpCard);
 
@@ -2072,6 +2072,9 @@ export async function settingsPage({ ctx, query }) {
   }
 
   /* Passkeys */
+  let passkeysExpanded = false;
+  let sessionsExpanded = false;
+  let keysExpanded = false;
   const passkeyBody = h('div', { class: 'session-list' }, loadingState('正在加载通行密钥…'));
   const addPasskeyBtn = button('添加通行密钥', {
     variant: 'primary',
@@ -2085,6 +2088,7 @@ export async function settingsPage({ ctx, query }) {
     description: '用指纹、面容或系统 PIN 登录后台，免去输入密码。通行密钥与域名绑定。',
     actions: addPasskeyBtn,
     body: passkeyBody,
+    className: 'card-span-2',
   });
   accountGrid.append(passkeyCard);
   if (demoExperience()) {
@@ -2179,32 +2183,38 @@ export async function settingsPage({ ctx, query }) {
         }));
         return;
       }
-      passkeyBody.replaceChildren(...items.map((passkey) => h('div', { class: 'session-row' },
-        h('span', { class: 'session-icon' }, svgIcon('key')),
-        h('div', { class: 'session-info' },
-          h('div', { class: 'session-name' },
-            h('span', { class: 'row-title', title: passkey.name || '未命名通行密钥' }, passkey.name || '未命名通行密钥')),
-          h('div', { class: 'row-sub' },
-            `添加于 ${formatDate(passkey.created_at)} · ${passkey.last_used_at ? `最近使用 ${formatRelative(passkey.last_used_at)}` : '尚未使用'}`)),
-        h('div', { class: 'row-actions' },
-          rowAction('edit', '重命名', () => openRenamePasskey(passkey)),
-          rowAction('trash', '删除通行密钥', async (event) => {
-            const ok = await confirmDialog({
-              title: '删除通行密钥',
-              message: `确定删除「${passkey.name || '该通行密钥'}」吗？删除后这台设备将无法再用它登录。`,
-              confirmText: '删除',
-            });
-            if (!ok) return;
-            setButtonBusy(event.currentTarget, true, '删除中…');
-            try {
-              await api(`/api/auth/passkeys/${encodeURIComponent(passkey.id)}`, { method: 'DELETE' });
-              toast('通行密钥已删除', 'success');
-              loadPasskeys();
-            } catch (err) {
-              toast(err.message, 'error');
-              setButtonBusy(event.currentTarget, false);
-            }
-          }, { variant: 'danger' })))));
+      collapsibleList(passkeyBody, items, {
+        limit: 4,
+        unit: '个通行密钥',
+        expanded: passkeysExpanded,
+        onToggle: (value) => { passkeysExpanded = value; },
+        renderItem: (passkey) => h('div', { class: 'session-row' },
+          h('span', { class: 'session-icon' }, svgIcon('key')),
+          h('div', { class: 'session-info' },
+            h('div', { class: 'session-name' },
+              h('span', { class: 'row-title', title: passkey.name || '未命名通行密钥' }, passkey.name || '未命名通行密钥')),
+            h('div', { class: 'row-sub' },
+              `添加于 ${formatDate(passkey.created_at)} · ${passkey.last_used_at ? `最近使用 ${formatRelative(passkey.last_used_at)}` : '尚未使用'}`)),
+          h('div', { class: 'row-actions' },
+            rowAction('edit', '重命名', () => openRenamePasskey(passkey)),
+            rowAction('trash', '删除通行密钥', async (event) => {
+              const ok = await confirmDialog({
+                title: '删除通行密钥',
+                message: `确定删除「${passkey.name || '该通行密钥'}」吗？删除后这台设备将无法再用它登录。`,
+                confirmText: '删除',
+              });
+              if (!ok) return;
+              setButtonBusy(event.currentTarget, true, '删除中…');
+              try {
+                await api(`/api/auth/passkeys/${encodeURIComponent(passkey.id)}`, { method: 'DELETE' });
+                toast('通行密钥已删除', 'success');
+                loadPasskeys();
+              } catch (err) {
+                toast(err.message, 'error');
+                setButtonBusy(event.currentTarget, false);
+              }
+            }))),
+      });
     } catch (err) {
       passkeyBody.replaceChildren(errorState(err, loadPasskeys));
     }
@@ -2220,6 +2230,7 @@ export async function settingsPage({ ctx, query }) {
       onClick: () => loadSessions(),
     }),
     body: sessionsBody,
+    className: 'card-span-2',
   });
   if (!demoExperience()) accountGrid.append(sessionsCard);
 
@@ -2232,48 +2243,59 @@ export async function settingsPage({ ctx, query }) {
         sessionsBody.replaceChildren(h('p', { class: 'muted' }, '没有活跃的登录会话。'));
         return;
       }
-      sessionsBody.replaceChildren(...sessions.map((session) => {
-        const removeBtn = rowAction('trash', '注销该设备', async (event) => {
-          if (demoExperience()) {
-            showDemoRestriction('演示站无法注销登录设备。');
-            return;
-          }
-          const ok = await confirmDialog({
-            title: '注销登录设备',
-            message: session.current
-              ? '这是当前设备，注销后需要重新登录。确定继续吗？'
-              : `确定注销 ${session.name || '该设备'} 的登录会话吗？`,
-            confirmText: '注销',
-          });
-          if (!ok) return;
-          setButtonBusy(event.currentTarget, true, '注销中…');
-          try {
-            await api(`/api/auth/sessions/${encodeURIComponent(session.id)}`, { method: 'DELETE' });
-            if (session.current) {
-              toast('当前会话已注销', 'success');
-              window.dispatchEvent(new CustomEvent('mote:unauthorized'));
-            } else {
-              toast('设备已注销', 'success');
-              loadSessions();
+      const ordered = sessions.slice().sort((a, b) => {
+        if (Boolean(a.current) !== Boolean(b.current)) return a.current ? -1 : 1;
+        return Number(b.last_seen_at || 0) - Number(a.last_seen_at || 0);
+      });
+      collapsibleList(sessionsBody, ordered, {
+        limit: 4,
+        unit: '台设备',
+        expanded: sessionsExpanded,
+        onToggle: (value) => { sessionsExpanded = value; },
+        renderItem: (session) => {
+          const profile = identifyDevice({ name: session.name, userAgent: session.user_agent });
+          const displayName = profile.label || session.name || '未知设备';
+          const titleText = session.user_agent ? `${displayName}\n${session.user_agent}` : displayName;
+          const meta = `${session.ip || '未知 IP'} · 最近活动 ${formatRelative(session.last_seen_at)} · 登录于 ${formatDateTime(session.created_at)}`;
+          const removeBtn = rowAction('trash', '注销该设备', async (event) => {
+            if (demoExperience()) {
+              showDemoRestriction('演示站无法注销登录设备。');
+              return;
             }
-          } catch (err) {
-            toast(err.message, 'error');
-            setButtonBusy(event.currentTarget, false);
-          }
-        }, { variant: session.current ? 'ghost' : 'danger' });
+            const ok = await confirmDialog({
+              title: '注销登录设备',
+              message: session.current
+                ? '这是当前设备，注销后需要重新登录。确定继续吗？'
+                : `确定注销 ${session.name || '该设备'} 的登录会话吗？`,
+              confirmText: '注销',
+            });
+            if (!ok) return;
+            setButtonBusy(event.currentTarget, true, '注销中…');
+            try {
+              await api(`/api/auth/sessions/${encodeURIComponent(session.id)}`, { method: 'DELETE' });
+              if (session.current) {
+                toast('当前会话已注销', 'success');
+                window.dispatchEvent(new CustomEvent('mote:unauthorized'));
+              } else {
+                toast('设备已注销', 'success');
+                loadSessions();
+              }
+            } catch (err) {
+              toast(err.message, 'error');
+              setButtonBusy(event.currentTarget, false);
+            }
+          });
 
-        return h('div', { class: `session-row ${session.current ? 'is-current' : ''}`.trim() },
-          h('span', { class: 'session-icon' }, svgIcon('monitor')),
-          h('div', { class: 'session-info' },
-            h('div', { class: 'session-name' },
-              h('span', { class: 'row-title', title: session.name || '未知设备' }, session.name || '未知设备'),
-              session.current ? h('span', { class: 'badge badge-approved' }, '当前设备') : null),
-            h('div', { class: 'row-sub' },
-              `${session.ip || '未知 IP'} · ${truncate(session.user_agent || '未知浏览器', 90)}`),
-            h('div', { class: 'row-sub' },
-              `最近活动 ${formatRelative(session.last_seen_at)} · 登录于 ${formatDateTime(session.created_at)}`)),
-          removeBtn);
-      }));
+          return h('div', { class: `session-row ${session.current ? 'is-current' : ''}`.trim() },
+            h('span', { class: 'session-icon' }, deviceGlyph(profile)),
+            h('div', { class: 'session-info' },
+              h('div', { class: 'session-name' },
+                h('span', { class: 'row-title', title: titleText }, displayName),
+                session.current ? h('span', { class: 'badge badge-approved' }, '当前设备') : null),
+              h('div', { class: 'row-sub', title: meta }, meta)),
+            removeBtn);
+        },
+      });
     } catch (err) {
       sessionsBody.replaceChildren(errorState(err, loadSessions));
     }
@@ -2290,6 +2312,7 @@ export async function settingsPage({ ctx, query }) {
       onClick: () => openCreateKey(),
     }),
     body: keysBody,
+    className: 'card-span-2',
   });
   if (!demoExperience()) accountGrid.append(keysCard);
 
@@ -2312,36 +2335,42 @@ export async function settingsPage({ ctx, query }) {
         }));
         return;
       }
-      keysBody.replaceChildren(...keys.map((key) => h('div', { class: 'key-row' },
-        h('div', { class: 'key-info' },
-          h('div', { class: 'key-name' },
-            h('span', { class: 'row-title', title: key.name }, key.name),
-            h('span', { class: `badge badge-${key.scope === 'write' ? 'published' : 'muted'}` },
-              key.scope === 'write' ? '读写' : '只读')),
-          h('div', { class: 'row-sub' }, h('code', { class: 'mono' }, `${key.prefix}…`)),
-          h('div', { class: 'row-sub' },
-            `创建于 ${formatDate(key.created_at)} · ${key.last_used_at ? `最近使用 ${formatRelative(key.last_used_at)}` : '从未使用'}`)),
-        rowAction('trash', '删除 API Key', async (event) => {
-          if (demoExperience()) {
-            showDemoRestriction('演示站无法删除 API Key。');
-            return;
-          }
-          const ok = await confirmDialog({
-            title: '删除 API Key',
-            message: `确定删除「${key.name}」吗？使用该 Key 的脚本将立即失效。`,
-            confirmText: '删除',
-          });
-          if (!ok) return;
-          setButtonBusy(event.currentTarget, true, '删除中…');
-          try {
-            await api(`/api/admin/api-keys/${encodeURIComponent(key.id)}`, { method: 'DELETE' });
-            toast('API Key 已删除', 'success');
-            loadKeys();
-          } catch (err) {
-            toast(err.message, 'error');
-            setButtonBusy(event.currentTarget, false);
-          }
-        }, { variant: 'danger' }))));
+      collapsibleList(keysBody, keys, {
+        limit: 4,
+        unit: '个 API Key',
+        expanded: keysExpanded,
+        onToggle: (value) => { keysExpanded = value; },
+        renderItem: (key) => h('div', { class: 'key-row' },
+          h('div', { class: 'key-info' },
+            h('div', { class: 'key-name' },
+              h('span', { class: 'row-title', title: key.name }, key.name),
+              h('span', { class: `badge badge-${key.scope === 'write' ? 'published' : 'muted'}` },
+                key.scope === 'write' ? '读写' : '只读')),
+            h('div', { class: 'row-sub' }, h('code', { class: 'mono' }, `${key.prefix}…`)),
+            h('div', { class: 'row-sub' },
+              `创建于 ${formatDate(key.created_at)} · ${key.last_used_at ? `最近使用 ${formatRelative(key.last_used_at)}` : '从未使用'}`)),
+          rowAction('trash', '删除 API Key', async (event) => {
+            if (demoExperience()) {
+              showDemoRestriction('演示站无法删除 API Key。');
+              return;
+            }
+            const ok = await confirmDialog({
+              title: '删除 API Key',
+              message: `确定删除「${key.name}」吗？使用该 Key 的脚本将立即失效。`,
+              confirmText: '删除',
+            });
+            if (!ok) return;
+            setButtonBusy(event.currentTarget, true, '删除中…');
+            try {
+              await api(`/api/admin/api-keys/${encodeURIComponent(key.id)}`, { method: 'DELETE' });
+              toast('API Key 已删除', 'success');
+              loadKeys();
+            } catch (err) {
+              toast(err.message, 'error');
+              setButtonBusy(event.currentTarget, false);
+            }
+          })),
+      });
     } catch (err) {
       keysBody.replaceChildren(errorState(err, loadKeys));
     }
@@ -2570,6 +2599,7 @@ export async function settingsPage({ ctx, query }) {
       systemGrid.append(sectionCard('版本与更新', {
         description: '当前构建未启用更新检查。',
         body: h('p', { class: 'muted' }, '如需检查 GitHub Releases，请在服务端开启更新检查。'),
+        className: 'card-span-2',
       }));
     } else {
       systemGrid.append(updatePanel(undefined));
@@ -2577,6 +2607,7 @@ export async function settingsPage({ ctx, query }) {
 
     systemGrid.append(sectionCard('备份与恢复', {
       description: '导出数据库与媒体文件，或从备份压缩包恢复。',
+      className: 'card-span-2',
       body: h('div', { class: 'form-stack' },
         pendingNotice,
         h('p', { class: 'muted' },
@@ -2593,7 +2624,7 @@ export async function settingsPage({ ctx, query }) {
 
   accountGrid.append(siteFormCard('IP 黑名单', '被列入的访客无法访问公开站点和 API。每行一个 IP 或 CIDR。', [
     field('黑名单', blockedIPsInput, { hint: '支持 IPv4、IPv6 和 CIDR；修改后立即生效。' }),
-  ], '黑名单已保存'));
+  ], '黑名单已保存', { className: 'card-span-2' }));
 
   const allTabItems = [
     { key: 'general', label: '基本设置', panel: generalPanel },

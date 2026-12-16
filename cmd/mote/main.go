@@ -119,6 +119,9 @@ func run() error {
 			return fmt.Errorf("open database: %w", err)
 		}
 		defer st.Close()
+		if err := st.PurgeExpiredSessions(context.Background()); err != nil {
+			slog.Warn("purge expired sessions failed", "error", err)
+		}
 	} else {
 		slog.Info("instance is not initialised yet; the setup wizard will start", "url", "http://"+displayHost(cfg.Listen)+cfg.AdminPath+"/setup")
 	}

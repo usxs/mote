@@ -5,8 +5,8 @@ import {
   toast, confirmDialog, formModal, openModal, emptyState, pagination, formatDate,
   formatDateTime, formatNumber, statusBadge, statusLabel, setButtonBusy, flashButtonSuccess,
   tsToLocalInput, localInputToTs, errorBox, isHttpUrl, labelTable, truncate,
-} from './core.js?v=0.9.6';
-import { openMediaLightbox } from './system.js?v=0.9.6';
+} from './core.js?v=0.9.7';
+import { openMediaLightbox } from './system.js?v=0.9.7';
 
 /* ------------------------------------------------------------------ */
 /* Local helpers                                                       */
@@ -395,7 +395,6 @@ export async function postsPage({ query, ctx }) {
     value: q,
     placeholder: '搜索标题 / 内容…',
     'aria-label': '搜索文章',
-    'data-no-float': 'true',
   });
   const searchForm = h('form', { class: 'filter-form', role: 'search' },
     statusSelect,
@@ -558,7 +557,6 @@ export async function postEditorPage({ params, ctx }) {
     maxlength: '200',
     required: true,
     'aria-required': 'true',
-    'data-no-float': 'true',
   });
   const titleError = h('p', { class: 'field-error', role: 'alert', hidden: true });
   const titleField = h('div', { class: 'field editor-title-field' },
@@ -590,7 +588,6 @@ export async function postEditorPage({ params, ctx }) {
     spellcheck: 'false',
     placeholder: '从第一句话开始。支持 Markdown 语法。',
     'aria-label': '正文',
-    'data-no-float': 'true',
   }, post ? post.content || '' : '');
   const contentCounter = h('span', { class: 'editor-counter' });
   function updateContentCount() {
@@ -1362,7 +1359,6 @@ function openMomentModal(moment, ctx) {
     rows: 8,
     maxlength: '2000',
     placeholder: '这一刻的想法…',
-    'data-no-float': 'true',
   }, moment ? moment.content || '' : '');
   const counter = h('span', { class: 'counter' });
   attachCounter(contentInput, counter, 2000);
@@ -1437,7 +1433,6 @@ function openMomentModal(moment, ctx) {
     type: 'text',
     placeholder: '粘贴已有图片链接',
     'aria-label': '图片链接',
-    'data-no-float': 'true',
   });
   function addImageUrl() {
     const value = urlInput.value.trim();

@@ -42,12 +42,11 @@ func TestSettingsAndSetupLayoutCSS(t *testing.T) {
 		"full width blocks": `.settings-grid .card-span-2 {
   grid-column: 1 / -1;
 }`,
-		"lists scroll at a stable height": `.session-list,
+		"lists grow naturally and fold overflow": `.session-list,
 .key-list {
   display: flex;
   flex-direction: column;
-  max-height: 340px;
-  overflow-y: auto;`,
+}`,
 		"long list text truncates": `.session-info .row-sub,
 .key-info .row-sub {
   margin-top: 2px;

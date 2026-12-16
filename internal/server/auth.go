@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -212,6 +213,9 @@ func (s *Server) startSession(w http.ResponseWriter, r *http.Request, admin *sto
 		CreatedAt:  now.Unix(),
 		LastSeenAt: now.Unix(),
 		ExpiresAt:  expires.Unix(),
+	}
+	if err := st.PurgeExpiredSessions(r.Context()); err != nil {
+		slog.Warn("purge expired sessions failed", "error", err)
 	}
 	if err := st.CreateSession(r.Context(), sess); err != nil {
 		return 0, err

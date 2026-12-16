@@ -229,6 +229,12 @@ const ICONS = {
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 7.5h.01"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   monitor: '<rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/>',
+  smartphone: '<rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/>',
+  tablet: '<rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M10 17h4"/>',
+  fold: '<rect x="2.5" y="5" width="8.5" height="14" rx="1.8"/><rect x="13" y="5" width="8.5" height="14" rx="1.8"/><path d="M12 4v16"/>',
+  apple: '<path fill="currentColor" stroke="none" d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701"/>',
+  android: '<path d="M5 11a7 7 0 0 1 14 0v6a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1z"/><path d="m7 5-1.3-2M17 5l1.3-2"/><circle cx="9.5" cy="10.5" r=".9" fill="currentColor" stroke="none"/><circle cx="14.5" cy="10.5" r=".9" fill="currentColor" stroke="none"/><path d="M8 18v2M16 18v2"/>',
+  windows: '<path fill="currentColor" stroke="none" d="M3 5.5 10.5 4.4v7.1H3zM11.5 4.3 21 3v8.5h-9.5zM3 12.5h7.5v7.1L3 18.5zM11.5 12.5H21V21l-9.5-1.3z"/>',
   server: '<rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/>',
   inbox: '<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.5 5.5 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.5-6.5A2 2 0 0 0 16.7 4H7.3a2 2 0 0 0-1.8 1.5z"/>',
   eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
@@ -243,6 +249,151 @@ export function svgIcon(name, className = '') {
   const span = document.createElement('span');
   span.innerHTML = `<svg class="icon${className ? ` ${className}` : ''}" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${ICONS[name] || ICONS.info}</svg>`;
   return span.firstElementChild;
+}
+
+/* ------------------------------------------------------------------ */
+/* Device identification & collapsible lists                           */
+/* ------------------------------------------------------------------ */
+
+const FOLDABLE_RE = /surface\s*duo|\bduo\b|galaxy\s*z\s*(?:fold|flip)|\bsm-[fg]\d{3,}[a-z]*\b|pixel\s*fold|mate\s*x\d*\b|magic\s*v\d*\b|find\s*n\d*\b|oneplus\s*open|\brazr\b|foldable|折叠/i;
+const TABLET_RE = /ipad|tablet|matepad|galaxy\s*tab|surface\s*go|xiaomi\s*pad|lenovo\s*tab|\bpad\b|平板/i;
+const PHONE_RE = /iphone|ipod|\bandroid\b|harmonyos|openharmony|\bphone\b|手机|\bmobi/i;
+const HARMONY_RE = /harmonyos|openharmony|\bharmony\b/i;
+const APPLE_RE = /iphone|ipad|ipod|macintosh|mac\s*os|macbook|\bmac\b|\bios\b|darwin|apple(?!webkit)|苹果/i;
+const ANDROID_RE = /surface\s*duo|\bduo\b|android|pixel|samsung|galaxy|\bsm-[a-z]\d|oneplus|xiaomi|redmi|huawei|oppo|vivo|realme|motorola/i;
+const WINDOWS_RE = /windows|win64|win32|wow64|\bwin\b/i;
+const CHROMEOS_RE = /\bcros\b|chromeos|chrome\s*os/i;
+const LINUX_RE = /linux|x11|ubuntu|debian|fedora/i;
+
+const OS_BADGE_ICONS = { apple: 'apple', android: 'android', windows: 'windows' };
+const FORM_ICONS = { phone: 'smartphone', tablet: 'tablet', fold: 'fold', desktop: 'monitor' };
+
+/**
+ * Identify a device's form factor, OS and browser from a session name and UA.
+ * Returns display-ready labels plus the icon pair used by deviceGlyph().
+ */
+export function identifyDevice({ name = '', userAgent = '', defaultForm = 'desktop' } = {}) {
+  const label = String(name || '').trim();
+  const ua = String(userAgent || '').trim();
+  const text = `${label} ${ua}`;
+  const lower = text.toLowerCase();
+
+  let os = '';
+  if (HARMONY_RE.test(lower)) os = 'harmony';
+  else if (APPLE_RE.test(lower)) os = 'apple';
+  else if (ANDROID_RE.test(lower)) os = 'android';
+  else if (WINDOWS_RE.test(lower)) os = 'windows';
+  else if (CHROMEOS_RE.test(lower)) os = 'chromeos';
+  else if (LINUX_RE.test(lower)) os = 'linux';
+
+  let form = '';
+  if (FOLDABLE_RE.test(lower)) form = 'fold';
+  else if (/ipad/i.test(lower)) form = 'tablet';
+  else if (/macintosh/i.test(lower) && /\bmobile\b/i.test(ua)) form = 'tablet';
+  else if (TABLET_RE.test(lower)) form = 'tablet';
+  else if (/\bandroid\b/i.test(lower) && ua && !/\bmobile\b/i.test(ua)) form = 'tablet';
+  else if (PHONE_RE.test(lower)) form = 'phone';
+
+  if (!form) {
+    const mobileOS = os === 'apple' || os === 'android' || os === 'harmony' || os === '';
+    if (defaultForm === 'phone' && mobileOS) form = 'phone';
+    else if (defaultForm === 'tablet' && mobileOS) form = 'tablet';
+    else if (defaultForm === 'fold' && mobileOS) form = 'fold';
+    else form = 'desktop';
+  }
+
+  let browser = '';
+  if (ua) {
+    if (/MicroMessenger/i.test(ua)) browser = '微信';
+    else if (/SamsungBrowser/i.test(ua)) browser = '三星浏览器';
+    else if (/Edg(?:A|iOS)?\//i.test(ua)) browser = 'Edge';
+    else if (/OPR\/|Opera/i.test(ua)) browser = 'Opera';
+    else if (/Firefox\/|FxiOS\//i.test(ua)) browser = 'Firefox';
+    else if (/CriOS\/|Chrome\//i.test(ua)) browser = 'Chrome';
+    else if (/Safari\//i.test(ua)) browser = 'Safari';
+  }
+
+  let platform = '';
+  if (form === 'fold') {
+    platform = /surface\s*duo|\bduo\b/i.test(text) ? 'Surface Duo' : '折叠屏';
+  } else if (form === 'tablet') {
+    platform = os === 'apple' ? 'iPad'
+      : os === 'android' ? 'Android 平板'
+        : os === 'harmony' ? 'HarmonyOS 平板' : '平板';
+  } else if (form === 'phone') {
+    platform = os === 'apple' ? 'iPhone'
+      : os === 'android' ? 'Android'
+        : os === 'harmony' ? 'HarmonyOS' : '手机';
+  } else {
+    platform = os === 'apple' ? 'macOS'
+      : os === 'windows' ? 'Windows'
+        : os === 'chromeos' ? 'ChromeOS'
+          : os === 'linux' ? 'Linux'
+            : os === 'android' ? 'Android'
+              : os === 'harmony' ? 'HarmonyOS' : '';
+  }
+
+  return {
+    form,
+    os,
+    icon: FORM_ICONS[form] || 'monitor',
+    browser,
+    platform,
+    label: [platform, browser].filter(Boolean).join(' · '),
+  };
+}
+
+/** Render a device icon with an optional OS badge in its corner. */
+export function deviceGlyph(profile = {}) {
+  const main = profile.icon || 'monitor';
+  const badge = OS_BADGE_ICONS[profile.os] || '';
+  const glyph = h('span', { class: `device-glyph${badge ? ' has-os' : ''}`.trim() });
+  glyph.append(svgIcon(main, 'device-glyph-main'));
+  if (badge) glyph.append(svgIcon(badge, 'device-glyph-os'));
+  return glyph;
+}
+
+/** Render a list that folds everything past `limit` behind a subtle toggle. */
+export function collapsibleList(container, items, {
+  limit = 4,
+  unit = '项',
+  moreLabel = '查看全部',
+  collapseLabel = '收起',
+  expanded = false,
+  renderItem = null,
+  onToggle = null,
+} = {}) {
+  const list = Array.isArray(items) ? items.slice() : [];
+  const total = list.length;
+  const cap = Math.max(1, Number(limit) || 4);
+  let isExpanded = Boolean(expanded);
+
+  function render() {
+    const visible = isExpanded ? list : list.slice(0, cap);
+    const nodes = visible.map((item, index) => renderItem(item, index));
+    if (total > cap) {
+      const hidden = total - cap;
+      const toggle = h('button', {
+        type: 'button',
+        class: 'list-more-toggle',
+        'aria-expanded': isExpanded ? 'true' : 'false',
+        onClick: () => {
+          isExpanded = !isExpanded;
+          if (typeof onToggle === 'function') onToggle(isExpanded);
+          render();
+        },
+      }, isExpanded ? collapseLabel : moreLabel, svgIcon(isExpanded ? 'up' : 'chevron-down'));
+      nodes.push(h('div', { class: 'list-more' },
+        h('span', { class: 'list-more-text' },
+          isExpanded ? `共 ${total} ${unit}` : `另有 ${hidden} ${unit}`),
+        h('span', { class: 'list-more-sep', 'aria-hidden': 'true' }, '·'),
+        toggle));
+    }
+    container.replaceChildren(...nodes);
+  }
+
+  render();
+  return { render, isExpanded: () => isExpanded };
 }
 
 /* ------------------------------------------------------------------ */
@@ -409,22 +560,11 @@ export function field(labelText, control, { hint = '', required = false, error =
   const label = h('label', { class: 'field-label', for: control.id },
     labelText,
     required ? h('span', { class: 'req', 'aria-hidden': 'true' }, ' *') : null);
-  const type = String(control.type || '').toLowerCase();
-  const floatable = Boolean(control.matches)
-    && control.matches('input.input, textarea.input')
-    && ['checkbox', 'radio', 'file', 'range', 'color', 'date', 'datetime-local', 'month', 'week', 'time'].indexOf(type) === -1;
-  let controlArea;
-  if (floatable) {
-    control.setAttribute('placeholder', ' ');
-    label.classList.add('float-label');
-    controlArea = h('div', { class: 'float-field' }, control, label);
-  } else {
-    controlArea = [label, control];
-  }
   const statusEl = h('p', { class: 'field-status', id: `${control.id}-status`, role: 'status' }, status);
   statusEl.hidden = !status;
   const wrap = h('div', { class: 'field' },
-    controlArea,
+    label,
+    control,
     statusEl,
     hint ? h('p', { class: 'field-hint', id: hintId }, hint) : null,
     errorEl);
@@ -439,47 +579,6 @@ export function setFieldStatus(wrap, status) {
   if (!wrap || !wrap.statusEl) return;
   wrap.statusEl.textContent = status || '';
   wrap.statusEl.hidden = !status;
-}
-
-export function enhanceFloatingLabels(root = document.body) {
-  if (!root || !root.querySelectorAll) return;
-  root.querySelectorAll('input, textarea').forEach((input) => {
-    if (input.closest('.float-field, .field, [data-no-float], .hp-field')) return;
-    if (input.getAttribute('aria-hidden') === 'true') return;
-    if (input.disabled || input.readOnly) return;
-    const type = String(input.getAttribute('type') || 'text').toLowerCase();
-    if (input.tagName === 'INPUT' && ['hidden', 'checkbox', 'radio', 'file', 'range', 'color', 'date', 'datetime-local', 'month', 'week', 'time', 'submit', 'button', 'reset', 'image'].indexOf(type) !== -1) return;
-    const labelText = input.getAttribute('data-float-label')
-      || input.getAttribute('aria-label')
-      || input.getAttribute('placeholder')
-      || '';
-    if (!labelText) return;
-    if (!input.id) input.id = uid('float');
-    let existing = null;
-    try { existing = document.querySelector(`label[for="${CSS.escape(input.id)}"]`); } catch (err) { existing = null; }
-    if (existing) existing.classList.add('float-label-hidden');
-    const wrapper = h('span', { class: `float-field${input.tagName === 'TEXTAREA' ? ' float-field--area' : ''}` });
-    input.parentNode.insertBefore(wrapper, input);
-    wrapper.append(input);
-    const label = h('label', { class: 'float-label field-label', for: input.id }, labelText);
-    wrapper.append(label);
-    input.removeAttribute('placeholder');
-  });
-}
-
-export function setupFloatingLabels() {
-  enhanceFloatingLabels(document.body);
-  if (!window.MutationObserver) return;
-  let scheduled = false;
-  const observer = new MutationObserver(() => {
-    if (scheduled) return;
-    scheduled = true;
-    window.requestAnimationFrame(() => {
-      scheduled = false;
-      enhanceFloatingLabels(document.body);
-    });
-  });
-  observer.observe(document.body, { childList: true, subtree: true });
 }
 
 /**

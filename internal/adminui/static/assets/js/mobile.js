@@ -3,8 +3,8 @@
 import {
   api, h, svgIcon, button, field, openModal, toast, confirmDialog,
   emptyState, errorState, loadingState, formatDateTime, formatRelative,
-  setButtonBusy, copyText, state,
-} from './core.js?v=0.9.6';
+  setButtonBusy, copyText, state, identifyDevice, deviceGlyph, collapsibleList,
+} from './core.js?v=0.9.7';
 
 function sectionCard(title, { description = '', actions = null, body = null, className = '' } = {}) {
   return h('section', { class: `card settings-section ${className}`.trim() },
@@ -140,6 +140,7 @@ async function mobilePage() {
       }));
   }
 
+  let devicesExpanded = false;
   const devicesBody = h('div', { class: 'session-list' }, loadingState('正在加载已绑定设备…'));
 
   async function removeDevice(device, onChanged, event) {
@@ -165,10 +166,11 @@ async function mobilePage() {
     const connected = Boolean(device.last_used_at);
     const model = (device.last_used_device || '').trim();
     const title = model || (connected ? '未知设备' : '等待 App 连接');
+    const profile = identifyDevice({ name: `${title} ${device.name || ''}`, defaultForm: 'phone' });
     const ip = device.last_used_ip || '—';
     const lastSeen = connected ? `上次访问 ${formatRelative(device.last_used_at)}` : '尚未访问';
     return h('div', { class: 'key-row mobile-device-row' },
-      h('span', { class: 'session-icon' }, svgIcon('key')),
+      h('span', { class: 'session-icon' }, deviceGlyph(profile)),
       h('div', { class: 'key-info' },
         h('div', { class: 'key-name' },
           h('span', { class: 'row-title', title: title }, title),
@@ -178,10 +180,12 @@ async function mobilePage() {
         h('div', { class: 'row-sub' },
           `${lastSeen} · 创建于 ${formatDateTime(device.created_at)}`),
         h('div', { class: 'row-sub' }, h('span', { class: 'muted small' }, device.name || 'Mote iOS App'))),
-      button('移除', {
-        variant: 'danger',
+      button('', {
+        variant: 'ghost',
         size: 'sm',
         icon: 'trash',
+        title: '移除设备',
+        ariaLabel: `移除设备 ${title}`,
         onClick: (event) => removeDevice(device, onChanged, event),
       }));
   }
@@ -201,7 +205,13 @@ async function mobilePage() {
         }));
         return;
       }
-      devicesBody.replaceChildren(...devices.map((device) => renderDevice(device, loadDevices)));
+      collapsibleList(devicesBody, devices, {
+        limit: 4,
+        unit: '台设备',
+        expanded: devicesExpanded,
+        onToggle: (value) => { devicesExpanded = value; },
+        renderItem: (device) => renderDevice(device, loadDevices),
+      });
     } catch (err) {
       devicesBody.replaceChildren(errorState(err, loadDevices));
     }

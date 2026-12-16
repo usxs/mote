@@ -4,9 +4,33 @@ All notable changes to Mote are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project aims
 to use [Semantic Versioning](https://semver.org/).
 
-The latest release is **v0.9.6**. An English mirror is maintained in
+The latest release is **v0.9.7**. An English mirror is maintained in
 [CHANGELOG.en.md](CHANGELOG.en.md); both files are used to build bilingual
 GitHub Release notes.
+
+## [0.9.7] - 2026-12-16
+
+### Added
+
+- 后台「登录设备」支持识别设备形态与系统并显示对应图标（手机、平板、折叠屏、
+  桌面端及 Apple / Android 等）；默认显示当前设备与最近 3 台会话，其余折叠为
+  「另有 N 台设备 · 查看全部」。
+- 通行密钥、API Key、已绑定移动设备与本地备份文件列表采用一致的折叠展示，
+  超出条目收进「另有 N 项」入口；本地备份列表随文件数量自然增长，不再使用
+  固定高度滚动区域。
+- 启动与登录时自动清理过期登录会话，避免无效会话长期堆积。
+
+### Changed
+
+- 统一后台与前台表单控件：移除输入框与文本域的浮动标签，全部使用顶部外置标签、
+  控件与可选说明文字的三段式结构；统一输入框、下拉框、文本域的高度、圆角、
+  焦点与禁用状态，多列表单网格顶部对齐。
+- 统一后台卡片网格：并排卡片等宽等高，内容悬殊的仪表盘版本卡与系统信息卡改为
+  单列堆叠；统一卡片标题区、操作按钮垂直对齐，数值与时间使用等宽数字并防止
+  超长文本溢出。
+- 登录设备列表中的超长 User-Agent 改为单行截断，悬停可查看完整信息，避免撑破
+  卡片布局。
+- 提升后台静态资源版本号到 `0.9.7`，避免浏览器继续使用旧后台脚本。
 
 ## [0.9.6] - 2026-12-16
 

@@ -3,7 +3,8 @@
 import {
   api, h, svgIcon, button, linkButton, field, setFieldStatus, checkboxField,
   toast, confirmDialog, formatBytes, setButtonBusy, flashButtonSuccess, textInput,
-} from './core.js?v=0.9.6';
+  collapsibleList,
+} from './core.js?v=0.9.7';
 
 const POLL_INTERVAL = 2000;
 const DEFAULT_TIMEZONE = 'Asia/Shanghai';
@@ -125,9 +126,9 @@ export function autoBackupPanel({ demo = false } = {}) {
     type: 'number', min: '0', max: '100', step: '1', inputmode: 'numeric',
   });
 
-  const intervalGroup = h('div', { class: 'form-grid auto-backup-freq-group' },
+  const intervalGroup = h('div', { class: 'auto-backup-freq-group' },
     field('间隔（小时）', intervalHoursInput, { hint: '支持 1–168 小时。' }));
-  const dailyGroup = h('div', { class: 'form-grid auto-backup-freq-group', hidden: true },
+  const dailyGroup = h('div', { class: 'auto-backup-freq-group', hidden: true },
     field('每日时间', dailyTimeInput, { hint: '按站点时区执行。' }));
   const weeklyGroup = h('div', { class: 'form-grid auto-backup-freq-group', hidden: true },
     field('星期', weeklyDaySelect),
@@ -196,9 +197,8 @@ export function autoBackupPanel({ demo = false } = {}) {
     h('div', { class: 'form-grid' },
       field('Access Key', s3AccessKeyInput),
       s3SecretKeyField),
-    h('div', { class: 'form-grid' },
-      s3SessionTokenField,
-      s3PathStyleField));
+    s3SessionTokenField,
+    s3PathStyleField);
 
   const notifyFailureField = checkboxField('失败时发送通知', false, {
     hint: '备份或远程上传最终失败时，通过已配置的邮件 / Bark 通知；需先在「通知设置」中启用。',
@@ -212,6 +212,7 @@ export function autoBackupPanel({ demo = false } = {}) {
   let statusNotices = null;
   let filesList = null;
   let filesCount = null;
+  let filesExpanded = false;
 
   function showFormError(message) {
     errorBox.textContent = message || '';
@@ -464,53 +465,57 @@ export function autoBackupPanel({ demo = false } = {}) {
         h('span', {}, '暂无本地备份。保存设置后可点击“立即备份”，计划任务执行后也会出现在这里。')));
       return;
     }
-    const rows = list.map((file) => {
-      const name = String(file.name || '');
-      let actions = null;
-      if (!readOnly) {
-        const href = `/api/admin/auto-backup/files/${encodeURIComponent(name)}`;
-        const downloadLink = linkButton('', href, {
-          icon: 'download',
-          size: 'sm',
-          title: '下载备份',
-          download: name,
-        });
-        const deleteBtn = button('', {
-          icon: 'trash',
-          variant: 'ghost',
-          size: 'sm',
-          title: '删除备份',
-          ariaLabel: `删除备份 ${name}`,
-        });
-        deleteBtn.addEventListener('click', async () => {
-          const ok = await confirmDialog({
-            title: '删除本地备份？',
-            message: `将删除本地备份 ${name}。此操作不可撤销，远程存储中的备份不受影响。`,
-            confirmText: '删除',
-            danger: true,
+    collapsibleList(filesList, list, {
+      limit: 5,
+      unit: '份备份',
+      expanded: filesExpanded,
+      onToggle: (value) => { filesExpanded = value; },
+      renderItem: (file) => {
+        const name = String(file.name || '');
+        let actions = null;
+        if (!readOnly) {
+          const href = `/api/admin/auto-backup/files/${encodeURIComponent(name)}`;
+          const downloadLink = linkButton('', href, {
+            icon: 'download',
+            size: 'sm',
+            title: '下载备份',
+            download: name,
           });
-          if (!ok) return;
-          setButtonBusy(deleteBtn, true, '');
-          try {
-            const res = await api(`/api/admin/auto-backup/files/${encodeURIComponent(name)}`, { method: 'DELETE' });
-            applyPayload(res.data || {}, { form: false });
-            toast('本地备份已删除', 'success');
-          } catch (err) {
-            setButtonBusy(deleteBtn, false);
-            toast(err.message, 'error');
-          }
-        });
-        actions = h('div', { class: 'auto-backup-file-actions' }, downloadLink, deleteBtn);
-      }
-      return h('div', { class: 'auto-backup-file' },
-        h('span', { class: 'auto-backup-file-icon' }, svgIcon('database')),
-        h('div', { class: 'auto-backup-file-main' },
-          h('span', { class: 'auto-backup-file-name mono' }, name),
-          h('span', { class: 'auto-backup-file-meta' },
-            `${formatBytes(file.size)} · ${formatSiteTime(file.created_at, tzName)}`)),
-        actions);
+          const deleteBtn = button('', {
+            icon: 'trash',
+            variant: 'ghost',
+            size: 'sm',
+            title: '删除备份',
+            ariaLabel: `删除备份 ${name}`,
+          });
+          deleteBtn.addEventListener('click', async () => {
+            const ok = await confirmDialog({
+              title: '删除本地备份？',
+              message: `将删除本地备份 ${name}。此操作不可撤销，远程存储中的备份不受影响。`,
+              confirmText: '删除',
+            });
+            if (!ok) return;
+            setButtonBusy(deleteBtn, true, '');
+            try {
+              const res = await api(`/api/admin/auto-backup/files/${encodeURIComponent(name)}`, { method: 'DELETE' });
+              applyPayload(res.data || {}, { form: false });
+              toast('本地备份已删除', 'success');
+            } catch (err) {
+              setButtonBusy(deleteBtn, false);
+              toast(err.message, 'error');
+            }
+          });
+          actions = h('div', { class: 'auto-backup-file-actions' }, downloadLink, deleteBtn);
+        }
+        return h('div', { class: 'auto-backup-file' },
+          h('span', { class: 'auto-backup-file-icon' }, svgIcon('database')),
+          h('div', { class: 'auto-backup-file-main' },
+            h('span', { class: 'auto-backup-file-name mono' }, name),
+            h('span', { class: 'auto-backup-file-meta' },
+              `${formatBytes(file.size)} · ${formatSiteTime(file.created_at, tzName)}`)),
+          actions);
+      },
     });
-    filesList.replaceChildren(...rows);
   }
 
   function stopPolling() {
@@ -577,7 +582,7 @@ export function autoBackupPanel({ demo = false } = {}) {
     weeklyGroup,
     h('h3', { class: 'form-section-title' }, '远程存储（可选）'),
     httpWarning,
-    h('div', { class: 'form-grid' }, field('远程存储类型', remoteTypeSelect)),
+    field('远程存储类型', remoteTypeSelect),
     webdavGroup,
     s3Group,
     notifyFailureField,

@@ -4,7 +4,36 @@ All notable changes to Mote are documented here. This file mirrors
 [CHANGELOG.md](CHANGELOG.md); release notes are generated from both files so
 every GitHub Release is bilingual.
 
-The latest release is **v0.9.6**.
+The latest release is **v0.9.7**.
+
+## [0.9.7] - 2026-12-16
+
+### Added
+
+- Admin **Login devices** now identifies form factor and OS and shows a matching
+  device icon (phone, tablet, foldable, desktop, with Apple / Android badges);
+  the current device and the 3 most recent sessions are shown by default, with
+  the rest folded behind a count toggle.
+- Passkeys, API keys, bound mobile devices and local backup file lists share the
+  same collapsible list pattern, folding overflow entries behind a count toggle;
+  local backup files grow naturally instead of using a fixed-height scroll area.
+- Expired login sessions are cleaned up automatically on startup and login so
+  stale sessions do not accumulate.
+
+### Changed
+
+- Unified admin and public form controls: removed floating labels from inputs
+  and textareas in favor of top external labels, control and optional hint;
+  aligned input, select and textarea heights, radii, focus and disabled states,
+  and top-aligned multi-column form grids.
+- Unified admin card grids: side-by-side cards share width and height, and the
+  dashboard version and system info cards with very different content stack in
+  a single column; standardized card headers, action button vertical alignment,
+  tabular figures for numeric/time values and long-text overflow protection.
+- Long User-Agent strings in the login device list now truncate to a single line
+  with the full value available on hover, preventing card layout breakage.
+- Bumped the admin static asset version to `0.9.7` so browsers do not keep using
+  cached admin scripts.
 
 ## [0.9.6] - 2026-12-16
 
