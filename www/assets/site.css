@@ -1251,7 +1251,7 @@ p:last-child {
 }
 
 .repo-stat {
-  flex: 1 1 128px;
+  flex: 1 1 auto;
   min-width: 128px;
   padding: 16px;
   border: 1px solid var(--border);
@@ -1261,6 +1261,7 @@ p:last-child {
 
 .repo-stat .stat-value {
   margin: 0 0 8px;
+  white-space: nowrap;
 }
 
 .repo-stat .stat-label {
