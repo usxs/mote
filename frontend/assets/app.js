@@ -173,37 +173,6 @@
     return /^#[0-9a-f]{3,8}$/i.test(value) ? value : '#b0492d';
   }
 
-  function setFaviconURL(url) {
-    var link = document.querySelector('link[rel="icon"]');
-    if (!link) {
-      link = document.createElement('link');
-      link.setAttribute('rel', 'icon');
-      document.head.append(link);
-    }
-    link.setAttribute('href', url);
-    link.removeAttribute('type');
-  }
-
-  function setFaviconLetter(letter) {
-    var value = String(letter || '').trim();
-    if (!value) return;
-    var link = document.querySelector('link[rel="icon"]');
-    if (!link) {
-      link = document.createElement('link');
-      link.setAttribute('rel', 'icon');
-      document.head.append(link);
-    }
-    var text = value.replace(/[&<>"']/g, function (ch) {
-      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch];
-    });
-    var fill = '#b0492d';
-    var svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">' +
-      '<rect width="64" height="64" rx="15" fill="' + fill + '"/>' +
-      '<text x="32" y="34" fill="#f8f3e9" font-family="ui-sans-serif, system-ui, -apple-system, \'PingFang SC\', sans-serif" font-size="34" font-weight="700" text-anchor="middle" dominant-baseline="central">' + text + '</text></svg>';
-    link.setAttribute('type', 'image/svg+xml');
-    link.setAttribute('href', 'data:image/svg+xml,' + encodeURIComponent(svg));
-  }
-
   // Paint cached or configured branding synchronously so the first frame never
   // shows a stale product name while the site API request is in flight.
   function primeBranding() {
@@ -220,7 +189,6 @@
       if (bootMark) bootMark.textContent = initialOf(title);
       var bootText = document.querySelector('.boot-screen p');
       if (bootText) bootText.textContent = '正在加载 ' + title + '…';
-      setFaviconLetter(initialOf(title));
     }
     if (description) {
       setText('brand-tagline', description);
@@ -1218,9 +1186,6 @@
     var footerMark = document.querySelector('.footer-mark');
     if (mark) mark.textContent = initialOf(title);
     if (footerMark) footerMark.textContent = initialOf(title);
-    var favicon = assetUrl(site.favicon);
-    if (favicon) setFaviconURL(favicon);
-    else setFaviconLetter(initialOf(title));
 
     var logoWrap = document.getElementById('brand-logo');
     var logoImg = document.getElementById('brand-logo-img');

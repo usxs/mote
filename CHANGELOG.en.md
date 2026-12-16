@@ -4,7 +4,19 @@ All notable changes to Mote are documented here. This file mirrors
 [CHANGELOG.md](CHANGELOG.md); release notes are generated from both files so
 every GitHub Release is bilingual.
 
-The latest release is **v0.9.10**.
+The latest release is **v0.9.11**.
+
+## [0.9.11] - 2026-12-17
+
+### Fixed
+
+- Site favicons are now emitted in the server-rendered HTML of the home page and error pages instead of relying on client-side script replacement. Added `/favicon.ico`, `/favicon.png` and `/apple-touch-icon.png` routes that crop and convert configured JPG/PNG/GIF/WebP icons into PNG/ICO formats recognized by Google Search and browsers, with a default raster icon fallback when none is configured.
+- Removed client-side overriding of `link[rel="icon"]` so uploaded WebP or SVG icons no longer replace the server-rendered PNG icon, fixing the default globe icon shown in Google Search and Search Console.
+
+### Changed
+
+- Updated the admin Favicon setting hint to describe supported image formats and the default icon behavior.
+- Bumped frontend and admin static asset versions to `0.9.11` so browsers do not keep using cached assets.
 
 ## [0.9.10] - 2026-12-16
 

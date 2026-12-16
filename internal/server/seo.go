@@ -440,6 +440,9 @@ func (s *Server) seoHead(view seoView, sc SiteConfig) string {
 	if view.Canonical != "" && !view.NotFound && view.Status < http.StatusBadRequest {
 		b.WriteString(`<link rel="canonical" href="` + esc(view.Canonical) + `">` + "\n")
 	}
+	faviconBase := strings.TrimRight(view.Base, "/")
+	b.WriteString(`<link rel="icon" type="image/png" sizes="192x192" href="` + esc(faviconBase+"/favicon.png") + `">` + "\n")
+	b.WriteString(`<link rel="apple-touch-icon" sizes="180x180" href="` + esc(faviconBase+"/apple-touch-icon.png") + `">` + "\n")
 	b.WriteString(`<link rel="alternate" type="application/rss+xml" title="` + esc(sc.Title) + `" href="` + esc(view.Base+"/feed.xml") + `">` + "\n")
 	robots := "index,follow,max-image-preview:large,max-snippet:-1,max-video-preview:-1"
 	if view.NoIndex {

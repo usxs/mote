@@ -8,8 +8,8 @@ import {
   safeHref, setButtonBusy, flashButtonSuccess, textInput, truncate,
   passkeySupported, passkeyErrorMessage, createPasskey, credentialToJSON, labelTable,
   identifyDevice, deviceGlyph, collapsibleList,
-} from './core.js?v=0.9.10';
-import { autoBackupPanel } from './auto_backup.js?v=0.9.10';
+} from './core.js?v=0.9.11';
+import { autoBackupPanel } from './auto_backup.js?v=0.9.11';
 
 /* ------------------------------------------------------------------ */
 /* Shared bits                                                         */
@@ -761,8 +761,8 @@ export async function settingsPage({ ctx, query }) {
   const descInput = h('textarea', { class: 'input', rows: 3, maxlength: '500' }, site.description || '');
   const logoInput = textInput(site.logo || '', { placeholder: 'https://example.com/logo.png 或 /logo.svg' });
   const logoField = field('Logo URL', logoInput, { hint: '必须是以 http(s) 开头的地址或站内 / 路径；留空则使用站点名首字符。' });
-  const faviconInput = textInput(site.favicon || '', { placeholder: '留空自动生成首字符图标，或 /favicon.svg' });
-  const faviconField = field('Favicon URL', faviconInput, { hint: '浏览器标签页图标；留空时按站点名首字符生成。' });
+  const faviconInput = textInput(site.favicon || '', { placeholder: '留空使用默认图标，或 /media/icon.webp' });
+  const faviconField = field('Favicon URL', faviconInput, { hint: '方形图片地址（支持 JPG/PNG/GIF/WebP，会自动生成 PNG/ICO）；留空使用默认图标。' });
   const languageSelect = h('select', { class: 'input' },
     option('zh-CN', '简体中文', (site.language || 'zh-CN') === 'zh-CN'),
     option('en', 'English', site.language === 'en'));

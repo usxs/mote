@@ -4,9 +4,21 @@ All notable changes to Mote are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project aims
 to use [Semantic Versioning](https://semver.org/).
 
-The latest release is **v0.9.10**. An English mirror is maintained in
+The latest release is **v0.9.11**. An English mirror is maintained in
 [CHANGELOG.en.md](CHANGELOG.en.md); both files are used to build bilingual
 GitHub Release notes.
+
+## [0.9.11] - 2026-12-17
+
+### Fixed
+
+- 站点 favicon 改为服务端在首页与错误页的原始 HTML 中直接输出，不再只依赖前端脚本动态替换；新增 `/favicon.ico`、`/favicon.png` 与 `/apple-touch-icon.png` 路由，自动将后台配置的 JPG/PNG/GIF/WebP 图标裁切并转换为 Google 搜索与浏览器可识别的 PNG/ICO 格式，未配置时提供默认栅格图标兜底。
+- 移除前台脚本对 `link[rel="icon"]` 的动态覆盖，避免已上传的 WebP 或 SVG 图标覆盖服务端输出的 PNG 图标，解决 Google 搜索与站长后台长期显示默认地球图标的问题。
+
+### Changed
+
+- 后台 Favicon 设置说明更新为支持的图片格式与默认图标行为。
+- 提升前台与后台静态资源版本号到 `0.9.11`，避免浏览器继续使用旧资源。
 
 ## [0.9.10] - 2026-12-16
 

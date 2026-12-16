@@ -84,6 +84,9 @@ type Server struct {
 	umamiCache *umamiCacheEntry
 	umamiToken *umamiTokenEntry
 
+	faviconMu sync.Mutex
+	favicons  map[string]*faviconEntry
+
 	handler http.Handler
 }
 
@@ -379,6 +382,9 @@ func (s *Server) buildHandler(adminPath string) http.Handler {
 	// at a stable root path so both the admin console and public frontend can
 	// reference them regardless of the configured admin mount path.
 	mux.HandleFunc("GET /assets/mote/", s.handleRenderAssets)
+	mux.HandleFunc("/favicon.ico", s.handleFavicon)
+	mux.HandleFunc("/favicon.png", s.handleFavicon)
+	mux.HandleFunc("/apple-touch-icon.png", s.handleFavicon)
 	mux.HandleFunc("/media/", s.handleMedia)
 	mux.HandleFunc("/", s.handleFrontend)
 
