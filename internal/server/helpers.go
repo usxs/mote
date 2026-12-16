@@ -460,6 +460,12 @@ func contentTypeFor(name string) string {
 		return "text/css; charset=utf-8"
 	case ".svg":
 		return "image/svg+xml"
+	case ".woff2":
+		return "font/woff2"
+	case ".woff":
+		return "font/woff"
+	case ".ttf":
+		return "font/ttf"
 	case ".webmanifest":
 		return "application/manifest+json"
 	case ".md":

@@ -19,6 +19,7 @@ import (
 
 	"github.com/usxs/mote/internal/autobackup"
 	"github.com/usxs/mote/internal/config"
+	"github.com/usxs/mote/internal/renderassets"
 	"github.com/usxs/mote/internal/store"
 	"github.com/usxs/mote/internal/theme"
 	"github.com/usxs/mote/internal/update"
@@ -374,6 +375,10 @@ func (s *Server) buildHandler(adminPath string) http.Handler {
 	mux.HandleFunc(adminPath+"/", s.handleAdminStatic)
 	mux.HandleFunc("/setup", s.handleSetupShortcut)
 	mux.HandleFunc("/setup/", s.handleSetupShortcut)
+	// Shared browser render assets (KaTeX, Mermaid, Markdown styles). Served
+	// at a stable root path so both the admin console and public frontend can
+	// reference them regardless of the configured admin mount path.
+	mux.HandleFunc("GET /assets/mote/", s.handleRenderAssets)
 	mux.HandleFunc("/media/", s.handleMedia)
 	mux.HandleFunc("/", s.handleFrontend)
 
@@ -725,6 +730,29 @@ func isFrontendDocumentPath(p string) bool {
 		}
 	}
 	return false
+}
+
+// handleRenderAssets serves the embedded Markdown renderer dependencies.
+func (s *Server) handleRenderAssets(w http.ResponseWriter, r *http.Request) {
+	rel := strings.TrimPrefix(r.URL.Path, "/assets/mote/")
+	rel = path.Clean("/" + rel)
+	rel = strings.TrimPrefix(rel, "/")
+	if rel == "" || strings.Contains(rel, "..") {
+		http.NotFound(w, r)
+		return
+	}
+	data, err := fs.ReadFile(renderassets.FS, rel)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", contentTypeFor(rel))
+	if strings.HasPrefix(rel, "vendor/") {
+		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	} else {
+		w.Header().Set("Cache-Control", "no-cache")
+	}
+	_, _ = w.Write(data)
 }
 
 func (s *Server) handleFrontend(w http.ResponseWriter, r *http.Request) {

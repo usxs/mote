@@ -9,8 +9,12 @@ import (
 	"regexp"
 	"strings"
 
+	chromahtml "github.com/alecthomas/chroma/v2/formatters/html"
 	"github.com/yuin/goldmark"
+	emoji "github.com/yuin/goldmark-emoji"
+	highlighting "github.com/yuin/goldmark-highlighting/v2"
 	"github.com/yuin/goldmark/extension"
+	"github.com/yuin/goldmark/parser"
 	"github.com/yuin/goldmark/renderer/html"
 )
 
@@ -19,6 +23,16 @@ var md = goldmark.New(
 		extension.GFM,
 		extension.Footnote,
 		extension.Typographer,
+		extension.DefinitionList,
+		emoji.Emoji,
+		highlighting.NewHighlighting(
+			highlighting.WithStyle("github"),
+			highlighting.WithFormatOptions(chromahtml.WithClasses(true)),
+		),
+		&mathExtension{},
+	),
+	goldmark.WithParserOptions(
+		parser.WithAutoHeadingID(),
 	),
 	goldmark.WithRendererOptions(
 		html.WithHardWraps(),

@@ -4,9 +4,25 @@ All notable changes to Mote are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project aims
 to use [Semantic Versioning](https://semver.org/).
 
-The latest release is **v0.9.8**. An English mirror is maintained in
+The latest release is **v0.9.9**. An English mirror is maintained in
 [CHANGELOG.en.md](CHANGELOG.en.md); both files are used to build bilingual
 GitHub Release notes.
+
+## [0.9.9] - 2026-12-16
+
+### Added
+
+- Markdown 渲染完整支持常用扩展语法：数学公式（`$...$`、`$$...$$` 行内与块级公式，KaTeX 渲染）、Mermaid 图表、GFM 表格、任务列表、删除线、自动链接、脚注、定义列表、Emoji 短代码、标点转换、标题锚点与代码语法高亮（Chroma）。原始 HTML 仍会被安全过滤。
+- 后台版本更新说明中的数学公式与 Mermaid 图表会在展开「更新说明」后按需渲染；前台文章、后台预览与更新说明共用 `/assets/mote/` 下的本地渲染资源，不依赖外部 CDN。
+
+### Fixed
+
+- 修复文章编辑页「对照」模式左侧 Markdown 不可编辑的问题：左侧复用同一个正文编辑框，可继续输入、撤销重做与使用工具栏，右侧实时同步渲染预览。
+
+### Changed
+
+- 对照模式预览先在隐藏缓冲区完成公式与 Mermaid 渲染，再整体替换旧预览，避免输入时闪烁或出现半成品；防抖延迟为 180ms。
+- 提升后台静态资源版本号到 `0.9.9`，避免浏览器继续使用旧后台脚本。
 
 ## [0.9.8] - 2026-12-16
 

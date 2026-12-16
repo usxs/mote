@@ -2983,6 +2983,7 @@
       });
       pre.append(button);
     });
+    if (window.MoteMarkdown) window.MoteMarkdown.enhance(root);
   }
 
   function articleMetaItem(text) {

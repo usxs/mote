@@ -41,7 +41,7 @@ It is for people who want to keep writing for years without maintaining a fronte
 ### Writing and content
 
 - Manage **posts, pages, moments, categories, tags, media, comments and navigation** in the browser.
-- Markdown editor with **write / preview / compare** views, a formatting toolbar, shortcuts, and drag/paste image uploads.
+- Markdown editor with **write / preview / compare** views, a formatting toolbar, shortcuts, and drag/paste image uploads; supports GFM extensions, math, Mermaid diagrams and syntax highlighting.
 - Posts support drafts, pinned posts, hidden posts, scheduled publication, excerpts, covers, tags and whole-post encryption.
 - Uploads automatically generate 320 / 640 / 1280 / 2560 px wide WebP variants; originals are not kept long-term.
 - Comments support moderation, replies, IP blocking, blocking comments that use the owner's nickname or sensitive nicknames, plus SMTP / Bark notifications with editable templates.

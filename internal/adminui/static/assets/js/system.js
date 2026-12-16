@@ -8,8 +8,8 @@ import {
   safeHref, setButtonBusy, flashButtonSuccess, textInput, truncate,
   passkeySupported, passkeyErrorMessage, createPasskey, credentialToJSON, labelTable,
   identifyDevice, deviceGlyph, collapsibleList,
-} from './core.js?v=0.9.8';
-import { autoBackupPanel } from './auto_backup.js?v=0.9.8';
+} from './core.js?v=0.9.9';
+import { autoBackupPanel } from './auto_backup.js?v=0.9.9';
 
 /* ------------------------------------------------------------------ */
 /* Shared bits                                                         */
@@ -648,11 +648,19 @@ function renderUpdateState(body, state) {
     }
   }
   if (!state.error && (state.release_notes_html || state.release_notes)) {
-    card.append(h('details', { class: 'release-notes' },
+    const markdown = state.release_notes_html
+      ? h('div', { class: 'release-markdown', html: state.release_notes_html })
+      : null;
+    const details = h('details', { class: 'release-notes' },
       h('summary', {}, '更新说明'),
-      state.release_notes_html
-        ? h('div', { class: 'release-markdown', html: state.release_notes_html })
-        : h('pre', {}, state.release_notes)));
+      markdown || h('pre', {}, state.release_notes));
+    if (markdown) {
+      // Math/diagrams are laid out lazily when the collapsible notes open.
+      details.addEventListener('toggle', () => {
+        if (details.open && window.MoteMarkdown) window.MoteMarkdown.enhance(markdown);
+      });
+    }
+    card.append(details);
   }
   if (!state.has_update && release) {
     card.append(h('div', { class: 'form-actions' },

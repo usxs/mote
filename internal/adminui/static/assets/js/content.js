@@ -5,8 +5,8 @@ import {
   toast, confirmDialog, formModal, openModal, emptyState, pagination, formatDate,
   formatDateTime, formatNumber, statusBadge, statusLabel, setButtonBusy, flashButtonSuccess,
   tsToLocalInput, localInputToTs, errorBox, isHttpUrl, labelTable, truncate,
-} from './core.js?v=0.9.8';
-import { openMediaLightbox } from './system.js?v=0.9.8';
+} from './core.js?v=0.9.9';
+import { openMediaLightbox } from './system.js?v=0.9.9';
 
 /* ------------------------------------------------------------------ */
 /* Local helpers                                                       */
@@ -697,7 +697,10 @@ export async function postEditorPage({ params, ctx }) {
           body: { password },
         });
         contentInput.value = (res.data && res.data.content) || '';
+        previewRenderedContent = null;
+        compareRenderedContent = null;
         updateContentCount();
+        schedulePreview();
         encStatus.textContent = '正文已载入。保存时会使用当前口令重新加密。';
         encStatus.hidden = false;
         toast('正文已载入', 'success');
@@ -714,9 +717,14 @@ export async function postEditorPage({ params, ctx }) {
   let previewTimer = 0;
   let previewSeq = 0;
   let activeTab = 'content';
-  const previewBody = h('div', { class: 'preview-content' });
-  const compareSource = h('pre', { class: 'compare-source' });
-  const comparePreview = h('div', { class: 'preview-content' });
+  let previewRenderedContent = null;
+  let compareRenderedContent = null;
+  let pendingPreviewBuffer = null;
+  const previewBody = h('div', { class: 'preview-content' },
+    h('p', { class: 'preview-placeholder' }, '正在准备预览…'));
+  const compareSource = h('div', { class: 'compare-source' });
+  const comparePreview = h('div', { class: 'preview-content' },
+    h('p', { class: 'preview-placeholder' }, '正在准备预览…'));
   const previewPane = h('div', { class: 'editor-pane editor-preview', hidden: true }, previewBody);
   const comparePane = h('div', { class: 'editor-pane editor-compare', hidden: true },
     h('div', { class: 'compare-pane' },
@@ -733,33 +741,75 @@ export async function postEditorPage({ params, ctx }) {
     }[ch]));
   }
 
+  function clearPreviewBuffer() {
+    if (pendingPreviewBuffer) {
+      pendingPreviewBuffer.remove();
+      pendingPreviewBuffer = null;
+    }
+  }
+
   async function refreshPreview() {
-    const seq = ++previewSeq;
+    const tab = activeTab;
+    if (tab !== 'preview' && tab !== 'compare') return;
     const content = contentInput.value;
-    previewBody.innerHTML = '<p class="preview-placeholder">正在渲染…</p>';
-    comparePreview.innerHTML = '<p class="preview-placeholder">正在渲染…</p>';
+    if (tab === 'preview' && previewRenderedContent === content) return;
+    if (tab === 'compare' && compareRenderedContent === content) return;
+    const seq = ++previewSeq;
+    const target = tab === 'preview' ? previewBody : comparePreview;
+    let buffer = null;
     try {
       const res = await api('/api/admin/preview', { method: 'POST', body: { content } });
-      if (seq !== previewSeq) return;
+      if (seq !== previewSeq || activeTab !== tab) return;
       const html = (res.data && res.data.html) || '';
       const safe = html || '<p class="preview-placeholder">还没有正文。</p>';
-      previewBody.innerHTML = safe;
-      comparePreview.innerHTML = safe;
+      if (tab === 'preview') {
+        target.innerHTML = safe;
+        if (window.MoteMarkdown) await window.MoteMarkdown.enhance(target);
+        if (seq !== previewSeq || activeTab !== tab) return;
+        previewRenderedContent = content;
+        return;
+      }
+      // Keep the visible preview untouched while the next version is laid out
+      // and all math/diagrams finish rendering, then swap it in atomically.
+      clearPreviewBuffer();
+      buffer = document.createElement('div');
+      buffer.className = 'preview-content preview-buffer';
+      buffer.setAttribute('aria-hidden', 'true');
+      buffer.innerHTML = safe;
+      target.parentNode.appendChild(buffer);
+      pendingPreviewBuffer = buffer;
+      if (window.MoteMarkdown) await window.MoteMarkdown.enhance(buffer);
+      if (seq !== previewSeq || activeTab !== 'compare') {
+        if (pendingPreviewBuffer === buffer) clearPreviewBuffer();
+        else buffer.remove();
+        return;
+      }
+      if (pendingPreviewBuffer === buffer) pendingPreviewBuffer = null;
+      const fragment = document.createDocumentFragment();
+      while (buffer.firstChild) fragment.appendChild(buffer.firstChild);
+      buffer.remove();
+      target.replaceChildren(fragment);
+      compareRenderedContent = content;
     } catch (err) {
-      if (seq !== previewSeq) return;
+      if (buffer && pendingPreviewBuffer === buffer) clearPreviewBuffer();
+      if (seq !== previewSeq || activeTab !== tab) return;
       const message = `<p class="preview-placeholder">预览失败：${escapeText(err.message)}</p>`;
-      previewBody.innerHTML = message;
-      comparePreview.innerHTML = message;
+      target.innerHTML = message;
+      if (tab === 'preview') previewRenderedContent = null;
+      else compareRenderedContent = null;
     }
   }
 
   function schedulePreview() {
-    if (activeTab === 'content') return;
+    if (activeTab !== 'preview' && activeTab !== 'compare') return;
     window.clearTimeout(previewTimer);
-    previewTimer = window.setTimeout(refreshPreview, 220);
+    previewTimer = window.setTimeout(refreshPreview, 180);
   }
 
   function setTab(tab) {
+    window.clearTimeout(previewTimer);
+    previewSeq += 1;
+    clearPreviewBuffer();
     activeTab = tab;
     for (const item of tabButtons) {
       const selected = item.dataset.tab === tab;
@@ -769,12 +819,14 @@ export async function postEditorPage({ params, ctx }) {
     contentPane.hidden = tab !== 'content';
     previewPane.hidden = tab !== 'preview';
     comparePane.hidden = tab !== 'compare';
-    if (tab === 'preview') refreshPreview();
-    if (tab === 'compare') {
-      compareSource.textContent = contentInput.value;
-      refreshPreview();
-    }
-    if (tab === 'content') contentInput.focus();
+    // Keep one editable textarea as the single source of truth. In compare
+    // view it lives in the left pane so editing, undo/redo and toolbar actions
+    // all continue to operate on the same element.
+    if (tab === 'compare') compareSource.appendChild(contentInput);
+    else contentPane.appendChild(contentInput);
+    if (tab === 'preview' && previewRenderedContent !== contentInput.value) refreshPreview();
+    if (tab === 'compare' && compareRenderedContent !== contentInput.value) refreshPreview();
+    if (tab === 'content' || tab === 'compare') contentInput.focus();
   }
 
   const tabButtons = [
@@ -791,7 +843,6 @@ export async function postEditorPage({ params, ctx }) {
 
   contentInput.addEventListener('input', () => {
     updateContentCount();
-    compareSource.textContent = contentInput.value;
     schedulePreview();
     markDirty();
   });

@@ -4,7 +4,23 @@ All notable changes to Mote are documented here. This file mirrors
 [CHANGELOG.md](CHANGELOG.md); release notes are generated from both files so
 every GitHub Release is bilingual.
 
-The latest release is **v0.9.8**.
+The latest release is **v0.9.9**.
+
+## [0.9.9] - 2026-12-16
+
+### Added
+
+- Markdown rendering now supports common extended syntax: math (`$...$` and `$$...$$` inline and block formulas rendered with KaTeX), Mermaid diagrams, GFM tables, task lists, strikethrough, autolinks, footnotes, definition lists, emoji shortcodes, typographer punctuation, heading anchors and syntax highlighting (Chroma). Raw HTML continues to be sanitized for safety.
+- Math and Mermaid diagrams in admin release notes render on demand when the **Release notes** section is expanded; public posts, admin previews and release notes share local render assets under `/assets/mote/` with no external CDN dependency.
+
+### Fixed
+
+- Fixed the left Markdown pane not being editable in the post editor's **Compare** mode: it now reuses the same content textarea, so typing, undo/redo and toolbar actions keep working while the right pane updates live.
+
+### Changed
+
+- Compare preview now renders math and Mermaid in a hidden buffer before atomically swapping it in, avoiding flicker or half-rendered states while typing; the preview debounce delay is 180ms.
+- Bumped the admin static asset version to `0.9.9` so browsers do not keep using cached admin scripts.
 
 ## [0.9.8] - 2026-12-16
 
