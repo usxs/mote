@@ -502,7 +502,7 @@ func (s *Server) handleCreateAPIKey(w http.ResponseWriter, r *http.Request) {
 	if len(prefix) > 12 {
 		prefix = prefix[:12]
 	}
-	key, err := st.CreateAPIKey(r.Context(), req.Name, prefix, hashToken(token), req.Scope)
+	key, err := st.CreateAPIKey(r.Context(), req.Name, prefix, hashToken(token), req.Scope, store.APIKeyKindAPI)
 	if err != nil {
 		writeStoreError(w, err)
 		return
@@ -520,7 +520,7 @@ func (s *Server) handleListAPIKeys(w http.ResponseWriter, r *http.Request) {
 		writeFail(w, http.StatusServiceUnavailable, "setup_required", "站点尚未初始化")
 		return
 	}
-	keys, err := st.ListAPIKeys(r.Context())
+	keys, err := st.ListAPIKeys(r.Context(), store.APIKeyKindAPI)
 	if err != nil {
 		writeStoreError(w, err)
 		return
@@ -539,7 +539,52 @@ func (s *Server) handleDeleteAPIKey(w http.ResponseWriter, r *http.Request) {
 		writeFail(w, http.StatusServiceUnavailable, "setup_required", "站点尚未初始化")
 		return
 	}
-	if err := st.DeleteAPIKey(r.Context(), id); err != nil {
+	if err := st.DeleteAPIKey(r.Context(), id, store.APIKeyKindAPI); err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			writeFail(w, http.StatusNotFound, "not_found", "API Key 不存在")
+			return
+		}
+		writeStoreError(w, err)
+		return
+	}
+	writeOK(w, map[string]any{"deleted": true}, nil)
+}
+
+// ---------------- Mobile app paired devices ----------------
+
+func (s *Server) handleListMobileDevices(w http.ResponseWriter, r *http.Request) {
+	st := s.db()
+	if st == nil {
+		writeFail(w, http.StatusServiceUnavailable, "setup_required", "站点尚未初始化")
+		return
+	}
+	devices, err := st.ListAPIKeys(r.Context(), store.APIKeyKindApp)
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	if devices == nil {
+		devices = []store.APIKey{}
+	}
+	writeOK(w, devices, nil)
+}
+
+func (s *Server) handleDeleteMobileDevice(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(r, "id")
+	if !ok {
+		s.badRequest(w, "设备标识无效")
+		return
+	}
+	st := s.db()
+	if st == nil {
+		writeFail(w, http.StatusServiceUnavailable, "setup_required", "站点尚未初始化")
+		return
+	}
+	if err := st.DeleteAPIKey(r.Context(), id, store.APIKeyKindApp); err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			writeFail(w, http.StatusNotFound, "not_found", "绑定设备不存在")
+			return
+		}
 		writeStoreError(w, err)
 		return
 	}

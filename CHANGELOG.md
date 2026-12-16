@@ -4,9 +4,22 @@ All notable changes to Mote are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project aims
 to use [Semantic Versioning](https://semver.org/).
 
-The latest release is **v0.9.7**. An English mirror is maintained in
+The latest release is **v0.9.8**. An English mirror is maintained in
 [CHANGELOG.en.md](CHANGELOG.en.md); both files are used to build bilingual
 GitHub Release notes.
+
+## [0.9.8] - 2026-12-16
+
+### Fixed
+
+- 修复移动端绑定设备在后台错误显示为 Apple 图标的问题：设备图标只依据实际型号 / 系统描述（如 `Mote-Android/0.3.6`）识别，不再混入绑定时生成的设备名称。
+- 修复移动端绑定设备会出现在「API Key」列表中的问题：数据库新增 `api_keys.kind`（`api` / `app`），普通 API Key 与移动端绑定设备彻底分开，绑定设备改由 `GET /api/admin/mobile/devices` 与 `DELETE /api/admin/mobile/devices/{id}` 管理。
+
+### Changed
+
+- 后台「移动端 App」绑定文案统一为 Mote App，绑定设备名称改为 `App · 日期 时间`，自定义提示也同步更新；设置页与接口文档同步区分两类凭证。
+- 后台静态资源版本号提升到 `0.9.8`，避免浏览器继续使用旧后台脚本。
+- **升级提示**：数据库 v9 迁移会清空旧 `api_keys`（含普通 API Key 与旧绑定设备），升级后需重新创建 API Key 并重新用 App 扫码绑定；演示模式同步禁止新的移动端设备接口。
 
 ## [0.9.7] - 2026-12-16
 

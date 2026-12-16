@@ -228,8 +228,8 @@ func clientIP(r *http.Request) string {
 	return host
 }
 
-// apiKeyDevice records what the client reports about itself. Mote iOS sends a
-// compact “model · system” value; older clients fall back to the User-Agent.
+// apiKeyDevice records what the client reports about itself. Mote mobile apps
+// send a compact “model · system” value; older clients fall back to the User-Agent.
 func apiKeyDevice(r *http.Request) string {
 	raw := strings.TrimSpace(r.Header.Get("X-Mote-Device"))
 	if raw == "" {

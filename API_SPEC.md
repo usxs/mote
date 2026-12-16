@@ -1,22 +1,23 @@
-# Mote API 规范（iOS 客户端）
+# Mote API 规范（移动端 App）
 
-> 适用代码：当前仓库 `main` 分支（2026-12-08 扫描）
+> 适用代码：当前仓库 `main` 分支（2026-12-16 更新）
 > 后端入口：`internal/server`，路由表见 `internal/server/server.go:158`
 > 权威性：本文以 Go 代码的实际行为为准。`docs/api.md` 与 `api/openapi.yaml` 仅覆盖部分接口，且存在少量过期描述（见文末“已知差异”）。
-> 读者：iOS 客户端开发、移动端 BFF / 网关开发。
+> 读者：Mote 移动端 App 开发、移动端 BFF / 网关开发。
 
 ---
 
-## 0. 给 iOS 的结论先行
+## 0. 给移动端的结论先行
 
 - **没有 JWT，也没有 access token / refresh token。** 只有两种凭证：
   1. **浏览器会话 Cookie**：`mote_session`，登录后由 `Set-Cookie` 下发，固定 7 天有效，不能续期；
   2. **API Key**：`msk_` 开头，放在 `X-API-Key` 或 `Authorization: Bearer`，默认长期有效，分 `read` / `write` 权限。
-- **iOS 使用 API Key，首次绑定走后台扫码。** API Key 只能由“已登录的 Cookie 会话”创建。推荐流程：
-  后台“系统 → 移动端 App”生成绑定二维码（`POST /api/admin/mobile/bind`）→ iOS 扫码或手动输入 → `GET /api/auth/me` 校验 `scope == "write"` → 把 `key` 存入 Keychain → 之后所有请求只带 `X-API-Key`。
-- **绑定二维码等同于超级管理员凭证。** 二维码内是长期 write API Key；不要分享、截图或保存，并妥善保管已绑定设备。二维码不设过期时间，撤销绑定需删除对应 API Key。
+- **移动端使用 API Key，首次绑定走后台扫码。** API Key 只能由“已登录的 Cookie 会话”创建。推荐流程：
+  后台“系统 → 移动端 App”生成绑定二维码（`POST /api/admin/mobile/bind`）→ Mote App 扫码或手动输入 → `GET /api/auth/me` 校验 `scope == "write"` → 把 `key` 存入系统安全存储（如 Keychain / EncryptedSharedPreferences）→ 之后所有请求只带 `X-API-Key`。
+- **数据库 v9 起 API Key 与绑定设备分表管理（同一 `api_keys` 表的 `kind` 字段）：** 普通 API Key `kind="api"`，移动端绑定设备 `kind="app"`。`GET /api/admin/api-keys` 只返回普通 API Key；绑定设备只能通过 `GET /api/admin/mobile/devices` 查看、`DELETE /api/admin/mobile/devices/{id}` 移除。升级到 v9 时会清空所有旧 `api_keys`（包括旧的绑定设备），升级后需在后台重新创建 API Key 并重新用 App 扫码绑定。
+- **绑定二维码等同于超级管理员凭证。** 二维码内是长期 write API Key；不要分享、截图或保存，并妥善保管已绑定设备。二维码不设过期时间，撤销绑定需在“移动端 App”页面移除对应设备（或删除对应绑定记录）。
 - **没有 Token 刷新接口。** 会话过期后重新登录；API Key 不过期，但可被管理员删除。
-- **写接口是“全量替换”语义。** 尤其是 `PUT /api/admin/posts/{id}`：没有传的字段会被清空或重置。iOS 必须先 `GET` 详情，在完整对象上修改，再提交完整 `PostInput`。
+- **写接口是“全量替换”语义。** 尤其是 `PUT /api/admin/posts/{id}`：没有传的字段会被清空或重置。移动端必须先 `GET` 详情，在完整对象上修改，再提交完整 `PostInput`。
 - **JSON 解码是严格的。** 后端使用 `DisallowUnknownFields()`，请求体多一个未知字段就会返回 `400 invalid_json`。**不要把接口返回的 `Post` 对象原样回传**，要转换成可写 DTO。
 - **列表接口大多不返回正文。** 文章列表不返回 `content` / `content_html`，页面列表连后台列表也不返回正文，必须再取详情。
 - **图片上传只接受 JPEG/PNG/GIF/WebP/AVIF，不支持 HEIC/HEIF 和 PDF。** iOS 需要先转成 JPEG。
@@ -58,7 +59,7 @@ https://blog.example.com/media/2026/12/xxxx.webp
 | `Content-Type` | `multipart/form-data; boundary=...` | 上传文件 |
 | `X-API-Key` | `msk_xxxxxxxx...` | 推荐鉴权方式 |
 | `Authorization` | `Bearer msk_xxxxxxxx...` | 与 `X-API-Key` 二选一，API Key 优先 |
-| `X-Mote-Device` | `iPhone17,3 (iOS 26.2)` | 可选；iOS App 上报设备型号，后台设备列表展示 |
+| `X-Mote-Device` | `iPhone17,3 (iOS 26.2)` / `Mote-Android/0.3.6` | 可选；移动端 App 上报设备描述，后台设备列表展示 |
 
 Cookie 方式不需要手动加 Header，使用 `URLSession` 的 `HTTPCookieStorage` 即可。
 
@@ -178,21 +179,21 @@ Cookie 方式不需要手动加 Header，使用 `URLSession` 的 `HTTPCookieStor
 | 权限 | 永远可写 | `read` 或 `write` |
 | 创建 API Key | 可以 | **不可以**（`403 session_required`） |
 | 修改密码/查看设备 | 可以 | 不可以 |
-| 适用场景 | 首次绑定、后台网页 | iOS App 日常请求 |
+| 适用场景 | 首次绑定、后台网页 | Mote App 日常请求 |
 
-### 2.2 iOS 首次绑定流程（扫码，推荐）
+### 2.2 移动端 App 首次绑定流程（扫码，推荐）
 
 ```text
 1. 在电脑浏览器登录后台，打开“系统 → 移动端 App”。
 2. 点击“生成绑定二维码”（POST /api/admin/mobile/bind）。
-   - 后端创建新的 write API Key，并返回一次性展示的明文 key。
+   - 后端创建新的 write API Key（kind="app"），并返回一次性展示的明文 key。
    - 二维码内容为 JSON：{"url":"https://blog.example.com","key":"msk_..."}
-3. iOS App 使用 VisionKit 扫码，或手动输入站点 URL 与 API Key。
-4. iOS 立即调用 GET /api/auth/me 验证：
+3. Mote App 扫描二维码，或手动输入站点 URL 与 API Key。
+4. App 立即调用 GET /api/auth/me 验证：
    - authenticated == true
    - scope == "write"
-5. 校验通过后，把站点 URL 与 API Key 写入 Keychain。
-6. 之后所有 API 请求使用 X-API-Key。
+5. 校验通过后，把站点 URL 与 API Key 写入系统安全存储。
+6. 之后所有 API 请求使用 X-API-Key；每次请求建议携带 X-Mote-Device 设备描述。
 ```
 
 注意：
@@ -328,7 +329,7 @@ Set-Cookie: mote_session=mote_<...>; Path=/; HttpOnly; SameSite=Lax; Expires=...
 
 ### 2.4 使用 API Key
 
-创建：
+创建普通 API Key（`kind="api"`）：
 
 #### `POST /api/admin/api-keys`
 
@@ -338,7 +339,7 @@ Set-Cookie: mote_session=mote_<...>; Path=/; HttpOnly; SameSite=Lax; Expires=...
 
 ```json
 {
-  "name": "iOS - iPhone 15",
+  "name": "CI - 发布脚本",
   "scope": "write"
 }
 ```
@@ -351,9 +352,10 @@ Set-Cookie: mote_session=mote_<...>; Path=/; HttpOnly; SameSite=Lax; Expires=...
   "data": {
     "api_key": {
       "id": 3,
-      "name": "iOS - iPhone 15",
+      "name": "CI - 发布脚本",
       "prefix": "msk_1a2b3c4d",
       "scope": "write",
+      "kind": "api",
       "created_at": 1760000000,
       "last_used_at": 0,
       "last_used_ip": "",
@@ -368,8 +370,9 @@ Set-Cookie: mote_session=mote_<...>; Path=/; HttpOnly; SameSite=Lax; Expires=...
 - `key` 只返回这一次，服务端只存 SHA-256。
 - `prefix` 是前 12 个字符，用于列表展示。
 - `scope` 只能是 `read` 或 `write`；省略默认 `read`。
+- `kind="api"` 表示普通 API Key；移动端绑定设备为 `kind="app"`。
 
-列出：
+列出普通 API Key（只返回 `kind="api"`，不包含移动端绑定设备）：
 
 #### `GET /api/admin/api-keys`
 
@@ -379,23 +382,24 @@ Set-Cookie: mote_session=mote_<...>; Path=/; HttpOnly; SameSite=Lax; Expires=...
   "data": [
     {
       "id": 3,
-      "name": "iOS - iPhone 15",
+      "name": "CI - 发布脚本",
       "prefix": "msk_1a2b3c4d",
       "scope": "write",
+      "kind": "api",
       "created_at": 1760000000,
       "last_used_at": 1760003600,
       "last_used_ip": "203.0.113.10",
-      "last_used_device": "iPhone17,3 (iOS 26.2)"
+      "last_used_device": "Mote-Android/0.3.6"
     }
   ]
 }
 ```
 
 - 每次通过 API Key 认证成功的请求都会刷新 `last_used_at`，并记录 `last_used_ip` 与 `last_used_device`。
-- `last_used_device` 优先取请求头 `X-Mote-Device`（建议格式 `iPhone17,3 (iOS 26.2)`），没有时回退到 `User-Agent`，最长 160 字。
+- `last_used_device` 优先取请求头 `X-Mote-Device`（如 `iPhone17,3 (iOS 26.2)`、`Mote-Android/0.3.6`），没有时回退到 `User-Agent`，最长 160 字。
 - 旧的 API Key 没有设备信息时，两个字段为空字符串。
 
-删除：
+删除普通 API Key（只允许删除 `kind="api"`）：
 
 #### `DELETE /api/admin/api-keys/{id}`
 
@@ -403,11 +407,30 @@ Set-Cookie: mote_session=mote_<...>; Path=/; HttpOnly; SameSite=Lax; Expires=...
 {"ok": true, "data": {"deleted": true}}
 ```
 
-> 安全注意：当前后端只对“创建”强制 Cookie 会话；`GET /api/admin/api-keys` 和 `DELETE /api/admin/api-keys/{id}` 没有校验凭证种类，因此 `read` key 可以列出密钥，`write` key 可以删除密钥。iOS 端不要依赖这一行为；如需收紧，需要后端把这两个接口也限制为 Cookie 会话。
+- 目标不存在或属于 `kind="app"` 时返回 404 `not_found`（“API Key 不存在”）。
+
+列出已绑定的移动端设备（只返回 `kind="app"`）：
+
+#### `GET /api/admin/mobile/devices`
+
+返回结构与 `GET /api/admin/api-keys` 相同，元素 `kind` 为 `"app"`，名称形如 `App · 2026-12-16 16:50`。没有设备时返回 `[]`。
+
+移除已绑定的移动端设备（只允许删除 `kind="app"`）：
+
+#### `DELETE /api/admin/mobile/devices/{id}`
+
+```json
+{"ok": true, "data": {"deleted": true}}
+```
+
+- 目标不存在或属于 `kind="api"` 时返回 404 `not_found`（“绑定设备不存在”）。
+- 移除后该设备的 write API Key 立即失效。
+
+> 安全注意：当前后端没有限制 API Key 调用列表/删除接口（只按 `kind` 隔离数据）：`read` key 可以列出普通 API Key 与绑定设备，`write` key 可以删除普通 API Key 与绑定设备。移动端 App 不要依赖或调用这些管理接口；如需收紧，需要后端把这些接口限制为 Cookie 会话。
 
 #### `POST /api/admin/mobile/bind`
 
-生成 iOS App 绑定二维码。需要 Cookie 会话；用 API Key 调用返回 403 `session_required`。
+生成 Mote App 绑定二维码。需要 Cookie 会话；用 API Key 调用返回 403 `session_required`。
 
 请求：无 body。
 
@@ -421,9 +444,10 @@ Set-Cookie: mote_session=mote_<...>; Path=/; HttpOnly; SameSite=Lax; Expires=...
     "key": "msk_0123456789abcdef0123456789abcdef0123456789abcdef",
     "api_key": {
       "id": 4,
-      "name": "iOS App · 2026-12-08 18:20",
+      "name": "App · 2026-12-16 16:50",
       "prefix": "msk_1a2b3c4d",
       "scope": "write",
+      "kind": "app",
       "created_at": 1765200000,
       "last_used_at": 0,
       "last_used_ip": "",
@@ -431,7 +455,7 @@ Set-Cookie: mote_session=mote_<...>; Path=/; HttpOnly; SameSite=Lax; Expires=...
     },
     "qr_content": "{\"url\":\"https://blog.example.com\",\"key\":\"msk_0123456789abcdef0123456789abcdef0123456789abcdef\"}",
     "qr_data_url": "data:image/png;base64,...",
-    "notice": "请立刻用 Mote iOS App 扫码绑定，此密钥只会显示一次。",
+    "notice": "请立刻用 Mote App 扫码绑定，此密钥只会显示一次。",
     "warning": "二维码等同于超级管理员凭证，绑定过程会为 App 颁发具有超级管理员权限的个人令牌。不要分享或保存绑定二维码，并妥善保管已绑定设备。"
   }
 }
@@ -440,9 +464,9 @@ Set-Cookie: mote_session=mote_<...>; Path=/; HttpOnly; SameSite=Lax; Expires=...
 - `url` 优先取站点设置中的 `site_url`；未设置时取当前请求的 Origin。
 - `qr_content` 是二维码实际内容，JSON 字符串，字段固定为 `url` 和 `key`。
 - `qr_data_url` 为 320px PNG data URL，可直接用于 `<img src>`。
-- `key` 只返回这一次，服务端只存 SHA-256；每次调用都会创建新的 write API Key。
-- 二维码不会过期；撤销绑定应删除对应 API Key（`DELETE /api/admin/api-keys/{id}`）。
-- 绑定页必须展示 `warning` 文案；App 扫码页与站点管理页也必须展示同样的警告。
+- `key` 只返回这一次，服务端只存 SHA-256；每次调用都会创建新的 write API Key（`kind="app"`）。
+- 二维码不会过期；撤销绑定使用 `DELETE /api/admin/mobile/devices/{id}`，不会影响普通 API Key 列表。
+- 绑定页必须展示 `warning` 与 `notice` 文案；App 扫码页与站点管理页也必须展示同样的警告。
 
 之后使用：
 
@@ -2370,9 +2394,9 @@ POST /api/auth/refresh
 
 响应新的 access/refresh token；旧 refresh token 立即失效（轮换）。刷新失败返回 401，App 回到登录页。
 
-#### 6.3 扫码 / 设备配对（V1 已实现）
+#### 6.3 扫码 / 设备配对（V1 已实现，v0.9.8 增强）
 
-V1 采用**直接绑定长期 write API Key**的方式，不使用一次性配对码，也不使用账密登录。
+V1 采用**直接绑定长期 write API Key**的方式，不使用一次性配对码，也不使用账密登录。v0.9.8 起绑定设备与普通 API Key 通过 `kind` 隔离并拥有独立的设备接口。
 
 流程：
 
@@ -2382,33 +2406,46 @@ V1 采用**直接绑定长期 write API Key**的方式，不使用一次性配�
 POST /api/admin/mobile/bind
 ```
 
-2. 后端创建新的 write API Key，并返回：
+2. 后端创建新的 write API Key（`kind="app"`），并返回：
 
 ```json
 {
   "url": "https://blog.example.com",
   "key": "msk_...",
+  "api_key": {
+    "id": 4,
+    "name": "App · 2026-12-16 16:50",
+    "kind": "app",
+    "scope": "write"
+  },
   "qr_content": "{\"url\":\"https://blog.example.com\",\"key\":\"msk_...\"}",
-  "qr_data_url": "data:image/png;base64,..."
+  "qr_data_url": "data:image/png;base64,...",
+  "warning": "二维码等同于超级管理员凭证，绑定过程会为 App 颁发具有超级管理员权限的个人令牌。不要分享或保存绑定二维码，并妥善保管已绑定设备。",
+  "notice": "请立刻用 Mote App 扫码绑定，此密钥只会显示一次。"
 }
 ```
 
-3. 二维码内容为 JSON，iOS 同时兼容 `mote://bind?url=...&key=...`：
+3. 二维码内容为 JSON：
 
 ```json
 {"url":"https://blog.example.com","key":"msk_..."}
 ```
 
-4. iOS 扫码后先调用 `GET /api/auth/me`，验证 `authenticated == true` 且 `scope == "write"`，通过后再写入 Keychain。
+4. Mote App 扫码后先调用 `GET /api/auth/me`，验证 `authenticated == true` 且 `scope == "write"`，通过后再写入系统安全存储。
 5. 绑定页提供“手动输入站点 URL 与 API Key”作为无摄像头或模拟器兜底。
+
+设备管理接口：
+
+- `GET /api/admin/mobile/devices`：列出已绑定移动端设备（仅 `kind="app"`，`GET /api/admin/api-keys` 不包含它们）。
+- `DELETE /api/admin/mobile/devices/{id}`：移除绑定设备并吊销其令牌；普通 API Key 走 `DELETE /api/admin/api-keys/{id}`，两类接口互不越界，交叉删除返回 404。
+- 服务端通过 `X-Mote-Device` 记录 `last_used_ip` / `last_used_device`；后台按型号/系统识别设备图标，不能依赖绑定时生成的 `App · 时间` 名称判断平台。
+- 升级到数据库 v9 会清空旧 `api_keys` 与旧绑定设备（均需重新创建/绑定）。
 
 安全要求与已知限制：
 
 - 二维码等同于超级管理员凭证，必须展示警告：“二维码等同于超级管理员凭证，绑定过程会为 App 颁发具有超级管理员权限的个人令牌。不要分享或保存绑定二维码，并妥善保管已绑定设备。”
-- 二维码不设过期时间；每次生成都会创建新的 Key；撤销绑定需在后台删除对应 API Key。
-- 当前没有独立的设备列表、设备指纹或一次性配对码；V1 依赖 API Key 列表管理与用户妥善保管。
-- 创建绑定二维码必须使用 Cookie 会话；API Key 调用返回 403 `session_required`。
-- 后续可增加一次性、短时效配对码与设备撤销能力；在升级前不要移除现有绑定页的安全提示。
+- 二维码不设过期时间；每次生成都会创建新的 Key；撤销绑定使用 `DELETE /api/admin/mobile/devices/{id}`。
+- 仍有一次性配对码、稳定设备指纹 / 设备历史等待补能力；不要移除现有绑定页的安全提示。
 
 #### 6.4 草稿自动保存 / 版本历史
 
@@ -2573,7 +2610,7 @@ GET /api/v1/sync?since=1760000000&cursor=...
 
 #### 6.15 设备 / Key 管理增强
 
-- 已实现：API Key 记录 `last_used_ip`、`last_used_device`，后台“系统 → 移动端 App”展示已绑定设备并支持一键移除；
+- 已实现：API Key 记录 `last_used_ip`、`last_used_device`；`api_keys.kind` 区分普通 Key（`api`）与移动端绑定设备（`app`）；后台“系统 → 移动端 App”通过 `GET/DELETE /api/admin/mobile/devices` 展示并一键移除已绑定设备；普通 API Key 列表不再出现绑定设备；
 - 待补：`expires_at`、稳定的 `device_id`、设备型号 / IP 的历史记录；
 - 支持轮换（创建新 key 后旧 key 宽限期失效）；
 - `GET /api/auth/me` 增加 `expires_at`（会话）和 `key_id`（API Key）；
@@ -2614,10 +2651,11 @@ GET /api/v1/sync?since=1760000000&cursor=...
 8. `PUT /api/admin/moments/{id}` 的 `status` 省略会保留原状态（与页面相反）。
 9. `GET /api/auth/me` 不要求认证，未登录返回 200 + `authenticated:false`，不是 401。
 10. 模块关闭（links/probe/monitor/stats）返回纯文本 404，不是 `{ok:false}` 包络。
-11. API Key 创建只允许 Cookie 会话，API Key 自己不能创建新 Key；但当前 `GET/DELETE /api/admin/api-keys` 未限制凭证种类，`read` key 可列出、`write` key 可删除，属于待收紧的访问控制点。
+11. API Key 创建只允许 Cookie 会话，API Key 自己不能创建新 Key；但当前 `GET/DELETE /api/admin/api-keys` 与 `GET/DELETE /api/admin/mobile/devices` 未限制凭证种类（仅按 `kind` 隔离数据），`read` key 可列出、`write` key 可删除，属于待收紧的访问控制点。
 12. 公开端文章详情每次请求都会增加浏览量；列表不会。
+13. 数据库 v9 迁移会执行 `ALTER TABLE api_keys ADD COLUMN kind` 并清空全部旧 `api_keys`（普通 Key 与绑定设备），升级后旧密钥全部失效，需要重新创建 / 绑定。
 
-### 7.3 iOS 实现检查清单
+### 7.3 移动端实现检查清单
 
 - [ ] 用 `URLSession` + `HTTPCookieStorage` 完成首次登录和 API Key 创建。
 - [ ] API Key 存 Keychain，不写 UserDefaults / 日志。

@@ -4,7 +4,7 @@ import {
   api, h, svgIcon, button, field, openModal, toast, confirmDialog,
   emptyState, errorState, loadingState, formatDateTime, formatRelative,
   setButtonBusy, copyText, state, identifyDevice, deviceGlyph, collapsibleList,
-} from './core.js?v=0.9.7';
+} from './core.js?v=0.9.8';
 
 function sectionCard(title, { description = '', actions = null, body = null, className = '' } = {}) {
   return h('section', { class: `card settings-section ${className}`.trim() },
@@ -45,7 +45,7 @@ function showBindModal(data, { onBound = null } = {}) {
       src: data.qr_data_url,
       width: '240',
       height: '240',
-      alt: 'Mote iOS App 绑定二维码',
+      alt: 'Mote App 绑定二维码',
     })
     : h('p', { class: 'muted' }, '二维码生成失败，请使用下方手动绑定信息。');
   const manual = h('details', { class: 'mobile-bind-manual' },
@@ -59,7 +59,7 @@ function showBindModal(data, { onBound = null } = {}) {
         copy(data.key, '复制 Key'),
         copy(data.qr_content, '复制二维码内容'))));
   const content = h('div', { class: 'form-stack' },
-    h('p', { class: 'muted' }, '用 Mote iOS App 扫描下方二维码。二维码内容包含站点地址和新创建的 write API Key；扫码绑定成功后此窗口会自动关闭。'),
+    h('p', { class: 'muted' }, '用 Mote App 扫描下方二维码。二维码内容包含站点地址和新创建的 write API Key；扫码绑定成功后此窗口会自动关闭。'),
     qr,
     h('div', { class: 'notice notice-warning' }, svgIcon('alert-circle'),
       h('span', {}, data.warning || '二维码等同于超级管理员凭证，请勿分享或保存。')),
@@ -78,9 +78,9 @@ function showBindModal(data, { onBound = null } = {}) {
   const checkBinding = async () => {
     if (closed || !keyID) return;
     try {
-      const res = await api('/api/admin/api-keys');
-      const keys = Array.isArray(res.data) ? res.data : [];
-      const boundKey = keys.find((item) => Number(item.id) === keyID);
+      const res = await api('/api/admin/mobile/devices');
+      const devices = Array.isArray(res.data) ? res.data : [];
+      const boundKey = devices.find((item) => Number(item.id) === keyID);
       if (boundKey && (Number(boundKey.last_used_at) > 0 || boundKey.last_used_device)) {
         closed = true;
         stopPolling();
@@ -96,7 +96,7 @@ function showBindModal(data, { onBound = null } = {}) {
     }
   };
   modal = openModal({
-    title: '绑定 Mote iOS App',
+    title: '绑定 Mote App',
     body: content,
     size: 'lg',
     footer: button('完成', {
@@ -153,7 +153,7 @@ async function mobilePage() {
     if (!ok) return;
     setButtonBusy(trigger, true, '移除中…');
     try {
-      await api(`/api/admin/api-keys/${encodeURIComponent(device.id)}`, { method: 'DELETE' });
+      await api(`/api/admin/mobile/devices/${encodeURIComponent(device.id)}`, { method: 'DELETE' });
       toast('设备已移除', 'success');
       onChanged();
     } catch (err) {
@@ -166,7 +166,7 @@ async function mobilePage() {
     const connected = Boolean(device.last_used_at);
     const model = (device.last_used_device || '').trim();
     const title = model || (connected ? '未知设备' : '等待 App 连接');
-    const profile = identifyDevice({ name: `${title} ${device.name || ''}`, defaultForm: 'phone' });
+    const profile = identifyDevice({ name: title, defaultForm: 'phone' });
     const ip = device.last_used_ip || '—';
     const lastSeen = connected ? `上次访问 ${formatRelative(device.last_used_at)}` : '尚未访问';
     return h('div', { class: 'key-row mobile-device-row' },
@@ -179,7 +179,7 @@ async function mobilePage() {
         h('div', { class: 'row-sub' }, h('span', {}, 'IP '), h('code', { class: 'mono' }, ip)),
         h('div', { class: 'row-sub' },
           `${lastSeen} · 创建于 ${formatDateTime(device.created_at)}`),
-        h('div', { class: 'row-sub' }, h('span', { class: 'muted small' }, device.name || 'Mote iOS App'))),
+        h('div', { class: 'row-sub' }, h('span', { class: 'muted small' }, device.name || 'Mote App'))),
       button('', {
         variant: 'ghost',
         size: 'sm',
@@ -193,15 +193,13 @@ async function mobilePage() {
   async function loadDevices() {
     devicesBody.replaceChildren(loadingState('正在加载已绑定设备…'));
     try {
-      const res = await api('/api/admin/api-keys');
-      const keys = Array.isArray(res.data) ? res.data : [];
-      const devices = keys.filter((key) => key.scope === 'write'
-        && String(key.name || '').startsWith('iOS App ·'));
+      const res = await api('/api/admin/mobile/devices');
+      const devices = Array.isArray(res.data) ? res.data : [];
       if (!devices.length) {
         devicesBody.replaceChildren(emptyState({
           icon: 'key',
           title: '还没有绑定设备',
-          description: '点击右上角生成绑定二维码，然后使用 Mote iOS App 扫码。',
+          description: '点击右上角生成绑定二维码，然后使用 Mote App 扫码。',
         }));
         return;
       }
@@ -231,7 +229,7 @@ async function mobilePage() {
 
   const root = h('div', { class: 'page-stack' },
     sectionCard('绑定新设备', {
-      description: '让 Mote iOS App 获得该站点的管理权限。每台设备使用独立的个人令牌。',
+      description: '让 Mote App 获得该站点的管理权限。每台设备使用独立的个人令牌。',
       actions: generate,
       body: h('div', { class: 'form-stack' },
         h('div', { class: 'notice notice-warning' }, svgIcon('alert-circle'),

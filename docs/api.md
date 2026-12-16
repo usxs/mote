@@ -193,6 +193,7 @@ POST   /api/admin/auto-backup/test    POST   /api/admin/auto-backup/run
 GET    /api/admin/auto-backup/files/{name}
 DELETE /api/admin/auto-backup/files/{name}
 GET/POST/DELETE /api/admin/api-keys[...]
+GET    /api/admin/mobile/devices   DELETE /api/admin/mobile/devices/{id}
 GET    /api/admin/update           POST /api/admin/update/check
 POST   /api/auth/password
 GET    /api/auth/sessions          DELETE /api/auth/sessions/{id}
@@ -201,6 +202,8 @@ GET    /api/auth/sessions          DELETE /api/auth/sessions/{id}
 `GET /api/admin/backup` 返回附件形式的数据备份 zip。`POST /api/admin/restore` 使用 `multipart/form-data` 上传字段 `file`，服务端校验并暂存后返回 `restart_required: true`；重启进程时才会替换数据库和上传文件。
 
 `GET/PUT /api/admin/auto-backup` 读取或保存自动备份配置与运行状态（密码/密钥不回显，修改时留空保留原值）；`POST /api/admin/auto-backup/test` 使用当前表单配置测试远程连接；`POST /api/admin/auto-backup/run` 使用已保存配置立即执行一次本地上传/备份任务；`GET/DELETE /api/admin/auto-backup/files/{name}` 下载或删除本地备份文件。演示模式下这些接口统一返回 `403 demo_restricted`。
+
+`/api/admin/api-keys` 只管理普通 API Key（`kind="api"`）；移动端绑定设备（`kind="app"`）通过 `GET /api/admin/mobile/devices` 列出、`DELETE /api/admin/mobile/devices/{id}` 移除，两类记录互不出现在对方的列表中，交叉删除返回 `404 not_found`。`POST /api/admin/mobile/bind` 创建的设备名称为 `App · 日期 时间`。
 
 ### 创建文章
 

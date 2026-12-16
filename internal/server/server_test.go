@@ -330,11 +330,18 @@ func TestFullSetupAndContentFlow(t *testing.T) {
 		t.Fatalf("api key: %d %+v", code, resp.Error)
 	}
 	var keyResp struct {
-		Key string `json:"key"`
+		Key    string `json:"key"`
+		APIKey struct {
+			ID   int64  `json:"id"`
+			Kind string `json:"kind"`
+		} `json:"api_key"`
 	}
 	_ = json.Unmarshal(resp.Data, &keyResp)
 	if !strings.HasPrefix(keyResp.Key, "msk_") {
 		t.Fatalf("key = %q", keyResp.Key)
+	}
+	if keyResp.APIKey.ID == 0 || keyResp.APIKey.Kind != "api" {
+		t.Fatalf("ordinary api key kind/id = %+v", keyResp.APIKey)
 	}
 	req := httptest.NewRequest(http.MethodGet, "/api/admin/posts", nil)
 	req.Host = "blog.example.com"
@@ -364,20 +371,26 @@ func TestFullSetupAndContentFlow(t *testing.T) {
 		QRContent string `json:"qr_content"`
 		QRDataURL string `json:"qr_data_url"`
 		Warning   string `json:"warning"`
+		Notice    string `json:"notice"`
 		APIKey    struct {
 			ID    int64  `json:"id"`
+			Name  string `json:"name"`
 			Scope string `json:"scope"`
+			Kind  string `json:"kind"`
 		} `json:"api_key"`
 	}
 	_ = json.Unmarshal(resp.Data, &mobile)
-	if mobile.URL != "https://blog.example.com" || mobile.APIKey.Scope != "write" {
+	if mobile.URL != "https://blog.example.com" || mobile.APIKey.Scope != "write" || mobile.APIKey.Kind != "app" {
 		t.Fatalf("mobile bind payload = %+v", mobile)
+	}
+	if !strings.HasPrefix(mobile.APIKey.Name, "App · ") {
+		t.Fatalf("mobile bind key name = %q", mobile.APIKey.Name)
 	}
 	if !strings.HasPrefix(mobile.Key, "msk_") || !strings.HasPrefix(mobile.QRDataURL, "data:image/png;base64,") {
 		t.Fatalf("mobile bind key/qr missing: %+v", mobile)
 	}
-	if !strings.Contains(mobile.Warning, "超级管理员") {
-		t.Fatalf("mobile bind warning = %q", mobile.Warning)
+	if !strings.Contains(mobile.Warning, "超级管理员") || !strings.Contains(mobile.Notice, "Mote App") {
+		t.Fatalf("mobile bind warning/notice = %q / %q", mobile.Warning, mobile.Notice)
 	}
 	var qrPayload struct {
 		URL string `json:"url"`
@@ -414,27 +427,69 @@ func TestFullSetupAndContentFlow(t *testing.T) {
 	if code != 200 {
 		t.Fatalf("list keys: %d %+v", code, resp.Error)
 	}
-	var keys []struct {
+	type keyRow struct {
 		ID             int64  `json:"id"`
+		Name           string `json:"name"`
 		LastUsedIP     string `json:"last_used_ip"`
 		LastUsedDevice string `json:"last_used_device"`
 	}
+	var keys []keyRow
 	if err := json.Unmarshal(resp.Data, &keys); err != nil {
 		t.Fatalf("decode keys: %v", err)
 	}
-	var paired *struct {
-		ID             int64  `json:"id"`
-		LastUsedIP     string `json:"last_used_ip"`
-		LastUsedDevice string `json:"last_used_device"`
+	for _, key := range keys {
+		if key.ID == mobile.APIKey.ID {
+			t.Fatalf("paired mobile key leaked into ordinary API key list: %+v", key)
+		}
 	}
-	for i := range keys {
-		if keys[i].ID == mobile.APIKey.ID {
-			paired = &keys[i]
+	var normalFound bool
+	for _, key := range keys {
+		if key.ID == keyResp.APIKey.ID {
+			normalFound = true
+		}
+	}
+	if !normalFound {
+		t.Fatalf("ordinary API key missing from list: %+v", keys)
+	}
+
+	code, resp, _ = c.call(http.MethodGet, "/api/admin/mobile/devices", "", nil)
+	if code != 200 {
+		t.Fatalf("list mobile devices: %d %+v", code, resp.Error)
+	}
+	var devices []keyRow
+	if err := json.Unmarshal(resp.Data, &devices); err != nil {
+		t.Fatalf("decode devices: %v", err)
+	}
+	var paired *keyRow
+	for i := range devices {
+		if devices[i].ID == mobile.APIKey.ID {
+			paired = &devices[i]
 			break
 		}
 	}
-	if paired == nil || paired.LastUsedIP != "203.0.113.9" || paired.LastUsedDevice != "iPhone17,3 (iOS 26.2)" {
-		t.Fatalf("paired key metadata = %+v (want id %d)", paired, mobile.APIKey.ID)
+	if len(devices) != 1 || paired == nil || paired.LastUsedIP != "203.0.113.9" || paired.LastUsedDevice != "iPhone17,3 (iOS 26.2)" {
+		t.Fatalf("paired device metadata = %+v (want id %d)", devices, mobile.APIKey.ID)
+	}
+	if paired.Name != mobile.APIKey.Name {
+		t.Fatalf("paired device name = %q, want %q", paired.Name, mobile.APIKey.Name)
+	}
+
+	// Ordinary API keys and paired devices live in separate namespaces and
+	// cannot be deleted through each other's endpoint.
+	if code, resp, _ = c.call(http.MethodDelete, "/api/admin/api-keys/"+i64(mobile.APIKey.ID), "http://blog.example.com", nil); code != http.StatusNotFound || resp.Error == nil || resp.Error.Message != "API Key 不存在" {
+		t.Fatalf("delete paired device via api-keys = %d %+v (want 404)", code, resp.Error)
+	}
+	if code, resp, _ = c.call(http.MethodDelete, "/api/admin/mobile/devices/"+i64(keyResp.APIKey.ID), "http://blog.example.com", nil); code != http.StatusNotFound || resp.Error == nil || resp.Error.Message != "绑定设备不存在" {
+		t.Fatalf("delete ordinary key via mobile devices = %d %+v (want 404)", code, resp.Error)
+	}
+	if code, resp, _ = c.call(http.MethodDelete, "/api/admin/mobile/devices/"+i64(mobile.APIKey.ID), "http://blog.example.com", nil); code != 200 || !strings.Contains(string(resp.Data), `"deleted":true`) {
+		t.Fatalf("delete paired device = %d %+v", code, resp.Error)
+	}
+	if code, resp, _ = c.call(http.MethodGet, "/api/admin/mobile/devices", "", nil); code != 200 || strings.TrimSpace(string(resp.Data)) != "[]" {
+		t.Fatalf("devices after delete = %d %s", code, resp.Data)
+	}
+	if code, resp, _ = c.call(http.MethodGet, "/api/admin/api-keys", "", nil); code != 200 || !strings.Contains(string(resp.Data), `"id":`+i64(keyResp.APIKey.ID)) {
+		t.Fatalf("ordinary key lost after device delete = %d %s", code, resp.Data)
 	}
 
 	// Changing the single public origin in settings must be reflected by the

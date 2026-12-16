@@ -224,6 +224,8 @@ func (s *Server) buildHandler(adminPath string) http.Handler {
 	mux.HandleFunc("POST /api/admin/api-keys", s.requireAuth(s.handleCreateAPIKey, true))
 	mux.HandleFunc("DELETE /api/admin/api-keys/{id}", s.requireAuth(s.handleDeleteAPIKey, true))
 	mux.HandleFunc("POST /api/admin/mobile/bind", s.requireAuth(s.handleMobileBind, true))
+	mux.HandleFunc("GET /api/admin/mobile/devices", s.requireAuth(s.handleListMobileDevices, false))
+	mux.HandleFunc("DELETE /api/admin/mobile/devices/{id}", s.requireAuth(s.handleDeleteMobileDevice, true))
 
 	// Public read API.
 	mux.HandleFunc("GET /api/v1/site", s.handlePublicSite)
@@ -491,6 +493,7 @@ func (s *Server) demoRestricted(r *http.Request) bool {
 		hasRoutePrefix(p, "/api/admin/notify") ||
 		hasRoutePrefix(p, "/api/admin/notification-templates") ||
 		hasRoutePrefix(p, "/api/admin/api-keys") ||
+		hasRoutePrefix(p, "/api/admin/mobile") ||
 		hasRoutePrefix(p, "/api/auth/sessions") {
 		return true
 	}
@@ -500,7 +503,6 @@ func (s *Server) demoRestricted(r *http.Request) bool {
 	switch {
 	case p == "/api/auth/password",
 		hasRoutePrefix(p, "/api/auth/2fa"),
-		p == "/api/admin/mobile/bind",
 		hasRoutePrefix(p, "/api/admin/menu"),
 		hasRoutePrefix(p, "/api/admin/nav"),
 		hasRoutePrefix(p, "/api/admin/settings"),

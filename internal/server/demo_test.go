@@ -54,6 +54,8 @@ func TestDemoRestrictionsAndSetupSeal(t *testing.T) {
 		{http.MethodGet, "/api/auth/sessions", nil},
 		{http.MethodDelete, "/api/auth/sessions", nil},
 		{http.MethodGet, "/api/admin/api-keys", nil},
+		{http.MethodGet, "/api/admin/mobile/devices", nil},
+		{http.MethodDelete, "/api/admin/mobile/devices/1", nil},
 		{http.MethodGet, "/api/admin/backup", nil},
 	} {
 		code, resp, _ := c.call(tc.method, tc.path, "http://blog.example.com", tc.body)

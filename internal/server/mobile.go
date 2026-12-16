@@ -9,7 +9,11 @@ import (
 	"github.com/usxs/mote/internal/store"
 )
 
-const mobileBindWarning = "二维码等同于超级管理员凭证，绑定过程会为 App 颁发具有超级管理员权限的个人令牌。不要分享或保存绑定二维码，并妥善保管已绑定设备。"
+const (
+	mobileBindWarning  = "二维码等同于超级管理员凭证，绑定过程会为 App 颁发具有超级管理员权限的个人令牌。不要分享或保存绑定二维码，并妥善保管已绑定设备。"
+	mobileAppKeyPrefix = "App · "
+	mobileBindNotice   = "请立刻用 Mote App 扫码绑定，此密钥只会显示一次。"
+)
 
 type mobileBindPayload struct {
 	URL string `json:"url"`
@@ -26,7 +30,7 @@ type mobileBindResponse struct {
 	Warning   string        `json:"warning"`
 }
 
-// handleMobileBind creates a personal write key for the iOS app and returns
+// handleMobileBind creates a personal write key for the mobile app and returns
 // the exact QR payload. It must be called from a browser session: an existing
 // API key is not allowed to mint more credentials.
 func (s *Server) handleMobileBind(w http.ResponseWriter, r *http.Request) {
@@ -56,8 +60,8 @@ func (s *Server) handleMobileBind(w http.ResponseWriter, r *http.Request) {
 	if len(prefix) > 12 {
 		prefix = prefix[:12]
 	}
-	name := "iOS App · " + time.Now().Format("2006-01-02 15:04")
-	key, err := st.CreateAPIKey(r.Context(), name, prefix, hashToken(token), "write")
+	name := mobileAppKeyPrefix + time.Now().Format("2006-01-02 15:04")
+	key, err := st.CreateAPIKey(r.Context(), name, prefix, hashToken(token), "write", store.APIKeyKindApp)
 	if err != nil {
 		writeStoreError(w, err)
 		return
@@ -77,7 +81,7 @@ func (s *Server) handleMobileBind(w http.ResponseWriter, r *http.Request) {
 		APIKey:    key,
 		QRContent: string(content),
 		QRDataURL: qrDataURL(string(content), 320),
-		Notice:    "请立刻用 Mote iOS App 扫码绑定，此密钥只会显示一次。",
+		Notice:    mobileBindNotice,
 		Warning:   mobileBindWarning,
 	})
 }

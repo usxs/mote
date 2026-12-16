@@ -181,26 +181,30 @@ func (s *Store) PurgeExpiredSessions(ctx context.Context) error {
 	return err
 }
 
-// CreateAPIKey stores a hashed machine credential.
-func (s *Store) CreateAPIKey(ctx context.Context, name, prefix, hash, scope string) (*APIKey, error) {
+// CreateAPIKey stores a hashed machine credential. An empty kind defaults to
+// an ordinary admin API key.
+func (s *Store) CreateAPIKey(ctx context.Context, name, prefix, hash, scope, kind string) (*APIKey, error) {
+	if kind == "" {
+		kind = APIKeyKindAPI
+	}
 	now := time.Now().Unix()
 	res, err := s.db.ExecContext(ctx,
-		`INSERT INTO api_keys (name, prefix, key_hash, scope, created_at) VALUES (?, ?, ?, ?, ?)`,
-		name, prefix, hash, scope, now)
+		`INSERT INTO api_keys (name, prefix, key_hash, scope, kind, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
+		name, prefix, hash, scope, kind, now)
 	if err != nil {
 		return nil, err
 	}
 	id, _ := res.LastInsertId()
-	return &APIKey{ID: id, Name: name, Prefix: prefix, KeyHash: hash, Scope: scope, CreatedAt: now}, nil
+	return &APIKey{ID: id, Name: name, Prefix: prefix, KeyHash: hash, Scope: scope, Kind: kind, CreatedAt: now}, nil
 }
 
 // APIKeyByHash resolves a bearer key.
 func (s *Store) APIKeyByHash(ctx context.Context, hash string) (*APIKey, error) {
 	var k APIKey
 	err := s.db.QueryRowContext(ctx,
-		`SELECT id, name, prefix, key_hash, scope, created_at, last_used_at, last_used_ip, last_used_device
+		`SELECT id, name, prefix, key_hash, scope, kind, created_at, last_used_at, last_used_ip, last_used_device
 		 FROM api_keys WHERE key_hash = ?`, hash).
-		Scan(&k.ID, &k.Name, &k.Prefix, &k.KeyHash, &k.Scope, &k.CreatedAt, &k.LastUsedAt, &k.LastUsedIP, &k.LastUsedDevice)
+		Scan(&k.ID, &k.Name, &k.Prefix, &k.KeyHash, &k.Scope, &k.Kind, &k.CreatedAt, &k.LastUsedAt, &k.LastUsedIP, &k.LastUsedDevice)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -210,11 +214,11 @@ func (s *Store) APIKeyByHash(ctx context.Context, hash string) (*APIKey, error) 
 	return &k, nil
 }
 
-// ListAPIKeys returns keys without their hashes.
-func (s *Store) ListAPIKeys(ctx context.Context) ([]APIKey, error) {
+// ListAPIKeys returns keys of one kind without their hashes.
+func (s *Store) ListAPIKeys(ctx context.Context, kind string) ([]APIKey, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT id, name, prefix, scope, created_at, last_used_at, last_used_ip, last_used_device
-		 FROM api_keys ORDER BY id DESC`)
+		`SELECT id, name, prefix, scope, kind, created_at, last_used_at, last_used_ip, last_used_device
+		 FROM api_keys WHERE kind = ? ORDER BY id DESC`, kind)
 	if err != nil {
 		return nil, err
 	}
@@ -222,7 +226,7 @@ func (s *Store) ListAPIKeys(ctx context.Context) ([]APIKey, error) {
 	var out []APIKey
 	for rows.Next() {
 		var k APIKey
-		if err := rows.Scan(&k.ID, &k.Name, &k.Prefix, &k.Scope, &k.CreatedAt, &k.LastUsedAt, &k.LastUsedIP, &k.LastUsedDevice); err != nil {
+		if err := rows.Scan(&k.ID, &k.Name, &k.Prefix, &k.Scope, &k.Kind, &k.CreatedAt, &k.LastUsedAt, &k.LastUsedIP, &k.LastUsedDevice); err != nil {
 			return nil, err
 		}
 		out = append(out, k)
@@ -230,10 +234,21 @@ func (s *Store) ListAPIKeys(ctx context.Context) ([]APIKey, error) {
 	return out, rows.Err()
 }
 
-// DeleteAPIKey revokes a key.
-func (s *Store) DeleteAPIKey(ctx context.Context, id int64) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM api_keys WHERE id = ?`, id)
-	return err
+// DeleteAPIKey revokes a key of the given kind. Deleting the wrong kind leaves
+// other credentials untouched and reports ErrNotFound.
+func (s *Store) DeleteAPIKey(ctx context.Context, id int64, kind string) error {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM api_keys WHERE id = ? AND kind = ?`, id, kind)
+	if err != nil {
+		return err
+	}
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if affected == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 // TouchAPIKey records the latest use, source IP and device description.

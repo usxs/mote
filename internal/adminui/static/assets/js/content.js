@@ -5,8 +5,8 @@ import {
   toast, confirmDialog, formModal, openModal, emptyState, pagination, formatDate,
   formatDateTime, formatNumber, statusBadge, statusLabel, setButtonBusy, flashButtonSuccess,
   tsToLocalInput, localInputToTs, errorBox, isHttpUrl, labelTable, truncate,
-} from './core.js?v=0.9.7';
-import { openMediaLightbox } from './system.js?v=0.9.7';
+} from './core.js?v=0.9.8';
+import { openMediaLightbox } from './system.js?v=0.9.8';
 
 /* ------------------------------------------------------------------ */
 /* Local helpers                                                       */

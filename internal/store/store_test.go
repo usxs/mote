@@ -2,8 +2,12 @@ package store_test
 
 import (
 	"context"
+	"database/sql"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	_ "modernc.org/sqlite"
 
 	"github.com/usxs/mote/internal/config"
 	"github.com/usxs/mote/internal/store"
@@ -267,5 +271,69 @@ func TestSearchArchiveAndStats(t *testing.T) {
 	stats, err := st.Stats(ctx)
 	if err != nil || stats.Posts != 1 {
 		t.Fatalf("stats: %v %+v", err, stats)
+	}
+}
+
+func TestAPIKeyKindMigrationClearsLegacyCredentials(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	st, err := store.Open(config.Database{Driver: "sqlite"}, dir)
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	if _, err := st.CreateAPIKey(ctx, "legacy", "msk_legacy", "hash-legacy", "read", ""); err != nil {
+		t.Fatalf("create default-kind key: %v", err)
+	}
+	if _, err := st.CreateAPIKey(ctx, "App · old", "msk_old", "hash-old", "write", store.APIKeyKindApp); err != nil {
+		t.Fatalf("create app key: %v", err)
+	}
+	apiKeys, err := st.ListAPIKeys(ctx, store.APIKeyKindAPI)
+	if err != nil || len(apiKeys) != 1 || apiKeys[0].Kind != store.APIKeyKindAPI {
+		t.Fatalf("api keys before downgrade = %+v, %v", apiKeys, err)
+	}
+	appKeys, err := st.ListAPIKeys(ctx, store.APIKeyKindApp)
+	if err != nil || len(appKeys) != 1 || appKeys[0].Kind != store.APIKeyKindApp || appKeys[0].Name != "App · old" {
+		t.Fatalf("app keys before downgrade = %+v, %v", appKeys, err)
+	}
+	if err := st.DeleteAPIKey(ctx, appKeys[0].ID, store.APIKeyKindAPI); err != store.ErrNotFound {
+		t.Fatalf("cross-kind delete = %v, want ErrNotFound", err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatalf("close store: %v", err)
+	}
+
+	// Simulate a pre-v9 database: no kind column, migration 9 not recorded,
+	// and legacy credentials still present.
+	raw, err := sql.Open("sqlite", "file:"+filepath.Join(dir, "mote.db"))
+	if err != nil {
+		t.Fatalf("open raw sqlite: %v", err)
+	}
+	if _, err := raw.ExecContext(ctx, `ALTER TABLE api_keys DROP COLUMN kind`); err != nil {
+		t.Fatalf("drop kind column: %v", err)
+	}
+	if _, err := raw.ExecContext(ctx, `DELETE FROM schema_migrations WHERE version = 9`); err != nil {
+		t.Fatalf("unrecord migration 9: %v", err)
+	}
+	if err := raw.Close(); err != nil {
+		t.Fatalf("close raw sqlite: %v", err)
+	}
+
+	st, err = store.Open(config.Database{Driver: "sqlite"}, dir)
+	if err != nil {
+		t.Fatalf("reopen store: %v", err)
+	}
+	defer st.Close()
+	for _, kind := range []string{store.APIKeyKindAPI, store.APIKeyKindApp} {
+		keys, err := st.ListAPIKeys(ctx, kind)
+		if err != nil {
+			t.Fatalf("list %s after migration: %v", kind, err)
+		}
+		if len(keys) != 0 {
+			t.Fatalf("%s keys survived v9 migration: %+v", kind, keys)
+		}
+	}
+	created, err := st.CreateAPIKey(ctx, "fresh", "msk_fresh", "hash-fresh", "write", store.APIKeyKindApp)
+	if err != nil || created.Kind != store.APIKeyKindApp {
+		t.Fatalf("create app key after migration = %+v, %v", created, err)
 	}
 }

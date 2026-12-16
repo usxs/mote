@@ -247,3 +247,22 @@ func TestSetupThemeUsesCurrentPalette(t *testing.T) {
 		}
 	}
 }
+
+func TestMobileDevicesHaveDedicatedListAndPlatformIcon(t *testing.T) {
+	mobile := readStatic(t, "assets/js/mobile.js")
+	for _, fragment := range []string{
+		"api('/api/admin/mobile/devices')",
+		"api(`/api/admin/mobile/devices/${encodeURIComponent(device.id)}`, { method: 'DELETE' })",
+		"identifyDevice({ name: title, defaultForm: 'phone' })",
+		"Mote App",
+	} {
+		if !strings.Contains(mobile, fragment) {
+			t.Errorf("mobile.js missing fragment %q", fragment)
+		}
+	}
+	for _, stale := range []string{"/api/admin/api-keys", "Mote iOS App", "iOS App ·", "device.name || ''"} {
+		if strings.Contains(mobile, stale) {
+			t.Errorf("mobile.js still contains stale fragment %q", stale)
+		}
+	}
+}

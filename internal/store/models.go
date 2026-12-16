@@ -262,6 +262,13 @@ type Session struct {
 	Current    bool   `json:"current,omitempty"`
 }
 
+// API key kinds keep ordinary admin API keys separate from credentials minted
+// by mobile app pairing.
+const (
+	APIKeyKindAPI = "api"
+	APIKeyKindApp = "app"
+)
+
 // APIKey is a machine credential for the admin API.
 type APIKey struct {
 	ID             int64  `json:"id"`
@@ -269,6 +276,7 @@ type APIKey struct {
 	Prefix         string `json:"prefix"`
 	KeyHash        string `json:"-"`
 	Scope          string `json:"scope"`
+	Kind           string `json:"kind"`
 	CreatedAt      int64  `json:"created_at"`
 	LastUsedAt     int64  `json:"last_used_at"`
 	LastUsedIP     string `json:"last_used_ip"`

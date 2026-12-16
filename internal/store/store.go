@@ -234,6 +234,14 @@ func (s *Store) Migrate(ctx context.Context) error {
 			return fmt.Errorf("record schema version 8: %w", err)
 		}
 	}
+	if current < 9 {
+		if err := s.migrateV9(ctx); err != nil {
+			return err
+		}
+		if _, err := s.db.ExecContext(ctx, `INSERT INTO schema_migrations (version, applied_at) VALUES (9, ?)`, time.Now().Unix()); err != nil {
+			return fmt.Errorf("record schema version 9: %w", err)
+		}
+	}
 	return nil
 }
 
@@ -258,6 +266,25 @@ func (s *Store) migrateV7(ctx context.Context) error {
 		if err != nil && !strings.Contains(strings.ToLower(err.Error()), "duplicate column") {
 			return fmt.Errorf("add api_keys.%s: %w", col.name, err)
 		}
+	}
+	return nil
+}
+
+// migrateV9 separates ordinary API keys from mobile app pairing credentials.
+// Legacy rows predate the kind column, so they are cleared and must be
+// re-issued under the explicit api/app contract.
+func (s *Store) migrateV9(ctx context.Context) error {
+	kindType := "TEXT NOT NULL DEFAULT 'api'"
+	if s.dialect == "mysql" {
+		kindType = "VARCHAR(16) NOT NULL DEFAULT 'api'"
+	}
+	if _, err := s.db.ExecContext(ctx, `ALTER TABLE api_keys ADD COLUMN kind `+kindType); err != nil {
+		if !strings.Contains(strings.ToLower(err.Error()), "duplicate column") {
+			return fmt.Errorf("add api_keys.kind: %w", err)
+		}
+	}
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM api_keys`); err != nil {
+		return fmt.Errorf("clear legacy api keys: %w", err)
 	}
 	return nil
 }
@@ -801,6 +828,7 @@ CREATE TABLE IF NOT EXISTS api_keys (
   prefix TEXT NOT NULL DEFAULT '',
   key_hash TEXT NOT NULL UNIQUE,
   scope TEXT NOT NULL DEFAULT 'read',
+  kind TEXT NOT NULL DEFAULT 'api',
   created_at INTEGER NOT NULL DEFAULT 0,
   last_used_at INTEGER NOT NULL DEFAULT 0,
   last_used_ip TEXT NOT NULL DEFAULT '',
@@ -969,6 +997,7 @@ CREATE TABLE IF NOT EXISTS api_keys (
   prefix VARCHAR(32) NOT NULL DEFAULT '',
   key_hash VARCHAR(64) NOT NULL UNIQUE,
   scope VARCHAR(16) NOT NULL DEFAULT 'read',
+  kind VARCHAR(16) NOT NULL DEFAULT 'api',
   created_at BIGINT NOT NULL DEFAULT 0,
   last_used_at BIGINT NOT NULL DEFAULT 0,
   last_used_ip VARCHAR(64) NOT NULL DEFAULT '',

@@ -4,7 +4,20 @@ All notable changes to Mote are documented here. This file mirrors
 [CHANGELOG.md](CHANGELOG.md); release notes are generated from both files so
 every GitHub Release is bilingual.
 
-The latest release is **v0.9.7**.
+The latest release is **v0.9.8**.
+
+## [0.9.8] - 2026-12-16
+
+### Fixed
+
+- Fixed bound mobile devices incorrectly showing an Apple icon in admin: the icon is now derived only from the reported model / OS description (such as `Mote-Android/0.3.6`), without mixing in the generated pairing name.
+- Fixed bound mobile devices leaking into the **API keys** list: `api_keys.kind` (`api` / `app`) now separates ordinary API keys from mobile devices, and bound devices are managed via `GET /api/admin/mobile/devices` and `DELETE /api/admin/mobile/devices/{id}`.
+
+### Changed
+
+- Renamed pairing copy in admin **Mobile app** to Mote App, changed bound device names to `App · date time`, and documented the two credential kinds; docs updated accordingly.
+- Bumped the admin static asset version to `0.9.8` so browsers do not keep using cached admin scripts.
+- **Upgrade note**: the database v9 migration clears legacy `api_keys` (ordinary API keys and old bound devices); recreate API keys and pair the app again after upgrading. Demo mode also blocks the new mobile device endpoints.
 
 ## [0.9.7] - 2026-12-16
 
