@@ -223,7 +223,7 @@
         if (controller) controller.abort();
         reject(new Error('timeout'));
       }, 3000);
-      var options = { headers: { Accept: 'application/vnd.github+json' } };
+      var options = { headers: { Accept: 'application/vnd.github+json' }, cache: 'no-store' };
       if (controller) options.signal = controller.signal;
       fetch(url, options).then(function (response) {
         if (!response.ok) throw new Error('HTTP ' + response.status);
@@ -246,7 +246,7 @@
     var cache = readCache();
     var now = Date.now();
     var stars = cache.stars && cache.stars.expires > now && typeof cache.stars.value === 'number' ? cache.stars : null;
-    var version = cache.version && cache.version.expires > now && typeof cache.version.value === 'string' && cache.version.value ? cache.version : null;
+    var version = cache.version && typeof cache.version.value === 'string' && cache.version.value ? cache.version : null;
 
     if (stars) showStars(stars.value);
     else fetchJson(REPO_API).then(function (data) {
@@ -257,14 +257,17 @@
       }
     }).catch(function () {});
 
-    if (version) showVersion(version.value);
-    else fetchJson(RELEASE_API).then(function (data) {
+    fetchJson(RELEASE_API).then(function (data) {
       if (data && typeof data.tag_name === 'string' && data.tag_name) {
         cache.version = { value: data.tag_name, expires: Date.now() + CACHE_TTL };
         writeCache(cache);
         showVersion(data.tag_name);
+      } else if (version) {
+        showVersion(version.value);
       }
-    }).catch(function () {});
+    }).catch(function () {
+      if (version) showVersion(version.value);
+    });
   }
 
   var githubStarted = false;
@@ -273,6 +276,6 @@
     githubStarted = true;
     loadGithub();
   }
-  if (document.readyState === 'complete') startGithub();
-  else window.addEventListener('load', startGithub, { once: true });
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', startGithub, { once: true });
+  else startGithub();
 })();
