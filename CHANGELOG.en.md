@@ -4,7 +4,18 @@ All notable changes to Mote are documented here. This file mirrors
 [CHANGELOG.md](CHANGELOG.md); release notes are generated from both files so
 every GitHub Release is bilingual.
 
-The latest release is **v0.9.9**.
+The latest release is **v0.9.10**.
+
+## [0.9.10] - 2026-12-16
+
+### Fixed
+
+- Fixed table column alignment in article bodies and admin editor previews: `align="center"` / `align="right"` are no longer overridden by base styles.
+- Completed the bare-link examples in the Markdown syntax showcase article (added a space after the full-width colon to follow strict GFM autolink boundary rules), synced to the demo site.
+
+### Changed
+
+- Bumped frontend and admin static asset versions to `0.9.10` so browsers do not keep using cached assets.
 
 ## [0.9.9] - 2026-12-16
 

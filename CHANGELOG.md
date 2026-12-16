@@ -4,9 +4,20 @@ All notable changes to Mote are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project aims
 to use [Semantic Versioning](https://semver.org/).
 
-The latest release is **v0.9.9**. An English mirror is maintained in
+The latest release is **v0.9.10**. An English mirror is maintained in
 [CHANGELOG.en.md](CHANGELOG.en.md); both files are used to build bilingual
 GitHub Release notes.
+
+## [0.9.10] - 2026-12-16
+
+### Fixed
+
+- 修复正文与后台编辑器预览中表格的列对齐：`align="center"` / `align="right"` 不再被基础样式覆盖，居中与右对齐列正常生效。
+- 补全 Markdown 语法演示文章中的裸链接示例（在冒号后补空格，严格遵循 GFM 自动链接边界规则），演示站更新时一并同步。
+
+### Changed
+
+- 提升前台与后台静态资源版本号到 `0.9.10`，避免浏览器继续使用旧资源。
 
 ## [0.9.9] - 2026-12-16
 

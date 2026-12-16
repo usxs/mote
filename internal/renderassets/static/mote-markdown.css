@@ -71,6 +71,18 @@
   color: var(--text, #18212b);
   font-weight: 600;
 }
+.preview-content th[align="center"],
+.preview-content td[align="center"],
+.prose th[align="center"],
+.prose td[align="center"] {
+  text-align: center;
+}
+.preview-content th[align="right"],
+.preview-content td[align="right"],
+.prose th[align="right"],
+.prose td[align="right"] {
+  text-align: right;
+}
 .preview-content .footnotes,
 .prose .footnotes {
   margin-top: 2em;

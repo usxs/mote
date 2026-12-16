@@ -46,6 +46,31 @@ func TestRenderAssetsAreServedAtStableRoot(t *testing.T) {
 	}
 }
 
+func TestMarkdownStylesheetAlignsTableCells(t *testing.T) {
+	srv := newTestServer(t)
+	req := httptest.NewRequest(http.MethodGet, "/assets/mote/mote-markdown.css", nil)
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	body := rec.Body.String()
+	for _, selector := range []string{
+		`.preview-content th[align="center"]`,
+		`.preview-content td[align="center"]`,
+		`.preview-content th[align="right"]`,
+		`.preview-content td[align="right"]`,
+		`.prose th[align="center"]`,
+		`.prose td[align="center"]`,
+		`.prose th[align="right"]`,
+		`.prose td[align="right"]`,
+	} {
+		if !strings.Contains(body, selector) {
+			t.Errorf("stylesheet does not contain %q", selector)
+		}
+	}
+}
+
 func TestRenderAssetsMissingIsNotFound(t *testing.T) {
 	srv := newTestServer(t)
 	for _, p := range []string{
