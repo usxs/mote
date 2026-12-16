@@ -61,6 +61,8 @@ docker run --rm -v mote-data:/data -v "$PWD":/backup alpine \
 
 恢复时解压回同一路径，启动即可。SQLite 的 `-wal`/`-shm` 文件要一起复制，或先执行 `sqlite3 mote.db '.backup backup.db'`。
 
+也可以在后台 **设置 → 系统 → 自动备份** 中配置定时备份、保留份数，以及可选的 WebDAV / S3 兼容存储自动上传与失败通知。远程备份包未加密，请使用 HTTPS 并确认存储服务可信。
+
 ## 能换数据库吗
 
 可以在初始化时选 SQLite 或 MySQL，但**运行中不提供自动迁移**。已有内容要换库，需要自行导出/导入。初始化向导只在未初始化时可用。

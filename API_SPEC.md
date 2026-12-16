@@ -1626,10 +1626,18 @@ Content-Type: image/jpeg
 | `PUT` | `/api/admin/settings` | `{site: SiteConfig}`，全量保存 |
 | `GET` | `/api/admin/backup` | 下载数据备份 zip（数据库 + `uploads/`） |
 | `POST` | `/api/admin/restore` | `multipart/form-data` 字段 `file`，校验并暂存备份，重启后恢复 |
+| `GET` | `/api/admin/auto-backup` | 读取自动备份配置、运行状态、本地备份列表与站点时区 |
+| `PUT` | `/api/admin/auto-backup` | 保存自动备份配置（频率、保留份数、远程存储、失败通知）；密钥字段留空保留原值 |
+| `POST` | `/api/admin/auto-backup/test` | 使用请求中的表单配置测试远程存储连接，不保存配置 |
+| `POST` | `/api/admin/auto-backup/run` | 使用已保存配置立即执行一次备份任务 |
+| `GET` | `/api/admin/auto-backup/files/{name}` | 下载本地备份文件（校验文件名，仅允许 `.zip`） |
+| `DELETE` | `/api/admin/auto-backup/files/{name}` | 删除本地备份文件 |
 | `GET` | `/api/admin/modules` | 模块开关 |
 | `PUT` | `/api/admin/modules` | `{"modules":{"links":true,...}}` |
 
 `GET /api/admin/backup` 返回附件形式的数据备份；`POST /api/admin/restore` 成功后返回 `{"pending": {...}, "restart_required": true}`，进程重启时才会替换数据库和上传文件。
+
+自动备份支持 `interval`（间隔 1–168 小时）、`daily`、`weekly`（周一到周日）计划，按站点时区计算；`keep` 为 0–100（默认 7，0 表示不自动清理）。远程存储类型 `off` / `webdav` / `s3`。接口返回的配置会移除密码、Secret Key 与 Session Token，仅通过 `password_set` / `secret_key_set` / `session_token_set` 表示是否已设置。演示模式下自动备份接口统一返回 `403 demo_restricted`。
 
 iOS 通常不需要写设置；读取 `GET /api/v1/site` 即可获得公开配置。
 

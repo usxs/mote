@@ -4,9 +4,26 @@ All notable changes to Mote are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project aims
 to use [Semantic Versioning](https://semver.org/).
 
-The latest release is **v0.9.5**. An English mirror is maintained in
+The latest release is **v0.9.6**. An English mirror is maintained in
 [CHANGELOG.en.md](CHANGELOG.en.md); both files are used to build bilingual
 GitHub Release notes.
+
+## [0.9.6] - 2026-12-16
+
+### Added
+
+- 后台「设置 → 系统」新增「自动备份」：支持按间隔小时（1–168）、每天或每周
+  定时计划，按站点时区执行，并可使用已保存配置立即备份。
+- 可选自动上传到 WebDAV 或 S3 兼容存储，支持测试连接、保留份数
+  （0–100，默认 7，0 表示不自动清理），并同步清理本地与远程旧备份。
+- 支持在备份或上传最终失败时通过已启用的邮件 / Bark 发送通知，通知不包含
+  密码或密钥；远程凭据仅保存在服务端，接口不回显。
+- 新增本地备份文件列表，可下载或删除；演示模式下自动备份仅只读展示，
+  保存、测试、立即备份与文件下载/删除仍返回 `403 demo_restricted`。
+
+### Changed
+
+- 提升后台静态资源版本号到 `0.9.6`，避免浏览器继续使用旧后台脚本。
 
 ## [0.9.5] - 2026-12-15
 

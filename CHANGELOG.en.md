@@ -4,7 +4,29 @@ All notable changes to Mote are documented here. This file mirrors
 [CHANGELOG.md](CHANGELOG.md); release notes are generated from both files so
 every GitHub Release is bilingual.
 
-The latest release is **v0.9.5**.
+The latest release is **v0.9.6**.
+
+## [0.9.6] - 2026-12-16
+
+### Added
+
+- Added **Automatic backup** under **Admin → Settings → System**: interval hours
+  (1–168), daily or weekly schedules in the site timezone, plus an immediate run
+  using the saved configuration.
+- Optional automatic upload to WebDAV or S3-compatible storage with connection
+  testing and retention (0–100, default 7, 0 disables cleanup), pruning old
+  local and remote backups together.
+- Optional failure notifications through enabled email / Bark when a backup or
+  upload ultimately fails; notifications exclude passwords and secrets, and
+  remote credentials are stored server-side and never returned by the API.
+- Added a local backup file list with download and delete actions. Demo mode
+  shows the automatic backup panel read-only; saving, testing, running and file
+  download/delete still return `403 demo_restricted`.
+
+### Changed
+
+- Bumped the admin static asset version to `0.9.6` so browsers do not keep using
+  cached admin scripts.
 
 ## [0.9.5] - 2026-12-15
 

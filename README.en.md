@@ -439,6 +439,14 @@ External themes are not necessarily inside the data directory. If you use `MOTE_
 
 A restore package does not include `config.json`, theme directories or the binary, so it does not overwrite the listen address, database connection or admin entry; the database driver must match the current instance. Data from before the restore is kept in a `.pre-restore-*` folder in the data directory.
 
+The **Automatic backup** card on the same page creates the same local backups on a schedule and can optionally upload them to WebDAV or S3-compatible storage:
+
+- **Schedule**: interval hours (1–168), daily, or weekly, using the site timezone. You can also save the settings and click **Back up now**.
+- **Retention**: keep the latest 7 copies by default, configurable from 0 to 100. When exceeded, old local and remote backups are pruned; 0 disables automatic cleanup.
+- **Remote storage**: WebDAV (remote directory defaults to `/mote-backups`) or S3-compatible storage (prefix defaults to `mote-backups/`), with connection testing and automatic upload after saving. Leave passwords/keys blank when editing to keep the stored values; they are never shown in the page.
+- **Failure notifications**: optionally send a failure notification through enabled email / Bark when a backup or upload ultimately fails; secrets are excluded from notifications.
+- **Local backup list**: view, download or delete local backup files. Remote backups are not listed here; download the archive from remote storage and restore it through **Backup & restore**. Remote archives are not encrypted, so use HTTPS and trust the storage service.
+
 To back up manually:
 
 1. Stop Mote, or use `sqlite3 mote.db ".backup 'mote-backup.db'"` for a consistent SQLite copy.

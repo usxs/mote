@@ -7,7 +7,8 @@ import {
   formatBytes, formatRelative, statusBadge, statusLabel, copyText, isHttpUrl, isHttpOrigin,
   safeHref, setButtonBusy, flashButtonSuccess, textInput, truncate,
   passkeySupported, passkeyErrorMessage, createPasskey, credentialToJSON, labelTable,
-} from './core.js?v=0.6.9';
+} from './core.js?v=0.9.6';
+import { autoBackupPanel } from './auto_backup.js?v=0.9.6';
 
 /* ------------------------------------------------------------------ */
 /* Shared bits                                                         */
@@ -2564,25 +2565,29 @@ export async function settingsPage({ ctx, query }) {
     }
   });
 
-  if (system.update_enabled === false) {
-    systemGrid.append(sectionCard('版本与更新', {
-      description: '当前构建未启用更新检查。',
-      body: h('p', { class: 'muted' }, '如需检查 GitHub Releases，请在服务端开启更新检查。'),
+  if (!demo) {
+    if (system.update_enabled === false) {
+      systemGrid.append(sectionCard('版本与更新', {
+        description: '当前构建未启用更新检查。',
+        body: h('p', { class: 'muted' }, '如需检查 GitHub Releases，请在服务端开启更新检查。'),
+      }));
+    } else {
+      systemGrid.append(updatePanel(undefined));
+    }
+
+    systemGrid.append(sectionCard('备份与恢复', {
+      description: '导出数据库与媒体文件，或从备份压缩包恢复。',
+      body: h('div', { class: 'form-stack' },
+        pendingNotice,
+        h('p', { class: 'muted' },
+          '备份包含数据库和 uploads 媒体文件，不包含 config.json、主题目录和可执行文件。恢复使用上传的压缩包，重启后生效。'),
+        h('div', { class: 'form-actions' }, downloadBackupLink, restoreButton, backupFileInput),
+        h('p', { class: 'muted' },
+          '重启恢复时服务会短暂停止；上传后请尽快重启 Mote，不要重复上传。压缩包上限 8 GB。')),
     }));
-  } else {
-    systemGrid.append(updatePanel(undefined));
   }
 
-  systemGrid.append(sectionCard('备份与恢复', {
-    description: '导出数据库与媒体文件，或从备份压缩包恢复。',
-    body: h('div', { class: 'form-stack' },
-      pendingNotice,
-      h('p', { class: 'muted' },
-        '备份包含数据库和 uploads 媒体文件，不包含 config.json、主题目录和可执行文件。恢复使用上传的压缩包，重启后生效。'),
-      h('div', { class: 'form-actions' }, downloadBackupLink, restoreButton, backupFileInput),
-      h('p', { class: 'muted' },
-        '重启恢复时服务会短暂停止；上传后请尽快重启 Mote，不要重复上传。压缩包上限 8 GB。')),
-  }));
+  systemGrid.append(autoBackupPanel({ demo }));
 
   const systemPanel = h('div', { class: 'settings-tab-panel', hidden: true }, systemGrid);
 
@@ -2600,7 +2605,7 @@ export async function settingsPage({ ctx, query }) {
     { key: 'notify', label: '通知设置', panel: notifyPanel },
     { key: 'system', label: '系统', panel: systemPanel },
   ];
-  const tabItems = demo ? allTabItems.filter((item) => item.key !== 'notify' && item.key !== 'system') : allTabItems;
+  const tabItems = demo ? allTabItems.filter((item) => item.key !== 'notify') : allTabItems;
   const tabBar = h('div', { class: 'settings-tabs', role: 'tablist', 'aria-label': '设置分类' });
   const tabPanels = h('div', { class: 'settings-tab-panels' });
   let activeTab = 0;
@@ -2648,7 +2653,7 @@ export async function settingsPage({ ctx, query }) {
   const root = h('div', { class: 'page-stack settings-page' },
     demoExperience()
       ? h('div', { class: 'notice notice-warning' }, svgIcon('info'),
-        h('span', {}, '演示站为只读体验：站点设置不可修改，通知与系统页不开放；密码和两步验证会被限制，通行密钥仍可正常添加。'))
+        h('span', {}, '演示站为只读体验：站点设置不可修改，通知设置不开放，系统页的自动备份仅只读展示；密码和两步验证会被限制，通行密钥仍可正常添加。'))
       : null,
     tabBar, tabPanels);
 

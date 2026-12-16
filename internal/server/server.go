@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/usxs/mote/internal/autobackup"
 	"github.com/usxs/mote/internal/config"
 	"github.com/usxs/mote/internal/store"
 	"github.com/usxs/mote/internal/theme"
@@ -75,6 +76,9 @@ type Server struct {
 	monitorCancel context.CancelFunc
 	monitorWG     sync.WaitGroup
 
+	autoBackupMu  sync.Mutex
+	autoBackupMgr *autobackup.Manager
+
 	umamiMu    sync.Mutex
 	umamiCache *umamiCacheEntry
 	umamiToken *umamiTokenEntry
@@ -131,12 +135,14 @@ func New(opt Options) (*Server, error) {
 	s.handler = s.buildHandler(adminPath)
 	if opt.Store != nil {
 		s.syncMonitorScheduler()
+		s.syncAutoBackup()
 	}
 	return s, nil
 }
 
 // Close stops background workers. It is safe to call more than once.
 func (s *Server) Close() {
+	s.stopAutoBackup()
 	s.stopMonitorScheduler()
 }
 
@@ -317,6 +323,12 @@ func (s *Server) buildHandler(adminPath string) http.Handler {
 	mux.HandleFunc("PUT /api/admin/settings", s.requireAuth(s.handleAdminSaveSettings, true))
 	mux.HandleFunc("GET /api/admin/backup", s.requireAuth(s.handleAdminBackup, true))
 	mux.HandleFunc("POST /api/admin/restore", s.requireAuth(s.handleAdminRestore, true))
+	mux.HandleFunc("GET /api/admin/auto-backup", s.requireAuth(s.handleAdminGetAutoBackup, true))
+	mux.HandleFunc("PUT /api/admin/auto-backup", s.requireAuth(s.handleAdminSaveAutoBackup, true))
+	mux.HandleFunc("POST /api/admin/auto-backup/test", s.requireAuth(s.handleAdminTestAutoBackup, true))
+	mux.HandleFunc("POST /api/admin/auto-backup/run", s.requireAuth(s.handleAdminRunAutoBackup, true))
+	mux.HandleFunc("GET /api/admin/auto-backup/files/{name}", s.requireAuth(s.handleAdminDownloadAutoBackup, true))
+	mux.HandleFunc("DELETE /api/admin/auto-backup/files/{name}", s.requireAuth(s.handleAdminDeleteAutoBackup, true))
 
 	mux.HandleFunc("GET /api/admin/modules", s.requireAuth(s.handleAdminModules, false))
 	mux.HandleFunc("PUT /api/admin/modules", s.requireAuth(s.handleAdminModules, true))
@@ -471,7 +483,11 @@ func (s *Server) demoRestricted(r *http.Request) bool {
 	p := r.URL.Path
 
 	// Full downloads and configuration dumps are blocked for every method.
+	// The auto-backup status endpoint is the one exception: the admin UI shows
+	// its settings read-only on demo sites, and the handler scrubs remote
+	// credentials and local file lists before responding.
 	if p == "/api/admin/backup" || p == "/api/admin/restore" ||
+		(hasRoutePrefix(p, "/api/admin/auto-backup") && !(r.Method == http.MethodGet && p == "/api/admin/auto-backup")) ||
 		hasRoutePrefix(p, "/api/admin/notify") ||
 		hasRoutePrefix(p, "/api/admin/notification-templates") ||
 		hasRoutePrefix(p, "/api/admin/api-keys") ||
@@ -551,8 +567,9 @@ func (s *Server) configSnapshot() config.Config {
 }
 
 func (s *Server) setStore(st *store.Store) {
-	// Stop checks against the old database before it is closed, then restart
-	// against the new one when the module is enabled.
+	// Stop background workers against the old database before it is closed,
+	// then restart them against the new one.
+	s.stopAutoBackup()
 	s.stopMonitorScheduler()
 	s.mu.Lock()
 	old := s.st
@@ -563,6 +580,7 @@ func (s *Server) setStore(st *store.Store) {
 	}
 	if st != nil {
 		s.syncMonitorScheduler()
+		s.syncAutoBackup()
 	}
 }
 
