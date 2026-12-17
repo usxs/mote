@@ -49,9 +49,11 @@ func injectBranding(data []byte, sc SiteConfig) []byte {
 	}
 	logo := strings.TrimSpace(sc.Logo)
 	logoAttr := " hidden"
+	markAttr := ""
 	logoURL := ""
 	if logo != "" {
 		logoAttr = ""
+		markAttr = " hidden"
 		logoURL = ssrAssetHref(logo)
 	}
 	replacer := strings.NewReplacer(
@@ -60,6 +62,7 @@ func injectBranding(data []byte, sc SiteConfig) []byte {
 		"{{MOTE_SITE_DESCRIPTION}}", html.EscapeString(strings.TrimSpace(sc.Description)),
 		"{{MOTE_BRAND_LOGO_ATTR}}", logoAttr,
 		"{{MOTE_BRAND_LOGO_URL}}", html.EscapeString(logoURL),
+		"{{MOTE_BRAND_MARK_ATTR}}", markAttr,
 	)
 	return []byte(replacer.Replace(string(data)))
 }

@@ -4,7 +4,17 @@ All notable changes to Mote are documented here. This file mirrors
 [CHANGELOG.md](CHANGELOG.md); release notes are generated from both files so
 every GitHub Release is bilingual.
 
-The latest release is **v0.9.11**.
+The latest release is **v0.9.12**.
+
+## [0.9.12] - 2026-12-17
+
+### Fixed
+
+- Fixed the header briefly showing both the site initial mark and the uploaded logo when opening a page: server rendering now hides the initial mark whenever a site logo is configured, instead of waiting for the client site-info request to hide it.
+
+### Changed
+
+- Bumped frontend and admin static asset versions to `0.9.12` so browsers do not keep using cached assets.
 
 ## [0.9.11] - 2026-12-17
 

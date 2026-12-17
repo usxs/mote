@@ -6,11 +6,12 @@ import (
 )
 
 func TestInjectBrandingLogoPlaceholders(t *testing.T) {
-	tpl := []byte(`<span id="brand-logo"{{MOTE_BRAND_LOGO_ATTR}}><img src="{{MOTE_BRAND_LOGO_URL}}" alt="{{MOTE_SITE_TITLE}}"></span>`)
+	tpl := []byte(`<span id="brand-logo"{{MOTE_BRAND_LOGO_ATTR}}><img src="{{MOTE_BRAND_LOGO_URL}}" alt="{{MOTE_SITE_TITLE}}"></span><span id="brand-mark" aria-hidden="true"{{MOTE_BRAND_MARK_ATTR}}>{{MOTE_SITE_MARK}}</span>`)
 
 	got := string(injectBranding(tpl, SiteConfig{Title: `A & B`}))
 	for _, want := range []string{
 		`id="brand-logo" hidden><img src="" alt="A &amp; B">`,
+		`id="brand-mark" aria-hidden="true">A</span>`,
 	} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("logo-less branding missing %q: %s", want, got)
@@ -20,13 +21,11 @@ func TestInjectBrandingLogoPlaceholders(t *testing.T) {
 	got = string(injectBranding(tpl, SiteConfig{Title: "A", Logo: "/media/logo.png?a=1&b=2"}))
 	for _, want := range []string{
 		`id="brand-logo"><img src="/media/logo.png?a=1&amp;b=2"`,
+		`id="brand-mark" aria-hidden="true" hidden>A</span>`,
 	} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("logo branding missing %q: %s", want, got)
 		}
-	}
-	if strings.Contains(got, " hidden>") {
-		t.Fatalf("brand logo should be visible when configured: %s", got)
 	}
 
 	got = string(injectBranding(tpl, SiteConfig{Title: "A", Logo: "https://cdn.example.com/logo.png"}))
