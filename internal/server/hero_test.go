@@ -1,6 +1,7 @@
 package server
 
 import (
+	"os"
 	"strings"
 	"testing"
 )
@@ -31,6 +32,32 @@ func TestInjectBrandingLogoPlaceholders(t *testing.T) {
 	got = string(injectBranding(tpl, SiteConfig{Title: "A", Logo: "https://cdn.example.com/logo.png"}))
 	if !strings.Contains(got, `src="https://cdn.example.com/logo.png"`) {
 		t.Fatalf("absolute logo URL changed: %s", got)
+	}
+}
+
+func TestIndexFooterBrandingUsesSiteLogo(t *testing.T) {
+	tpl, err := os.ReadFile("../../frontend/index.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := string(injectBranding(tpl, SiteConfig{Title: "StarSpace", Logo: "/media/logo.png"}))
+	for _, want := range []string{
+		`class="footer-logo" id="footer-logo">`,
+		`id="footer-logo-img" src="/media/logo.png" alt=""`,
+		`class="footer-mark" id="footer-mark" aria-hidden="true" hidden>S</span>`,
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("footer logo branding missing %q", want)
+		}
+	}
+	withoutLogo := string(injectBranding(tpl, SiteConfig{Title: "StarSpace"}))
+	for _, want := range []string{
+		`class="footer-logo" id="footer-logo" hidden>`,
+		`class="footer-mark" id="footer-mark" aria-hidden="true">S</span>`,
+	} {
+		if !strings.Contains(withoutLogo, want) {
+			t.Fatalf("footer fallback branding missing %q", want)
+		}
 	}
 }
 

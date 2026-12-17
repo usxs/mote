@@ -6,13 +6,13 @@ import {
   formatNumber, formatDateTime, formatRelative, safeHref, isHttpUrl,
   setButtonBusy, statusBadge, initialOf, passkeySupported, passkeyErrorMessage,
   getPasskeyAssertion, credentialToJSON,
-} from './js/core.js?v=0.9.13';
-import { contentRoutes } from './js/content.js?v=0.9.13';
-import { navRoutes } from './js/nav.js?v=0.9.13';
-import { mobileRoutes } from './js/mobile.js?v=0.9.13';
-import { systemRoutes } from './js/system.js?v=0.9.13';
-import { insightRoutes } from './js/insight.js?v=0.9.13';
-import { menuRoutes } from './js/menu.js?v=0.9.13';
+} from './js/core.js?v=0.9.14';
+import { contentRoutes } from './js/content.js?v=0.9.14';
+import { navRoutes } from './js/nav.js?v=0.9.14';
+import { mobileRoutes } from './js/mobile.js?v=0.9.14';
+import { systemRoutes } from './js/system.js?v=0.9.14';
+import { insightRoutes } from './js/insight.js?v=0.9.14';
+import { menuRoutes } from './js/menu.js?v=0.9.14';
 
 /* ------------------------------------------------------------------ */
 /* Helpers                                                             */

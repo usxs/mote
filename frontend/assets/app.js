@@ -1206,6 +1206,23 @@
       setHidden(mark, false);
     }
 
+    var footerLogoWrap = document.getElementById('footer-logo');
+    var footerLogoImg = document.getElementById('footer-logo-img');
+    if (logo && footerLogoWrap && footerLogoImg && footerMark) {
+      footerLogoImg.alt = '';
+      footerLogoImg.decoding = 'async';
+      footerLogoImg.onerror = function () {
+        setHidden(footerLogoWrap, true);
+        setHidden(footerMark, false);
+      };
+      footerLogoImg.src = logo;
+      setHidden(footerLogoWrap, false);
+      setHidden(footerMark, true);
+    } else {
+      if (footerLogoWrap) setHidden(footerLogoWrap, true);
+      if (footerMark) setHidden(footerMark, false);
+    }
+
     var footerCustom = document.getElementById('footer-custom');
     if (footerCustom) {
       footerCustom.textContent = site.footer || '';

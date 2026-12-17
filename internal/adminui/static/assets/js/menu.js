@@ -3,7 +3,7 @@
 import {
   api, h, svgIcon, button, field, setFieldError, checkboxField, toast,
   confirmDialog, formModal, emptyState, formatNumber,
-} from './core.js?v=0.9.13';
+} from './core.js?v=0.9.14';
 
 const TYPE_LABELS = {
   system: '系统页面',

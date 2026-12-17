@@ -652,6 +652,24 @@ html:not([data-theme-mode]) .theme-icon-auto,
   font-size: 17px;
 }
 
+.footer-logo {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  overflow: hidden;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+
+.footer-logo img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
 .footer-desc {
   margin-top: 10px;
   line-height: 1.75;

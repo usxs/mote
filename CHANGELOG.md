@@ -4,9 +4,19 @@ All notable changes to Mote are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project aims
 to use [Semantic Versioning](https://semver.org/).
 
-The latest release is **v0.9.13**. An English mirror is maintained in
+The latest release is **v0.9.14**. An English mirror is maintained in
 [CHANGELOG.en.md](CHANGELOG.en.md); both files are used to build bilingual
 GitHub Release notes.
+
+## [0.9.14] - 2026-12-17
+
+### Fixed
+
+- 页脚品牌区改用后台上传的站点 Logo；配置 Logo 时由服务端渲染直接隐藏首字母图标，前端站点信息加载后也会同步切换，图片加载失败时回退显示首字母。
+
+### Changed
+
+- 提升前台与后台静态资源版本号到 `0.9.14`，避免浏览器继续使用旧资源。
 
 ## [0.9.13] - 2026-12-17
 

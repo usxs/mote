@@ -4,7 +4,17 @@ All notable changes to Mote are documented here. This file mirrors
 [CHANGELOG.md](CHANGELOG.md); release notes are generated from both files so
 every GitHub Release is bilingual.
 
-The latest release is **v0.9.13**.
+The latest release is **v0.9.14**.
+
+## [0.9.14] - 2026-12-17
+
+### Fixed
+
+- The footer brand now uses the uploaded site logo. Server rendering hides the initial mark immediately when a logo is configured, the client site-info update keeps both in sync, and a failed logo load falls back to the initial mark.
+
+### Changed
+
+- Bumped frontend and admin static asset versions to `0.9.14` so browsers do not keep using cached assets.
 
 ## [0.9.13] - 2026-12-17
 
