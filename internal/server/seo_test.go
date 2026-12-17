@@ -95,35 +95,55 @@ func TestEmptyHomeIsNoIndexAndSitemapHasNoEmptySections(t *testing.T) {
 	}
 }
 
-func TestEmptyPublicSectionsReturn404(t *testing.T) {
+func TestEmptyLinksStaysReachableWhileEmptyMomentsIs404(t *testing.T) {
 	_, c := configuredInstance(t)
 
-	for _, path := range []string{"/links", "/moments"} {
-		code, _, body := c.call(http.MethodGet, path, "", nil)
-		if code != http.StatusNotFound {
-			t.Errorf("%s status = %d, want 404", path, code)
-		}
-		if !strings.Contains(string(body), "HTTP 404") {
-			t.Errorf("%s should use the error template, got %s", path, body)
-		}
-		if got := c.last.Get("X-Robots-Tag"); !strings.Contains(got, "noindex") {
-			t.Errorf("%s X-Robots-Tag = %q", path, got)
+	code, _, body := c.call(http.MethodGet, "/links", "", nil)
+	if code != http.StatusOK {
+		t.Fatalf("/links status = %d, want 200", code)
+	}
+	for _, want := range []string{
+		"友链",
+		`class="friend-empty"`,
+		"还没有公开的友链，欢迎成为第一位朋友。",
+		`href="/links/apply"`,
+	} {
+		if !strings.Contains(string(body), want) {
+			t.Errorf("empty /links missing %q\n%s", want, body)
 		}
 	}
+	if strings.Contains(string(body), "HTTP 404") {
+		t.Error("empty /links should render the links page, not the 404 error template")
+	}
 
-	code, _, body := c.call(http.MethodGet, "/links/apply", "", nil)
+	code, _, body = c.call(http.MethodGet, "/moments", "", nil)
+	if code != http.StatusNotFound {
+		t.Errorf("/moments status = %d, want 404", code)
+	}
+	if !strings.Contains(string(body), "HTTP 404") {
+		t.Errorf("/moments should use the error template, got %s", body)
+	}
+	if got := c.last.Get("X-Robots-Tag"); !strings.Contains(got, "noindex") {
+		t.Errorf("/moments X-Robots-Tag = %q", got)
+	}
+
+	code, _, body = c.call(http.MethodGet, "/links/apply", "", nil)
 	if code != http.StatusOK {
 		t.Fatalf("/links/apply status = %d, want 200", code)
 	}
-	if !strings.Contains(string(body), `href="/">返回首页`) {
-		t.Errorf("/links/apply should not point back to an empty /links page\n%s", body)
+	if !strings.Contains(string(body), `href="/links">返回友链`) {
+		t.Errorf("/links/apply should always point back to /links\n%s", body)
 	}
 
-	_, _, body = c.call(http.MethodGet, "/", "", nil)
-	for _, href := range []string{`href="/links"`, `href="/moments"`} {
-		if strings.Contains(string(body), href) {
-			t.Errorf("home menu should not link to empty section %q", href)
-		}
+	code, _, body = c.call(http.MethodGet, "/api/v1/menu", "", nil)
+	if code != http.StatusOK {
+		t.Fatalf("/api/v1/menu status = %d, want 200", code)
+	}
+	if !strings.Contains(string(body), `"/links"`) {
+		t.Errorf("public menu should keep the friend-links entry even when no links are approved\n%s", body)
+	}
+	if strings.Contains(string(body), `"/moments"`) {
+		t.Errorf("public menu should not link to an empty moments section\n%s", body)
 	}
 
 	_, _, body = c.call(http.MethodGet, "/sitemap.xml", "", nil)

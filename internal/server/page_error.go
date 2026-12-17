@@ -13,7 +13,6 @@ import (
 	"strings"
 
 	"github.com/usxs/mote/internal/store"
-	"github.com/usxs/mote/internal/textutil"
 )
 
 // pageError is a typed public-page failure. The HTTP handler turns it into a
@@ -157,13 +156,11 @@ func (s *Server) writeErrorPage(w http.ResponseWriter, r *http.Request, sc SiteC
 		Section:     "error",
 	}
 	data := injectSEO(s.errorPageHTML(), sc.Language, s.seoHead(view, sc))
+	data = injectBranding(data, sc)
 	replacements := map[string]string{
-		"{{MOTE_SITE_TITLE}}":       sc.Title,
-		"{{MOTE_SITE_MARK}}":        textutil.Initial(sc.Title),
-		"{{MOTE_SITE_DESCRIPTION}}": sc.Description,
-		"{{MOTE_ERROR_CODE}}":       strconv.Itoa(status),
-		"{{MOTE_ERROR_TITLE}}":      title,
-		"{{MOTE_ERROR_MESSAGE}}":    message,
+		"{{MOTE_ERROR_CODE}}":    strconv.Itoa(status),
+		"{{MOTE_ERROR_TITLE}}":   title,
+		"{{MOTE_ERROR_MESSAGE}}": message,
 	}
 	for marker, value := range replacements {
 		data = bytes.ReplaceAll(data, []byte(marker), []byte(html.EscapeString(value)))

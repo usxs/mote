@@ -4,9 +4,20 @@ All notable changes to Mote are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project aims
 to use [Semantic Versioning](https://semver.org/).
 
-The latest release is **v0.9.12**. An English mirror is maintained in
+The latest release is **v0.9.13**. An English mirror is maintained in
 [CHANGELOG.en.md](CHANGELOG.en.md); both files are used to build bilingual
 GitHub Release notes.
+
+## [0.9.13] - 2026-12-17
+
+### Fixed
+
+- 友链页面在尚无公开友链时仍可正常访问，导航栏与页脚中的「友链」入口保持显示，并展示申请友链入口与空状态提示，方便其他站长前来申请。
+- 404 等错误页面使用后台上传的站点 Logo 作为品牌形象，不再始终显示站点名首字母图标；未配置 Logo 时仍使用首字母图标。
+
+### Changed
+
+- 提升前台与后台静态资源版本号到 `0.9.13`，避免浏览器继续使用旧资源。
 
 ## [0.9.12] - 2026-12-17
 

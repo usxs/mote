@@ -4,7 +4,18 @@ All notable changes to Mote are documented here. This file mirrors
 [CHANGELOG.md](CHANGELOG.md); release notes are generated from both files so
 every GitHub Release is bilingual.
 
-The latest release is **v0.9.12**.
+The latest release is **v0.9.13**.
+
+## [0.9.13] - 2026-12-17
+
+### Fixed
+
+- The links page is now reachable even when no public links exist yet; the **Links** entry stays visible in the navigation and footer, showing the application entry and an empty-state hint so site owners can still apply.
+- Error pages such as 404 now use the uploaded site logo as the brand mark instead of always showing the site initial; the initial mark remains the fallback when no logo is configured.
+
+### Changed
+
+- Bumped frontend and admin static asset versions to `0.9.13` so browsers do not keep using cached assets.
 
 ## [0.9.12] - 2026-12-17
 

@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -69,5 +70,50 @@ func TestRenderHomeWithoutStoreIs503(t *testing.T) {
 	}
 	if got := pageErrorFrom(err).Status; got != http.StatusServiceUnavailable {
 		t.Fatalf("status = %d, want 503", got)
+	}
+}
+
+func TestWriteErrorPageUsesUploadedBrandLogo(t *testing.T) {
+	s := &Server{frontend: os.DirFS("../../frontend")}
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "https://example.com/missing", nil)
+	s.writeErrorPage(rec, req, SiteConfig{
+		Title:       "StarSpace",
+		Description: "日常折腾记录。",
+		Language:    "zh-CN",
+		SiteURL:     "https://example.com",
+		Logo:        "/media/logo.png",
+	}, http.StatusNotFound, "", "")
+
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want 404", rec.Code)
+	}
+	body := rec.Body.String()
+	for _, want := range []string{
+		`class="brand-logo" id="brand-logo">`,
+		`id="brand-logo-img" src="/media/logo.png"`,
+		`class="brand-mark" id="brand-mark" aria-hidden="true" hidden>`,
+		`class="state-brand-logo" src="/media/logo.png"`,
+		`class="state-brand-mark" aria-hidden="true" hidden>`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("error page with logo missing %q\n%s", want, body)
+		}
+	}
+	if strings.Contains(body, "{{MOTE_") {
+		t.Errorf("error page still has unreplaced branding placeholders\n%s", body)
+	}
+
+	withoutLogo := httptest.NewRecorder()
+	s.writeErrorPage(withoutLogo, req, SiteConfig{Title: "StarSpace", Language: "zh-CN", SiteURL: "https://example.com"}, http.StatusNotFound, "", "")
+	body = withoutLogo.Body.String()
+	for _, want := range []string{
+		`class="brand-logo" id="brand-logo" hidden>`,
+		`class="brand-mark" id="brand-mark" aria-hidden="true">S</span>`,
+		`class="state-brand-mark" aria-hidden="true">S</span>`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("error page without logo missing %q\n%s", want, body)
+		}
 	}
 }

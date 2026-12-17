@@ -8,8 +8,8 @@
   <!--seo:start-->
   <title>加载失败</title>
   <!--seo:end-->
-  <link rel="stylesheet" href="/assets/style.css?v=0.9.12">
-  <script src="/assets/config.js?v=0.9.12"></script>
+  <link rel="stylesheet" href="/assets/style.css?v=0.9.13">
+  <script src="/assets/config.js?v=0.9.13"></script>
   <script>
     (function () {
       try {
@@ -29,7 +29,10 @@
   <header class="site-header">
     <div class="container header-inner">
       <a class="brand" href="/" aria-label="返回首页">
-        <span class="brand-mark" aria-hidden="true">{{MOTE_SITE_MARK}}</span>
+        <span class="brand-logo" id="brand-logo"{{MOTE_BRAND_LOGO_ATTR}}>
+          <img id="brand-logo-img" src="{{MOTE_BRAND_LOGO_URL}}" alt="{{MOTE_SITE_TITLE}}" width="36" height="36" decoding="async">
+        </span>
+        <span class="brand-mark" id="brand-mark" aria-hidden="true"{{MOTE_BRAND_MARK_ATTR}}>{{MOTE_SITE_MARK}}</span>
         <span class="brand-text">
           <span class="brand-name">{{MOTE_SITE_TITLE}}</span>
           <span class="brand-tagline">{{MOTE_SITE_DESCRIPTION}}</span>
@@ -43,7 +46,8 @@
     <div class="container">
       <section class="state-page" role="alert">
         <a class="state-brand" href="/">
-          <span class="state-brand-mark" aria-hidden="true">{{MOTE_SITE_MARK}}</span>
+          <img class="state-brand-logo" src="{{MOTE_BRAND_LOGO_URL}}" alt="" width="34" height="34" decoding="async"{{MOTE_BRAND_LOGO_ATTR}}>
+          <span class="state-brand-mark" aria-hidden="true"{{MOTE_BRAND_MARK_ATTR}}>{{MOTE_SITE_MARK}}</span>
           <span class="state-brand-name">{{MOTE_SITE_TITLE}}</span>
         </a>
         <p class="state-code">HTTP {{MOTE_ERROR_CODE}}</p>

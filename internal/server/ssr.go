@@ -458,15 +458,20 @@ func (s *Server) renderLinks(r *http.Request, sc SiteConfig) (string, error) {
 	if err != nil {
 		return "", pageErrorFrom(err)
 	}
+	count := "期待第一位朋友"
+	if len(links) > 0 {
+		count = "共 " + strconv.Itoa(len(links)) + " 位朋友"
+	}
+	body := `<div class="links-page"><div class="page-head page-head--list"><div><p class="eyebrow">朋友</p><h1 class="page-title">友链</h1><p class="page-lead">一些长期关注、彼此欣赏的站点。</p><p class="page-count">` + count + `</p></div><a class="button" href="/links/apply">申请友链</a></div>`
 	if len(links) == 0 {
-		return "", errPageNotFound()
+		body += `<div class="friend-empty">还没有公开的友链，欢迎成为第一位朋友。</div>`
+	} else {
+		body += `<div class="friend-grid">`
+		for _, link := range links {
+			body += ssrFriendCard(link)
+		}
+		body += `</div>`
 	}
-	body := `<div class="links-page"><div class="page-head page-head--list"><div><p class="eyebrow">朋友</p><h1 class="page-title">友链</h1><p class="page-lead">一些长期关注、彼此欣赏的站点。</p><p class="page-count">共 ` + strconv.Itoa(len(links)) + ` 位朋友</p></div><a class="button" href="/links/apply">申请友链</a></div>`
-	body += `<div class="friend-grid">`
-	for _, link := range links {
-		body += ssrFriendCard(link)
-	}
-	body += `</div>`
 	body += `</div>`
 	return ssrContainer(body), nil
 }
@@ -492,13 +497,7 @@ func ssrFriendCard(link store.PublicLink) string {
 }
 
 func (s *Server) renderLinksApply(r *http.Request, sc SiteConfig) (string, error) {
-	backHref, backLabel := "/", "返回首页"
-	if st := s.db(); st != nil {
-		if links, err := st.PublicLinks(r.Context()); err == nil && len(links) > 0 {
-			backHref, backLabel = "/links", "返回友链"
-		}
-	}
-	body := `<div class="links-page" data-friend-apply><div class="page-head page-head--list"><div><p class="eyebrow">朋友</p><h1 class="page-title">申请友链</h1><p class="page-lead">欢迎交换友链。提交后会进入人工审核，通过后自动展示。</p></div><a class="button button-secondary" href="` + backHref + `">` + backLabel + `</a></div>`
+	body := `<div class="links-page" data-friend-apply><div class="page-head page-head--list"><div><p class="eyebrow">朋友</p><h1 class="page-title">申请友链</h1><p class="page-lead">欢迎交换友链。提交后会进入人工审核，通过后自动展示。</p></div><a class="button button-secondary" href="/links">返回友链</a></div>`
 	body += `<div class="friend-form-wrap">` + s.renderFriendForm(sc) + `</div></div>`
 	return ssrContainer(body), nil
 }

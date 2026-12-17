@@ -343,8 +343,9 @@ func (s *Server) systemMenuHasContent(key string) bool {
 		items, err := st.ListMoments(ctx, true)
 		return err != nil || len(items) > 0
 	case "links":
-		items, err := st.PublicLinks(ctx)
-		return err != nil || len(items) > 0
+		// /links also serves as the friend-link application entry, so it stays
+		// reachable even before the first approved link exists.
+		return true
 	case "nav":
 		groups, err := s.publicNavGroups(ctx)
 		if err != nil {

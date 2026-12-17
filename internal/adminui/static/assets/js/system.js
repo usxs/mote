@@ -8,8 +8,8 @@ import {
   safeHref, setButtonBusy, flashButtonSuccess, textInput, truncate,
   passkeySupported, passkeyErrorMessage, createPasskey, credentialToJSON, labelTable,
   identifyDevice, deviceGlyph, collapsibleList,
-} from './core.js?v=0.9.12';
-import { autoBackupPanel } from './auto_backup.js?v=0.9.12';
+} from './core.js?v=0.9.13';
+import { autoBackupPanel } from './auto_backup.js?v=0.9.13';
 
 /* ------------------------------------------------------------------ */
 /* Shared bits                                                         */
