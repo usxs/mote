@@ -389,11 +389,11 @@ func emailBrandMarkHTML(letter string) string {
 		html.EscapeString(letter))
 }
 
-// emailBrandLogoHTML keeps a solid brand-coloured cell behind the uploaded
-// logo so blocked or broken images still leave a 44x44 brand block. The alt
-// text is the site initial, which doubles as the fallback letter.
+// emailBrandLogoHTML renders the uploaded logo directly, matching the public
+// site branding. No brand-coloured backing cell is added, because a backing
+// colour close to the logo would make the mark hard to see.
 func emailBrandLogoHTML(logoURL, siteName string) string {
-	return fmt.Sprintf(`<table role="presentation" cellspacing="0" cellpadding="0" border="0" style="border-collapse:collapse"><tr><td width="44" height="44" align="center" valign="middle" bgcolor="#b0492d" style="width:44px;height:44px;border-radius:12px;background:#b0492d;color:#fff8ef;font-size:22px;font-weight:700;line-height:44px;text-align:center"><img src="%s" alt="%s" width="44" height="44" style="display:block;width:44px;height:44px;border:0;border-radius:12px;object-fit:cover;outline:none;text-decoration:none"></td></tr></table>`,
+	return fmt.Sprintf(`<table role="presentation" cellspacing="0" cellpadding="0" border="0" style="border-collapse:collapse"><tr><td width="44" height="44" align="center" valign="middle" style="width:44px;height:44px;border-radius:12px;overflow:hidden;line-height:0"><img src="%s" alt="%s" width="44" height="44" style="display:block;width:44px;height:44px;border:0;border-radius:12px;object-fit:cover;outline:none;text-decoration:none"></td></tr></table>`,
 		html.EscapeString(logoURL), html.EscapeString(initialRune(siteName)))
 }
 
@@ -442,7 +442,7 @@ func templateSampleValues(lang string) map[string]string {
 			"site_logo_html":   emailBrandMarkHTML("M"),
 			"year":             time.Now().Format("2006"),
 			"copyright":        "© " + time.Now().Format("2006") + " Mote",
-			"link_name":        "Camellia Notes",
+			"link_name":        "Your Site Name",
 			"link_url":         "https://camellia.example",
 			"link_description": "A quiet space for writing.",
 			"reason":           "The site was not consistently reachable. Feel free to apply again once it is stable.",
@@ -464,7 +464,7 @@ func templateSampleValues(lang string) map[string]string {
 		"site_logo_html":   emailBrandMarkHTML("M"),
 		"year":             time.Now().Format("2006"),
 		"copyright":        "© " + time.Now().Format("2006") + " Mote",
-		"link_name":        "山茶小站",
+		"link_name":        "您的网站名",
 		"link_url":         "https://camellia.example",
 		"link_description": "一个安静的写作空间。",
 		"reason":           "站点暂未稳定访问，欢迎稳定后再次申请。",

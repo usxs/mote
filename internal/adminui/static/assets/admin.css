@@ -5820,6 +5820,10 @@ body {
 
 .brand-mark { overflow: hidden; }
 .brand-mark img { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
+.brand-mark.has-logo {
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
 
 /* --------------------------------------------------------------------------
    文章编辑：标题区

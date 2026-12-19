@@ -60,6 +60,12 @@ func TestTemplateSampleValuesFollowLanguage(t *testing.T) {
 	if zh["action_label"] != "查看详情" {
 		t.Fatalf("unexpected chinese action label %q", zh["action_label"])
 	}
+	if zh["link_name"] != "您的网站名" {
+		t.Fatalf("unexpected chinese sample link name %q", zh["link_name"])
+	}
+	if en["link_name"] != "Your Site Name" {
+		t.Fatalf("unexpected english sample link name %q", en["link_name"])
+	}
 }
 
 func TestMergeNotificationValuesKeepsLiveSiteBrand(t *testing.T) {
@@ -112,14 +118,22 @@ func TestEmailBrandMarkUsesEmailSafeLayout(t *testing.T) {
 	}
 }
 
-func TestEmailBrandLogoKeepsBackgroundAndInitialAlt(t *testing.T) {
+func TestEmailBrandLogoRendersUploadedLogoWithoutBackingCell(t *testing.T) {
 	logo := emailBrandLogoHTML("https://example.com/logo.png?a=1&b=2", "StarSpace")
 	if strings.Contains(logo, "inline-flex") {
 		t.Fatalf("logo block must not rely on flexbox: %s", logo)
 	}
+	for _, banned := range []string{`bgcolor=`, `background:`} {
+		if strings.Contains(logo, banned) {
+			t.Fatalf("logo block must not add a background (%q): %s", banned, logo)
+		}
+	}
 	for _, want := range []string{
-		`bgcolor="#b0492d"`,
-		`line-height:44px`,
+		`<table`,
+		`<img`,
+		`width="44" height="44"`,
+		`border-radius:12px`,
+		`object-fit:cover`,
 		`alt="S"`,
 		`https://example.com/logo.png?a=1&amp;b=2`,
 	} {

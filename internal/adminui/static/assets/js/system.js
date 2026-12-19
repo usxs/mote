@@ -8,8 +8,8 @@ import {
   safeHref, setButtonBusy, flashButtonSuccess, textInput, truncate,
   passkeySupported, passkeyErrorMessage, createPasskey, credentialToJSON, labelTable,
   identifyDevice, deviceGlyph, collapsibleList,
-} from './core.js?v=0.9.14';
-import { autoBackupPanel } from './auto_backup.js?v=0.9.14';
+} from './core.js?v=0.9.15';
+import { autoBackupPanel } from './auto_backup.js?v=0.9.15';
 
 /* ------------------------------------------------------------------ */
 /* Shared bits                                                         */
@@ -1075,7 +1075,11 @@ export async function settingsPage({ ctx, query }) {
       }
       setButtonBusy(saveBtn, true, '保存中…');
       try {
-        await api('/api/admin/settings', { method: 'PUT', body: { site: sitePayload() } });
+        const result = await api('/api/admin/settings', { method: 'PUT', body: { site: sitePayload() } });
+        const updatedSite = result && result.data && result.data.site;
+        if (updatedSite) {
+          window.dispatchEvent(new CustomEvent('mote:site-updated', { detail: updatedSite }));
+        }
         if (window.MoteI18n && languageSelect.value) {
           await window.MoteI18n.setLanguage(languageSelect.value);
         }

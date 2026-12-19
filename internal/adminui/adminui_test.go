@@ -266,3 +266,32 @@ func TestMobileDevicesHaveDedicatedListAndPlatformIcon(t *testing.T) {
 		}
 	}
 }
+
+func TestAdminBrandingUsesUploadedLogo(t *testing.T) {
+	admin := readStatic(t, "assets/admin.js")
+	for _, fragment := range []string{
+		"logo: String(cached.logo || ''),",
+		"favicon: String(cached.favicon || ''),",
+		"function brandMarkNode()",
+		"paintBrandMark(mark, title, logo)",
+		"brandMarkNode()",
+		"window.addEventListener('mote:site-updated'",
+	} {
+		if !strings.Contains(admin, fragment) {
+			t.Errorf("admin.js missing branding fragment %q", fragment)
+		}
+	}
+	system := readStatic(t, "assets/js/system.js")
+	for _, fragment := range []string{
+		"const updatedSite = result && result.data && result.data.site;",
+		"window.dispatchEvent(new CustomEvent('mote:site-updated', { detail: updatedSite }));",
+	} {
+		if !strings.Contains(system, fragment) {
+			t.Errorf("system.js missing branding update fragment %q", fragment)
+		}
+	}
+	css := readStatic(t, "assets/admin.css")
+	if !strings.Contains(css, ".brand-mark.has-logo") {
+		t.Error("admin.css has no logo state for the brand mark")
+	}
+}

@@ -4,7 +4,7 @@ import {
   api, h, svgIcon, button, linkButton, field, setFieldStatus, checkboxField,
   toast, confirmDialog, formatBytes, setButtonBusy, flashButtonSuccess, textInput,
   collapsibleList,
-} from './core.js?v=0.9.14';
+} from './core.js?v=0.9.15';
 
 const POLL_INTERVAL = 2000;
 const DEFAULT_TIMEZONE = 'Asia/Shanghai';

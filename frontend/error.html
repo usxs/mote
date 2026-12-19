@@ -8,8 +8,8 @@
   <!--seo:start-->
   <title>加载失败</title>
   <!--seo:end-->
-  <link rel="stylesheet" href="/assets/style.css?v=0.9.14">
-  <script src="/assets/config.js?v=0.9.14"></script>
+  <link rel="stylesheet" href="/assets/style.css?v=0.9.15">
+  <script src="/assets/config.js?v=0.9.15"></script>
   <script>
     (function () {
       try {
@@ -70,6 +70,9 @@
       </div>
     </div>
   </footer>
+  <button class="back-to-top" id="back-to-top" type="button" aria-label="回到顶部" title="回到顶部" hidden>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>
+  </button>
   <script>
     (function () {
       function closeAll(except) {
@@ -95,6 +98,23 @@
       document.addEventListener('keydown', function (event) {
         if (event.key === 'Escape') closeAll(null);
       });
+    })();
+    (function () {
+      var button = document.getElementById('back-to-top');
+      if (!button) return;
+      var threshold = 360;
+      function sync() {
+        var top = window.scrollY || document.documentElement.scrollTop || 0;
+        button.hidden = top <= threshold;
+      }
+      window.addEventListener('scroll', sync, { passive: true });
+      window.addEventListener('resize', sync, { passive: true });
+      button.addEventListener('click', function () {
+        var reduce = false;
+        try { reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (err) { reduce = false; }
+        window.scrollTo({ top: 0, left: 0, behavior: reduce ? 'auto' : 'smooth' });
+      });
+      sync();
     })();
   </script>
 </body>

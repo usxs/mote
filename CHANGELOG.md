@@ -4,9 +4,26 @@ All notable changes to Mote are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project aims
 to use [Semantic Versioning](https://semver.org/).
 
-The latest release is **v0.9.14**. An English mirror is maintained in
+The latest release is **v0.9.15**. An English mirror is maintained in
 [CHANGELOG.en.md](CHANGELOG.en.md); both files are used to build bilingual
 GitHub Release notes.
+
+## [0.9.15] - 2026-12-19
+
+### Fixed
+
+- 后台管理页、初始化向导与登录页左上角的品牌标识改用后台上传的站点 Logo；保存站点设置后立即刷新，重新加载页面时也会优先复用本地缓存的 Logo 与站点图标。
+- 邮件模板中的站点 Logo 移除品牌色背景块，直接展示上传的 Logo，避免背景与 Logo 颜色相近时影响显示；未设置 Logo 时仍保留品牌色首字母标识。
+- 修复服务端渲染后首页侧栏的分类与标签筛选无法再次点击反选的问题。
+- 将界面示例站点名称统一改为「您的网站名」，不再出现「山茶小站」。
+
+### Added
+
+- 前台所有页面右下角新增回到顶部按钮，页面滚动超过 360px 后显示，回到顶部范围时隐藏，自动跟随主题并适配移动端安全区与减少动态效果偏好。
+
+### Changed
+
+- 提升前台与后台静态资源版本号到 `0.9.15`，避免浏览器继续使用旧资源。
 
 ## [0.9.14] - 2026-12-17
 

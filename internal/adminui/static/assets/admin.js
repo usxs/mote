@@ -6,13 +6,13 @@ import {
   formatNumber, formatDateTime, formatRelative, safeHref, isHttpUrl,
   setButtonBusy, statusBadge, initialOf, passkeySupported, passkeyErrorMessage,
   getPasskeyAssertion, credentialToJSON,
-} from './js/core.js?v=0.9.14';
-import { contentRoutes } from './js/content.js?v=0.9.14';
-import { navRoutes } from './js/nav.js?v=0.9.14';
-import { mobileRoutes } from './js/mobile.js?v=0.9.14';
-import { systemRoutes } from './js/system.js?v=0.9.14';
-import { insightRoutes } from './js/insight.js?v=0.9.14';
-import { menuRoutes } from './js/menu.js?v=0.9.14';
+} from './js/core.js?v=0.9.15';
+import { contentRoutes } from './js/content.js?v=0.9.15';
+import { navRoutes } from './js/nav.js?v=0.9.15';
+import { mobileRoutes } from './js/mobile.js?v=0.9.15';
+import { systemRoutes } from './js/system.js?v=0.9.15';
+import { insightRoutes } from './js/insight.js?v=0.9.15';
+import { menuRoutes } from './js/menu.js?v=0.9.15';
 
 /* ------------------------------------------------------------------ */
 /* Helpers                                                             */
@@ -72,6 +72,8 @@ function readCachedSite() {
     return {
       title: String(cached.title || ''),
       description: String(cached.description || ''),
+      logo: String(cached.logo || ''),
+      favicon: String(cached.favicon || ''),
       language: String(cached.language || ''),
     };
   } catch {
@@ -156,21 +158,36 @@ function applySiteBranding(site) {
   }
 }
 
+function paintBrandMark(mark, title, logo) {
+  if (!mark) return;
+  const label = String(title || '').trim() || '管理后台';
+  const value = String(logo || '').trim();
+  if (!value) {
+    mark.classList.remove('has-logo');
+    mark.textContent = initialOf(label);
+    return;
+  }
+  const img = document.createElement('img');
+  img.src = value;
+  img.alt = '';
+  img.decoding = 'async';
+  img.addEventListener('error', () => {
+    mark.classList.remove('has-logo');
+    mark.replaceChildren(document.createTextNode(initialOf(label)));
+  });
+  mark.classList.add('has-logo');
+  mark.replaceChildren(img);
+}
+
+function brandMarkNode() {
+  const mark = h('span', { class: 'brand-mark', 'aria-hidden': 'true' });
+  paintBrandMark(mark, brandTitle(), state.siteLogo || readCachedSite().logo || '');
+  return mark;
+}
+
 function paintAdminBrand(title, logo) {
-  const marks = document.querySelectorAll('.brand-mark');
-  for (const mark of marks) {
-    if (logo) {
-      const img = document.createElement('img');
-      img.src = logo;
-      img.alt = '';
-      img.decoding = 'async';
-      img.addEventListener('error', () => {
-        mark.replaceChildren(document.createTextNode(initialOf(title)));
-      });
-      mark.replaceChildren(img);
-    } else {
-      mark.textContent = initialOf(title);
-    }
+  for (const mark of document.querySelectorAll('.brand-mark')) {
+    paintBrandMark(mark, title, logo);
   }
   for (const name of document.querySelectorAll('.brand-name')) {
     name.textContent = title;
@@ -231,7 +248,7 @@ function loginPath() {
 function authBrandPanel(subtitle) {
   return h('section', { class: 'auth-brand' },
     h('a', { class: 'brand brand-large', href: loginPath() },
-      h('span', { class: 'brand-mark', 'aria-hidden': 'true' }, initialOf(brandLabel())),
+      brandMarkNode(),
       h('span', { class: 'brand-copy' },
         h('strong', { class: 'brand-name' }, brandLabel()),
         h('span', { class: 'brand-sub' }, subtitle))),
@@ -555,7 +572,7 @@ function setupPageShell(body) {
   return h('div', { class: 'setup-page' },
     h('header', { class: 'setup-header' },
       h('a', { class: 'brand', href: loginPath() },
-        h('span', { class: 'brand-mark', 'aria-hidden': 'true' }, initialOf(brandLabel())),
+        brandMarkNode(),
         h('span', { class: 'brand-copy' },
           h('strong', { class: 'brand-name' }, brandLabel()),
           h('span', { class: 'brand-sub' }, '初始化向导'))),
@@ -1087,7 +1104,7 @@ function renderShell() {
   const sidebar = h('aside', { class: 'sidebar', id: 'admin-sidebar', 'aria-label': '管理导航' },
     h('div', { class: 'sidebar-head' },
       h('a', { class: 'brand', href: '#/dashboard' },
-        h('span', { class: 'brand-mark', 'aria-hidden': 'true' }, initialOf(brandLabel())),
+        brandMarkNode(),
         h('span', { class: 'brand-copy' },
           h('strong', { class: 'brand-name' }, brandLabel()),
           h('span', { class: 'brand-sub' }, '管理后台')))),
@@ -1482,6 +1499,12 @@ async function boot() {
   window.addEventListener('hashchange', onHashChange);
   window.addEventListener('mote:modules-changed', () => {
     if (state.me && shell) renderShell();
+  });
+  window.addEventListener('mote:site-updated', (event) => {
+    const site = event && event.detail;
+    if (site && typeof site === 'object' && String(site.title || '').trim()) {
+      applySiteBranding(site);
+    }
   });
   document.addEventListener('click', onSkipLinkClick);
   await setAdminLanguage(initialAdminLanguage());

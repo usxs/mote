@@ -4,7 +4,24 @@ All notable changes to Mote are documented here. This file mirrors
 [CHANGELOG.md](CHANGELOG.md); release notes are generated from both files so
 every GitHub Release is bilingual.
 
-The latest release is **v0.9.14**.
+The latest release is **v0.9.15**.
+
+## [0.9.15] - 2026-12-19
+
+### Fixed
+
+- The brand mark at the top-left of the admin, setup wizard, and login views now uses the uploaded site logo; saving site settings refreshes it immediately, and cached logo and favicon values are reused on reload.
+- Email template logos no longer sit on a brand-coloured backing cell, so logos with a similar colour remain visible; the initial-letter mark stays as the fallback when no logo is set.
+- Category and tag filters in the server-rendered home sidebar can be clicked again to deselect them and return to the previous page.
+- Placeholder sample site names now read "Your Site Name" / "您的网站名" instead of "山茶小站".
+
+### Added
+
+- Added a themed back-to-top button to every public page in the bottom-right corner; it appears after scrolling 360px, hides near the top, and respects reduced-motion preferences and mobile safe areas.
+
+### Changed
+
+- Bumped frontend and admin static asset versions to `0.9.15` so browsers do not keep using cached assets.
 
 ## [0.9.14] - 2026-12-17
 

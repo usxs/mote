@@ -99,6 +99,7 @@ func TestNavArchiveAndLinksSSR(t *testing.T) {
 		`data-friend-apply`,
 		`data-friend-form`,
 		`id="link-name"`,
+		`placeholder="例如：您的网站名"`,
 		`id="link-url"`,
 		`data-friend-submit`,
 		`href="/links"`,

@@ -1512,6 +1512,52 @@
     });
   }
 
+  // Filters are server-rendered pages now, so clicking an active category or
+  // tag link must still deselect it and return to the page the filter was
+  // opened from (the old SPA handler is no longer active).
+  function setupFilterLinks() {
+    var returnKey = 'mote.filter.return';
+    function isFilterPath(pathname) {
+      return pathname.indexOf('/category/') === 0 || pathname.indexOf('/tag/') === 0;
+    }
+    function filterReturnPath(value) {
+      if (typeof value !== 'string' || value.charAt(0) !== '/' || value.charAt(1) === '/' || value.charAt(1) === '\\') return '/';
+      try {
+        var url = new URL(value, location.origin);
+        if (url.origin !== location.origin || isFilterPath(url.pathname)) return '/';
+        return url.pathname + url.search + url.hash;
+      } catch (err) {
+        return '/';
+      }
+    }
+    document.addEventListener('click', function (event) {
+      if (event.defaultPrevented || event.button !== 0) return;
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      var anchor = event.target && event.target.closest ? event.target.closest('a.category-link, a.tag-cloud-link') : null;
+      if (!anchor || (anchor.target && anchor.target !== '_self') || anchor.hasAttribute('download')) return;
+      var href = anchor.getAttribute('href');
+      if (!href || href.charAt(0) === '#') return;
+      var target;
+      try {
+        target = new URL(anchor.href, location.href);
+      } catch (err) {
+        return;
+      }
+      if (target.origin !== location.origin || !isFilterPath(target.pathname)) return;
+      if (anchor.classList.contains('is-active')) {
+        var returnPath = '';
+        try { returnPath = sessionStorage.getItem(returnKey) || ''; } catch (errStore) { returnPath = ''; }
+        try { sessionStorage.removeItem(returnKey); } catch (errStore2) { /* 忽略 */ }
+        event.preventDefault();
+        location.assign(filterReturnPath(returnPath));
+        return;
+      }
+      if (!isFilterPath(location.pathname)) {
+        try { sessionStorage.setItem(returnKey, location.pathname + location.search); } catch (errStore3) { /* 忽略 */ }
+      }
+    });
+  }
+
   /* ---------- 通用 UI ---------- */
 
   function pageHead(options) {
@@ -2690,6 +2736,29 @@
     updateHeaderState();
     window.addEventListener('scroll', requestScrollFrame, { passive: true });
     window.addEventListener('resize', onHeroResize, { passive: true });
+  }
+
+  function setupBackToTop() {
+    var button = document.getElementById('back-to-top');
+    if (!button) return;
+    var threshold = 360;
+    var ticking = false;
+    function sync() {
+      ticking = false;
+      var top = window.scrollY || document.documentElement.scrollTop || 0;
+      button.hidden = top <= threshold;
+    }
+    function requestSync() {
+      if (ticking) return;
+      ticking = true;
+      window.requestAnimationFrame(sync);
+    }
+    window.addEventListener('scroll', requestSync, { passive: true });
+    window.addEventListener('resize', requestSync, { passive: true });
+    button.addEventListener('click', function () {
+      window.scrollTo({ top: 0, left: 0, behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
+    });
+    sync();
   }
 
   // The server renders the hero once for first-paint crawlers and no-JS
@@ -4757,7 +4826,7 @@
       nameInput.type = 'text';
       nameInput.maxLength = 80;
       nameInput.autocomplete = 'organization';
-      nameInput.placeholder = '例如：山茶小站';
+      nameInput.placeholder = '例如：您的网站名';
       var nameError = el('p', 'form-error');
       nameError.setAttribute('aria-live', 'polite');
       nameField.append(nameLabel, nameInput, nameError);
@@ -5736,6 +5805,8 @@
     setupTheme();
     setupMenu();
     setupScrollEffects();
+    setupFilterLinks();
+    setupBackToTop();
     initServerHero();
     window.addEventListener('online', function () {
       clearOffline();
