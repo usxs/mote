@@ -19,10 +19,11 @@ import (
 	"net/url"
 	"os"
 	"path"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/usxs/mote/internal/mediapath"
 )
 
 const (
@@ -200,12 +201,10 @@ func (s *Server) faviconSourceFor(raw string) faviconSource {
 		}
 		clean := path.Clean("/" + strings.TrimPrefix(u.Path, "/"))
 		if strings.HasPrefix(clean, "/media/") {
-			name := strings.TrimPrefix(clean, "/media/")
-			if name == "" || strings.Contains(name, "/") || strings.HasPrefix(name, ".") ||
-				path.Clean(name) != name || strings.Contains(name, "..") {
+			dest, ok := mediapath.Resolve(s.uploads, clean)
+			if !ok {
 				return faviconSource{kind: faviconSourceDefault, key: defaultFaviconKey}
 			}
-			dest := filepath.Join(s.uploads, name)
 			info, err := os.Stat(dest)
 			if err != nil || !info.Mode().IsRegular() {
 				return faviconSource{kind: faviconSourceDefault, key: defaultFaviconKey}

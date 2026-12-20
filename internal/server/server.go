@@ -19,6 +19,7 @@ import (
 
 	"github.com/usxs/mote/internal/autobackup"
 	"github.com/usxs/mote/internal/config"
+	"github.com/usxs/mote/internal/notify"
 	"github.com/usxs/mote/internal/renderassets"
 	"github.com/usxs/mote/internal/store"
 	"github.com/usxs/mote/internal/theme"
@@ -30,13 +31,23 @@ const sessionCookieName = "mote_session"
 
 // Options wires the server to its dependencies.
 type Options struct {
-	Config     *config.Config
-	Store      *store.Store
-	AdminFS    fs.FS
-	FrontendFS fs.FS
-	OpenAPI    []byte
-	Updater    *update.Checker
-	SetupToken string
+	Config        *config.Config
+	Store         *store.Store
+	AdminFS       fs.FS
+	FrontendFS    fs.FS
+	OpenAPI       []byte
+	Updater       *update.Checker
+	SetupToken    string
+	RestoreNotice *RestoreNotice
+}
+
+// RestoreNotice describes a pending backup restore applied during startup. It
+// is used to emit the backup.recovered webhook once the server is running.
+type RestoreNotice struct {
+	Database        string
+	AppVersion      string
+	BackupCreatedAt int64
+	PreviousDataDir string
 }
 
 // Server is the HTTP application.
@@ -54,22 +65,25 @@ type Server struct {
 	setupTok         string
 	demo             bool
 
-	challenges       *challengeStore
-	captchas         map[string]captchaEntry
-	probeMu          sync.Mutex
-	probeCache       *probeCacheEntry
-	snapshotMu       sync.Mutex
-	snapshotCache    []byte
-	snapshotAt       time.Time
-	loginLimiter     *rateLimiter
-	commentLimiter   *rateLimiter
-	likeLimiter      *rateLimiter
-	linkLimiter      *rateLimiter
-	unlockLimiter    *rateLimiter
-	setupLimiter     *rateLimiter
-	adminPathLimiter *rateLimiter
-	setupMu          sync.Mutex
-	startedAt        time.Time
+	challenges         *challengeStore
+	captchas           map[string]captchaEntry
+	probeMu            sync.Mutex
+	probeCache         *probeCacheEntry
+	snapshotMu         sync.Mutex
+	snapshotCache      []byte
+	snapshotAt         time.Time
+	loginLimiter       *rateLimiter
+	commentLimiter     *rateLimiter
+	commentLimitMu     sync.Mutex
+	commentLimitPerMin float64
+	commentLimitBurst  float64
+	likeLimiter        *rateLimiter
+	linkLimiter        *rateLimiter
+	unlockLimiter      *rateLimiter
+	setupLimiter       *rateLimiter
+	adminPathLimiter   *rateLimiter
+	setupMu            sync.Mutex
+	startedAt          time.Time
 
 	themes *theme.Manager
 
@@ -79,6 +93,30 @@ type Server struct {
 
 	autoBackupMu  sync.Mutex
 	autoBackupMgr *autobackup.Manager
+
+	recycleCleanupMu     sync.Mutex
+	recycleCleanupCancel context.CancelFunc
+	recycleCleanupWG     sync.WaitGroup
+
+	newsletterLimiter  *rateLimiter
+	newsletterSecretMu sync.Mutex
+	newsletterDelay    time.Duration
+	newsletterSendMail func(context.Context, notify.Config, notify.Message) error
+	newsletterWake     chan struct{}
+	newsletterCancel   context.CancelFunc
+
+	webhookWake      chan struct{}
+	webhookCancel    context.CancelFunc
+	webhookWG        sync.WaitGroup
+	webhookRetryBase time.Duration
+
+	indexNowWake       chan struct{}
+	indexNowCancel     context.CancelFunc
+	indexNowHTTPClient *http.Client
+	batch2WG           sync.WaitGroup
+	linkCheckMu        sync.Mutex
+	linkCheckCancel    context.CancelFunc
+	linkCheckWG        sync.WaitGroup
 
 	umamiMu    sync.Mutex
 	umamiCache *umamiCacheEntry
@@ -109,28 +147,31 @@ func New(opt Options) (*Server, error) {
 		retired[config.DefaultAdminPath] = struct{}{}
 	}
 	s := &Server{
-		cfg:              opt.Config,
-		st:               opt.Store,
-		uploads:          opt.Config.UploadsDir(),
-		adminFS:          opt.AdminFS,
-		adminPath:        adminPath,
-		retiredAdminPath: retired,
-		frontend:         opt.FrontendFS,
-		openapi:          opt.OpenAPI,
-		updater:          opt.Updater,
-		setupTok:         strings.TrimSpace(opt.SetupToken),
-		demo:             opt.Config.Demo,
-		challenges:       newChallengeStore(),
-		captchas:         make(map[string]captchaEntry),
-		loginLimiter:     newRateLimiter(10, 10),
-		commentLimiter:   newRateLimiter(20, 5),
-		likeLimiter:      newRateLimiter(120, 30),
-		linkLimiter:      newRateLimiter(10, 5),
-		unlockLimiter:    newRateLimiter(8, 4),
-		setupLimiter:     newRateLimiter(30, 10),
-		adminPathLimiter: newRateLimiter(20, 20),
-		startedAt:        time.Now(),
-		themes:           theme.NewManager(opt.Config.ThemesDir()),
+		cfg:               opt.Config,
+		st:                opt.Store,
+		uploads:           opt.Config.UploadsDir(),
+		adminFS:           opt.AdminFS,
+		adminPath:         adminPath,
+		retiredAdminPath:  retired,
+		frontend:          opt.FrontendFS,
+		openapi:           opt.OpenAPI,
+		updater:           opt.Updater,
+		setupTok:          strings.TrimSpace(opt.SetupToken),
+		demo:              opt.Config.Demo,
+		challenges:        newChallengeStore(),
+		captchas:          make(map[string]captchaEntry),
+		loginLimiter:      newRateLimiter(10, 10),
+		commentLimiter:    newRateLimiter(20, 5),
+		likeLimiter:       newRateLimiter(120, 30),
+		linkLimiter:       newRateLimiter(10, 5),
+		unlockLimiter:     newRateLimiter(8, 4),
+		setupLimiter:      newRateLimiter(30, 10),
+		adminPathLimiter:  newRateLimiter(20, 20),
+		newsletterLimiter: newRateLimiter(6, 3),
+		newsletterDelay:   newsletterDefaultDelay,
+		webhookRetryBase:  defaultWebhookRetryBase,
+		startedAt:         time.Now(),
+		themes:            theme.NewManager(opt.Config.ThemesDir()),
 	}
 	if err := os.MkdirAll(s.uploads, 0o755); err != nil {
 		return nil, fmt.Errorf("create uploads dir: %w", err)
@@ -138,16 +179,59 @@ func New(opt Options) (*Server, error) {
 	s.ensureNotificationTemplates(context.Background())
 	s.handler = s.buildHandler(adminPath)
 	if opt.Store != nil {
-		s.syncMonitorScheduler()
-		s.syncAutoBackup()
+		s.startBackgroundWorkers()
+	}
+	if s.st != nil && opt.RestoreNotice != nil {
+		s.dispatchBackupRecovered(map[string]any{
+			"database":          opt.RestoreNotice.Database,
+			"app_version":       opt.RestoreNotice.AppVersion,
+			"backup_created_at": opt.RestoreNotice.BackupCreatedAt,
+			"previous_data_dir": opt.RestoreNotice.PreviousDataDir,
+		})
 	}
 	return s, nil
 }
 
-// Close stops background workers. It is safe to call more than once.
-func (s *Server) Close() {
+// startBackgroundWorkers starts every database-backed worker. Callers must
+// stop any previous generation first (see stopBackgroundWorkers).
+func (s *Server) startBackgroundWorkers() {
+	s.syncMonitorScheduler()
+	s.syncAutoBackup()
+	s.startRecycleCleanup()
+	s.startWebhookWorkers()
+	s.startIndexNowWorker()
+	s.startNewsletterWorker()
+	s.startLinkCheckWorker()
+}
+
+// stopBackgroundWorkers stops all workers and waits for in-flight work before
+// the store is closed or swapped.
+// restartBatch2Workers stops and restarts the integration workers so module
+// switches take effect immediately without a process restart.
+func (s *Server) restartBatch2Workers() {
+	s.stopWebhookWorkers()
+	s.stopIndexNowWorker()
+	s.stopNewsletterWorker()
+	s.batch2WG.Wait()
+	s.startWebhookWorkers()
+	s.startIndexNowWorker()
+	s.startNewsletterWorker()
+}
+
+func (s *Server) stopBackgroundWorkers() {
+	s.stopRecycleCleanup()
 	s.stopAutoBackup()
 	s.stopMonitorScheduler()
+	s.stopWebhookWorkers()
+	s.stopIndexNowWorker()
+	s.stopNewsletterWorker()
+	s.stopLinkCheckWorker()
+	s.batch2WG.Wait()
+}
+
+// Close stops background workers. It is safe to call more than once.
+func (s *Server) Close() {
+	s.stopBackgroundWorkers()
 }
 
 // ServeHTTP implements http.Handler.
@@ -299,6 +383,21 @@ func (s *Server) buildHandler(adminPath string) http.Handler {
 	mux.HandleFunc("PUT /api/admin/pages/{id}", s.requireAuth(s.handleAdminUpdatePage, true))
 	mux.HandleFunc("DELETE /api/admin/pages/{id}", s.requireAuth(s.handleAdminDeletePage, true))
 
+	mux.HandleFunc("GET /api/admin/posts/{id}/revisions", s.requireAuth(s.handleAdminListPostRevisions, false))
+	mux.HandleFunc("GET /api/admin/pages/{id}/revisions", s.requireAuth(s.handleAdminListPageRevisions, false))
+	mux.HandleFunc("GET /api/admin/revisions/{id}", s.requireAuth(s.handleAdminGetRevision, false))
+	mux.HandleFunc("POST /api/admin/revisions/{id}/restore", s.requireAuth(s.handleAdminRestoreRevision, true))
+	mux.HandleFunc("GET /api/admin/topics", s.requireAuth(s.handleAdminListTopics, false))
+	mux.HandleFunc("POST /api/admin/topics", s.requireAuth(s.handleAdminCreateTopic, true))
+	mux.HandleFunc("PUT /api/admin/topics/{id}", s.requireAuth(s.handleAdminUpdateTopic, true))
+	mux.HandleFunc("DELETE /api/admin/topics/{id}", s.requireAuth(s.handleAdminDeleteTopic, true))
+	mux.HandleFunc("PATCH /api/admin/media/{id}/alt", s.requireAuth(s.handleAdminUpdateMediaAlt, true))
+	mux.HandleFunc("GET /api/admin/link-checks", s.requireAuth(s.handleAdminGetLinkChecks, false))
+	mux.HandleFunc("POST /api/admin/link-checks/run", s.requireAuth(s.handleAdminRunLinkChecks, true))
+	mux.HandleFunc("GET /api/v1/topics", s.handlePublicTopics)
+	mux.HandleFunc("GET /api/v1/topics/{slug}", s.handlePublicTopic)
+	mux.HandleFunc("GET /api/v1/posts/{slug}/related", s.handlePublicRelatedPosts)
+
 	mux.HandleFunc("GET /api/admin/nav", s.requireAuth(s.handleAdminNav, false))
 	mux.HandleFunc("POST /api/admin/nav/groups", s.requireAuth(s.handleAdminCreateNavGroup, true))
 	mux.HandleFunc("PUT /api/admin/nav/groups/{id}", s.requireAuth(s.handleAdminUpdateNavGroup, true))
@@ -321,6 +420,11 @@ func (s *Server) buildHandler(adminPath string) http.Handler {
 	mux.HandleFunc("GET /api/admin/media", s.requireAuth(s.handleAdminListMedia, false))
 	mux.HandleFunc("POST /api/admin/media", s.requireAuth(s.handleAdminUploadMedia, true))
 	mux.HandleFunc("DELETE /api/admin/media/{id}", s.requireAuth(s.handleAdminDeleteMedia, true))
+	mux.HandleFunc("GET /api/admin/media/groups", s.requireAuth(s.handleAdminListMediaGroups, false))
+	mux.HandleFunc("POST /api/admin/media/groups", s.requireAuth(s.handleAdminCreateMediaGroup, true))
+	mux.HandleFunc("PUT /api/admin/media/groups/{id}", s.requireAuth(s.handleAdminUpdateMediaGroup, true))
+	mux.HandleFunc("DELETE /api/admin/media/groups/{id}", s.requireAuth(s.handleAdminDeleteMediaGroup, true))
+	mux.HandleFunc("POST /api/admin/media/move", s.requireAuth(s.handleAdminMoveMedia, true))
 
 	mux.HandleFunc("GET /api/admin/menu", s.requireAuth(s.handleAdminMenu, false))
 	mux.HandleFunc("PUT /api/admin/menu", s.requireAuth(s.handleAdminMenu, true))
@@ -328,7 +432,18 @@ func (s *Server) buildHandler(adminPath string) http.Handler {
 	mux.HandleFunc("GET /api/admin/settings", s.requireAuth(s.handleAdminGetSettings, false))
 	mux.HandleFunc("PUT /api/admin/settings", s.requireAuth(s.handleAdminSaveSettings, true))
 	mux.HandleFunc("GET /api/admin/backup", s.requireAuth(s.handleAdminBackup, true))
+	mux.HandleFunc("POST /api/admin/backup", s.requireAuth(s.handleAdminBackupDownload, true))
 	mux.HandleFunc("POST /api/admin/restore", s.requireAuth(s.handleAdminRestore, true))
+	mux.HandleFunc("POST /api/admin/restore/local", s.requireAuth(s.handleAdminRestoreLocal, true))
+	mux.HandleFunc("POST /api/admin/restore/url", s.requireAuth(s.handleAdminRestoreURL, true))
+	mux.HandleFunc("GET /api/admin/recycle", s.requireAuth(s.handleAdminListRecycle, false))
+	mux.HandleFunc("POST /api/admin/recycle/bulk", s.requireAuth(s.handleAdminBulkRecycle, true))
+	mux.HandleFunc("POST /api/admin/recycle/clear", s.requireAuth(s.handleAdminClearRecycle, true))
+	mux.HandleFunc("GET /api/admin/redirects", s.requireAuth(s.handleAdminListRedirects, false))
+	mux.HandleFunc("POST /api/admin/redirects", s.requireAuth(s.handleAdminCreateRedirect, true))
+	mux.HandleFunc("GET /api/admin/redirects/{id}", s.requireAuth(s.handleAdminGetRedirect, false))
+	mux.HandleFunc("PUT /api/admin/redirects/{id}", s.requireAuth(s.handleAdminUpdateRedirect, true))
+	mux.HandleFunc("DELETE /api/admin/redirects/{id}", s.requireAuth(s.handleAdminDeleteRedirect, true))
 	mux.HandleFunc("GET /api/admin/auto-backup", s.requireAuth(s.handleAdminGetAutoBackup, true))
 	mux.HandleFunc("PUT /api/admin/auto-backup", s.requireAuth(s.handleAdminSaveAutoBackup, true))
 	mux.HandleFunc("POST /api/admin/auto-backup/test", s.requireAuth(s.handleAdminTestAutoBackup, true))
@@ -371,6 +486,45 @@ func (s *Server) buildHandler(adminPath string) http.Handler {
 
 	mux.HandleFunc("GET /api/admin/security/admin-path", s.requireAuth(s.handleAdminPathGet, false))
 	mux.HandleFunc("PUT /api/admin/security/admin-path", s.requireAuth(s.handleAdminPathUpdate, true))
+
+	// Batch 2: public newsletter endpoints, IndexNow and admin features.
+	mux.HandleFunc("POST /api/v1/newsletter/subscribe", s.requireModule("newsletter", s.handleNewsletterSubscribe))
+	mux.HandleFunc("GET /newsletter/confirm", s.requireModule("newsletter", s.handleNewsletterConfirmLanding))
+	mux.HandleFunc("POST /api/v1/newsletter/confirm", s.requireModule("newsletter", s.handleNewsletterConfirm))
+	mux.HandleFunc("/newsletter/unsubscribe", s.requireModule("newsletter", s.handleNewsletterUnsubscribePage))
+
+	mux.HandleFunc("GET /api/admin/indexnow", s.requireAuth(s.requireModule("indexnow", s.handleAdminGetIndexNow), false))
+	mux.HandleFunc("PUT /api/admin/indexnow", s.requireAuth(s.requireModule("indexnow", s.handleAdminSaveIndexNow), true))
+	mux.HandleFunc("POST /api/admin/indexnow/regenerate", s.requireAuth(s.requireModule("indexnow", s.handleAdminRegenerateIndexNowKey), true))
+	mux.HandleFunc("POST /api/admin/indexnow/submit", s.requireAuth(s.requireModule("indexnow", s.handleAdminSubmitIndexNow), true))
+
+	mux.HandleFunc("GET /api/admin/webhooks", s.requireAuth(s.requireModule("webhooks", s.handleAdminListWebhooks), false))
+	mux.HandleFunc("POST /api/admin/webhooks", s.requireAuth(s.requireModule("webhooks", s.handleAdminCreateWebhook), true))
+	mux.HandleFunc("PUT /api/admin/webhooks/{id}", s.requireAuth(s.requireModule("webhooks", s.handleAdminUpdateWebhook), true))
+	mux.HandleFunc("DELETE /api/admin/webhooks/{id}", s.requireAuth(s.requireModule("webhooks", s.handleAdminDeleteWebhook), true))
+	mux.HandleFunc("POST /api/admin/webhooks/{id}/toggle", s.requireAuth(s.requireModule("webhooks", s.handleAdminToggleWebhook), true))
+	mux.HandleFunc("POST /api/admin/webhooks/{id}/test", s.requireAuth(s.requireModule("webhooks", s.handleAdminTestWebhook), true))
+	mux.HandleFunc("GET /api/admin/webhooks/{id}/deliveries", s.requireAuth(s.requireModule("webhooks", s.handleAdminListWebhookDeliveries), false))
+	mux.HandleFunc("GET /api/admin/webhook-settings", s.requireAuth(s.requireModule("webhooks", s.handleAdminWebhookSettings), false))
+	mux.HandleFunc("PUT /api/admin/webhook-settings", s.requireAuth(s.requireModule("webhooks", s.handleAdminWebhookSettings), true))
+
+	mux.HandleFunc("GET /api/admin/content/export", s.requireAuth(s.handleAdminExport, false))
+	mux.HandleFunc("POST /api/admin/content/import", s.requireAuth(s.handleAdminImport, true))
+
+	mux.HandleFunc("GET /api/admin/newsletter/subscribers", s.requireAuth(s.requireModule("newsletter", s.handleAdminNewsletterSubscribers), false))
+	mux.HandleFunc("GET /api/admin/newsletter/subscribers/export", s.requireAuth(s.requireModule("newsletter", s.handleAdminNewsletterExport), false))
+	mux.HandleFunc("DELETE /api/admin/newsletter/subscribers/{id}", s.requireAuth(s.requireModule("newsletter", s.handleAdminDeleteNewsletterSubscriber), true))
+	mux.HandleFunc("GET /api/admin/newsletter/stats", s.requireAuth(s.requireModule("newsletter", s.handleAdminNewsletterStats), false))
+	mux.HandleFunc("GET /api/admin/newsletter/campaigns", s.requireAuth(s.requireModule("newsletter", s.handleAdminListNewsletterCampaigns), false))
+	mux.HandleFunc("POST /api/admin/newsletter/campaigns", s.requireAuth(s.requireModule("newsletter", s.handleAdminCreateNewsletterCampaign), true))
+	mux.HandleFunc("GET /api/admin/newsletter/campaigns/{id}", s.requireAuth(s.requireModule("newsletter", s.handleAdminGetNewsletterCampaign), false))
+	mux.HandleFunc("PUT /api/admin/newsletter/campaigns/{id}", s.requireAuth(s.requireModule("newsletter", s.handleAdminUpdateNewsletterCampaign), true))
+	mux.HandleFunc("DELETE /api/admin/newsletter/campaigns/{id}", s.requireAuth(s.requireModule("newsletter", s.handleAdminDeleteNewsletterCampaign), true))
+	mux.HandleFunc("POST /api/admin/newsletter/campaigns/{id}/preview", s.requireAuth(s.requireModule("newsletter", s.handleAdminPreviewNewsletterCampaign), true))
+	mux.HandleFunc("POST /api/admin/newsletter/campaigns/{id}/test", s.requireAuth(s.requireModule("newsletter", s.handleAdminTestNewsletterCampaign), true))
+	mux.HandleFunc("POST /api/admin/newsletter/campaigns/{id}/send", s.requireAuth(s.requireModule("newsletter", s.handleAdminSendNewsletterCampaign), true))
+	mux.HandleFunc("POST /api/admin/newsletter/campaigns/{id}/retry", s.requireAuth(s.requireModule("newsletter", s.handleAdminRetryNewsletterCampaign), true))
+	mux.HandleFunc("GET /api/admin/newsletter/campaigns/{id}/deliveries", s.requireAuth(s.requireModule("newsletter", s.handleAdminNewsletterCampaignDeliveries), false))
 
 	// Embedded admin console, uploaded media and public frontend. Both forms of
 	// the mount path serve the console directly; no redirect is involved.
@@ -499,10 +653,16 @@ func (s *Server) demoRestricted(r *http.Request) bool {
 	// The auto-backup status endpoint is the one exception: the admin UI shows
 	// its settings read-only on demo sites, and the handler scrubs remote
 	// credentials and local file lists before responding.
-	if p == "/api/admin/backup" || p == "/api/admin/restore" ||
+	if p == "/api/admin/backup" || hasRoutePrefix(p, "/api/admin/restore") ||
 		(hasRoutePrefix(p, "/api/admin/auto-backup") && !(r.Method == http.MethodGet && p == "/api/admin/auto-backup")) ||
 		hasRoutePrefix(p, "/api/admin/notify") ||
 		hasRoutePrefix(p, "/api/admin/notification-templates") ||
+		hasRoutePrefix(p, "/api/admin/newsletter/campaigns") && r.Method != http.MethodGet ||
+		hasRoutePrefix(p, "/api/admin/newsletter/subscribers") && (r.Method != http.MethodGet || p == "/api/admin/newsletter/subscribers/export") ||
+		(hasRoutePrefix(p, "/api/admin/webhooks") || hasRoutePrefix(p, "/api/admin/webhook-settings")) && r.Method != http.MethodGet ||
+		hasRoutePrefix(p, "/api/admin/indexnow") ||
+		hasRoutePrefix(p, "/api/admin/link-checks") && r.Method != http.MethodGet ||
+		hasRoutePrefix(p, "/api/admin/content") ||
 		hasRoutePrefix(p, "/api/admin/api-keys") ||
 		hasRoutePrefix(p, "/api/admin/mobile") ||
 		hasRoutePrefix(p, "/api/auth/sessions") {
@@ -580,10 +740,9 @@ func (s *Server) configSnapshot() config.Config {
 }
 
 func (s *Server) setStore(st *store.Store) {
-	// Stop background workers against the old database before it is closed,
-	// then restart them against the new one.
-	s.stopAutoBackup()
-	s.stopMonitorScheduler()
+	// Stop every background worker against the old database before it is
+	// closed, then start a fresh generation against the new one.
+	s.stopBackgroundWorkers()
 	s.mu.Lock()
 	old := s.st
 	s.st = st
@@ -592,8 +751,7 @@ func (s *Server) setStore(st *store.Store) {
 		_ = old.Close()
 	}
 	if st != nil {
-		s.syncMonitorScheduler()
-		s.syncAutoBackup()
+		s.startBackgroundWorkers()
 	}
 }
 
@@ -635,7 +793,7 @@ func (s *Server) serveAdminIndex(w http.ResponseWriter) {
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Content-Security-Policy",
-		"default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; font-src 'self' data:; frame-ancestors 'none'")
+		"default-src 'self'; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; font-src 'self' data:; frame-ancestors 'none'")
 	w.Header().Set("Cache-Control", "no-store")
 	_, _ = w.Write(renderAdminIndex(data, s.adminPathNow()))
 }
@@ -704,7 +862,7 @@ func (s *Server) handleAdminStatic(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", contentTypeFor(rel))
 	w.Header().Set("Content-Security-Policy",
-		"default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; font-src 'self' data:; frame-ancestors 'none'")
+		"default-src 'self'; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; font-src 'self' data:; frame-ancestors 'none'")
 	if rel == "index.html" {
 		data = renderAdminIndex(data, adminPath)
 		w.Header().Set("Cache-Control", "no-store")
@@ -730,7 +888,7 @@ func isFrontendDocumentPath(p string) bool {
 	case "/", "/moments", "/nav", "/archive", "/search", "/probe", "/detection", "/links":
 		return true
 	}
-	for _, prefix := range []string{"/post/", "/page/", "/tag/", "/category/"} {
+	for _, prefix := range []string{"/post/", "/page/", "/tag/", "/category/", "/topic/"} {
 		if strings.HasPrefix(p, prefix) {
 			return true
 		}
@@ -767,6 +925,22 @@ func (s *Server) handleFrontend(w http.ResponseWriter, r *http.Request) {
 	if !cfg.Initialized {
 		http.Redirect(w, r, "/setup", http.StatusFound)
 		return
+	}
+	if s.handleIndexNowKeyFile(w, r) {
+		return
+	}
+	if r.Method == http.MethodGet || r.Method == http.MethodHead {
+		if target := s.resolvePublicRedirect(r); target != "" {
+			if q := r.URL.RawQuery; q != "" {
+				if strings.Contains(target, "?") {
+					target += "&" + q
+				} else {
+					target += "?" + q
+				}
+			}
+			http.Redirect(w, r, target, http.StatusMovedPermanently)
+			return
+		}
 	}
 	switch {
 	case r.URL.Path == "/links" && !s.moduleEnabled("links"):

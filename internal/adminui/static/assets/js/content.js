@@ -2,11 +2,11 @@
 
 import {
   api, h, svgIcon, button, linkButton, field, setFieldError, checkboxField,
-  toast, confirmDialog, formModal, openModal, emptyState, pagination, formatDate,
-  formatDateTime, formatNumber, statusBadge, statusLabel, setButtonBusy, flashButtonSuccess,
+  toast, confirmDialog, formModal, openModal, emptyState, errorState, loadingState, pagination, formatDate,
+  textInput, formatDateTime, formatNumber, statusBadge, statusLabel, setButtonBusy, flashButtonSuccess,
   tsToLocalInput, localInputToTs, errorBox, isHttpUrl, labelTable, truncate,
-} from './core.js?v=0.9.15';
-import { openMediaLightbox } from './system.js?v=0.9.15';
+} from './core.js?v=1.0.0';
+import { openMediaLightbox } from './system.js?v=1.0.0';
 
 /* ------------------------------------------------------------------ */
 /* Local helpers                                                       */
@@ -68,6 +68,167 @@ function parseTags(value) {
 }
 
 /* ------------------------------------------------------------------ */
+/* 修订历史与本地草稿                                                  */
+/* ------------------------------------------------------------------ */
+
+function readLocalDraft(key) {
+  if (!key) return null;
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return null;
+    const draft = JSON.parse(raw);
+    if (!draft || typeof draft !== 'object' || !draft.saved_at) return null;
+    return draft;
+  } catch (err) {
+    return null;
+  }
+}
+
+function writeLocalDraft(key, snapshot) {
+  if (!key) return 0;
+  const savedAt = Math.floor(Date.now() / 1000);
+  try {
+    localStorage.setItem(key, JSON.stringify({ version: 1, saved_at: savedAt, ...snapshot }));
+    return savedAt;
+  } catch (err) {
+    return 0;
+  }
+}
+
+function clearLocalDraft(key) {
+  if (!key) return;
+  try { localStorage.removeItem(key); } catch (err) { /* localStorage unavailable */ }
+}
+
+function selectedIDs(select) {
+  if (!select) return [];
+  return Array.from(select.selectedOptions || [])
+    .map((option) => Number(option.value))
+    .filter((value) => Number.isFinite(value) && value > 0);
+}
+
+function selectIDs(select, values) {
+  if (!select) return;
+  const wanted = new Set((Array.isArray(values) ? values : []).map((value) => Number(value)));
+  Array.from(select.options || []).forEach((option) => {
+    option.selected = wanted.has(Number(option.value));
+  });
+}
+
+function draftBanner(slot) {
+  const text = h('span', {});
+  let restoreHandler = () => {};
+  let discardHandler = () => {};
+  const restoreBtn = button('恢复草稿', {
+    variant: 'secondary', size: 'sm', type: 'button', icon: 'refresh',
+    onClick: () => restoreHandler(),
+  });
+  const discardBtn = button('丢弃草稿', {
+    variant: 'secondary', size: 'sm', type: 'button', icon: 'trash',
+    onClick: () => discardHandler(),
+  });
+  const el = h('div', { class: 'notice draft-banner', hidden: true, role: 'status' },
+    svgIcon('clock'), text,
+    h('div', { class: 'draft-banner-actions' }, restoreBtn, discardBtn));
+  slot.append(el);
+  return {
+    show(draft, onRestore, onDiscard) {
+      restoreHandler = onRestore;
+      discardHandler = onDiscard;
+      text.textContent = `发现 ${formatDateTime(draft.saved_at)} 自动保存的本地草稿，是否恢复？`;
+      el.hidden = false;
+    },
+    hide() { el.hidden = true; },
+  };
+}
+
+function openRevisionHistory({ resource, targetId, label, ctx }) {
+  const listPane = h('div', { class: 'revision-list' }, loadingState('正在读取历史版本…'));
+  const previewPane = h('div', { class: 'revision-preview' },
+    h('p', { class: 'muted' }, '选择左侧版本查看正文。'));
+  const modal = openModal({
+    title: `${label}历史版本`,
+    size: 'xl',
+    body: h('div', { class: 'revision-layout' }, listPane, previewPane),
+  });
+  let items = [];
+  let activeId = null;
+
+  function renderList() {
+    if (!items.length) {
+      listPane.replaceChildren(h('p', { class: 'muted' }, '还没有历史版本。保存内容后会自动保留最近 30 个版本。'));
+      return;
+    }
+    listPane.replaceChildren(...items.map((item) => h('button', {
+      type: 'button',
+      class: `revision-item${item.id === activeId ? ' is-active' : ''}`,
+      'aria-pressed': item.id === activeId ? 'true' : 'false',
+      onClick: () => { showVersion(item.id); },
+    },
+    h('strong', { class: 'revision-item-title' }, item.title || '（无标题）'),
+    h('span', { class: 'revision-item-time muted small' }, formatDateTime(item.created_at)))));
+  }
+
+  async function showVersion(id) {
+    activeId = id;
+    renderList();
+    previewPane.replaceChildren(loadingState('正在读取版本内容…'));
+    try {
+      const res = await api(`/api/admin/revisions/${encodeURIComponent(id)}`);
+      if (activeId !== id) return;
+      const item = res.data || {};
+      const data = item.data || {};
+      const status = h('p', { class: 'form-error', role: 'alert', hidden: true });
+      const restoreBtn = button('恢复此版本', {
+        variant: 'primary', type: 'button', icon: 'refresh',
+        onClick: async () => {
+          const ok = await confirmDialog({
+            title: '恢复历史版本？',
+            message: `确定恢复到 ${formatDateTime(item.created_at)} 的版本吗？当前内容会被覆盖。`,
+            confirmText: '恢复此版本',
+          });
+          if (!ok) return;
+          setButtonBusy(restoreBtn, true, '恢复中…');
+          try {
+            await api(`/api/admin/revisions/${encodeURIComponent(item.id)}/restore`, { method: 'POST' });
+            toast('已恢复到历史版本', 'success');
+            modal.close();
+            ctx.reload();
+          } catch (err) {
+            status.textContent = err.message;
+            status.hidden = false;
+            toast(err.message, 'error');
+            setButtonBusy(restoreBtn, false);
+          }
+        },
+      });
+      previewPane.replaceChildren(
+        h('div', { class: 'revision-preview-head' },
+          h('h3', {}, item.title || '（无标题）'),
+          h('p', { class: 'muted small' },
+            `${formatDateTime(item.created_at)} · ${item.target_type === 'post' ? '文章' : '页面'}`)),
+        h('pre', { class: 'revision-preview-content' }, data.content || '（无正文内容）'),
+        status,
+        h('div', { class: 'form-actions' }, restoreBtn));
+    } catch (err) {
+      if (activeId === id) previewPane.replaceChildren(errorState(err, () => showVersion(id)));
+    }
+  }
+
+  (async () => {
+    try {
+      const res = await api(`/api/admin/${resource}/${encodeURIComponent(targetId)}/revisions`);
+      items = Array.isArray(res.data) ? res.data : [];
+      if (items.length) await showVersion(items[0].id);
+      else renderList();
+    } catch (err) {
+      listPane.replaceChildren(errorState(err));
+    }
+  })();
+  return modal;
+}
+
+/* ------------------------------------------------------------------ */
 /* 图片上传（文章 / 瞬间共用）                                         */
 /* ------------------------------------------------------------------ */
 
@@ -86,10 +247,15 @@ function imageAltFromName(name) {
     .trim() || '图片';
 }
 
-function uploadImageFile(file, signal) {
+function uploadImageFile(file, signal, groupId = '') {
   const body = new FormData();
   body.append('file', file, file.name || 'image');
+  if (groupId) body.append('group_id', String(groupId));
   return api('/api/admin/media', { method: 'POST', body, signal });
+}
+
+function imageUploadKey(groupId, file) {
+  return `${groupId || ''}|${file.name}|${file.size}|${file.lastModified}`;
 }
 
 function formatBytesShort(bytes) {
@@ -121,18 +287,41 @@ function createImageUploadPanel({ onUploaded, beforeUpload = null, hint = '点�
     type: 'button',
     onClick: () => input.click(),
   });
+  const groupSelect = h('select', {
+    class: 'input input-sm upload-group-select',
+    'aria-label': '上传到分组',
+    title: '上传到分组',
+  }, option('', '默认分组', true));
+  const groupField = h('label', { class: 'upload-group-field' },
+    h('span', { class: 'upload-group-label' }, '分组'),
+    groupSelect);
+  api('/api/admin/media/groups').then((res) => {
+    const groups = Array.isArray(res.data) ? res.data : [];
+    if (!groups.length) return;
+    groupSelect.replaceChildren(...groups.map((group) => option(
+      String(group.id),
+      group.is_default ? `${group.name}（默认）` : group.name,
+      Boolean(group.is_default),
+    )));
+    const preferred = groups.find((group) => group.is_default) || groups[0];
+    if (preferred) groupSelect.value = String(preferred.id);
+  }).catch(() => { /* 分组加载失败时保持默认分组，上传仍可正常进行 */ });
   const node = h('div', { class: `editor-upload${compact ? ' editor-upload--compact' : ''}` },
     h('div', { class: 'editor-upload-head' },
       h('div', { class: 'editor-upload-copy' },
         h('span', { class: 'editor-upload-title' }, '图片'),
         h('span', { class: 'editor-upload-hint' }, hint)),
-      h('div', { class: 'editor-upload-actions' }, pickBtn)),
+      h('div', { class: 'editor-upload-actions' }, groupField, pickBtn)),
     input,
     list,
     status);
 
   const seen = new Map();
   let active = 0;
+
+  function activeGroupId() {
+    return String(groupSelect.value || '').trim();
+  }
 
   function setStatus(text, kind = '') {
     status.hidden = !text;
@@ -168,7 +357,7 @@ function createImageUploadPanel({ onUploaded, beforeUpload = null, hint = '点�
       thumb,
       h('div', { class: 'upload-body' }, h('div', { class: 'upload-line' }, name, meta), chip),
       h('div', { class: 'upload-actions' }, retry, cancel, remove));
-    const controller = new AbortController();
+    let controller = new AbortController();
     let settled = false;
 
     function finish(ok, media, message) {
@@ -201,6 +390,8 @@ function createImageUploadPanel({ onUploaded, beforeUpload = null, hint = '点�
     }
 
     function start() {
+      const currentController = controller;
+      const groupId = activeGroupId();
       retry.hidden = true;
       remove.hidden = true;
       item.classList.remove('is-error', 'is-cancelled');
@@ -209,13 +400,13 @@ function createImageUploadPanel({ onUploaded, beforeUpload = null, hint = '点�
       chip.className = 'upload-chip is-uploading';
       active += 1;
       markBusy();
-      uploadImageFile(file, controller.signal).then((res) => {
+      uploadImageFile(file, currentController.signal, groupId).then((res) => {
         const media = res && res.data;
         if (!media || !media.path) throw new Error('后端未返回图片地址');
-        seen.set(`${file.name}|${file.size}|${file.lastModified}`, media);
+        seen.set(imageUploadKey(groupId, file), media);
         finish(true, media);
       }).catch((err) => {
-        if (err && (err.name === 'AbortError' || controller.signal.aborted)) finish(false, null, 'cancelled');
+        if (err && (err.name === 'AbortError' || currentController.signal.aborted)) finish(false, null, 'cancelled');
         else finish(false, null, (err && err.message) || '网络异常');
       }).finally(() => {
         item.classList.remove('is-uploading');
@@ -258,7 +449,7 @@ function createImageUploadPanel({ onUploaded, beforeUpload = null, hint = '点�
         continue;
       }
       accepted += 1;
-      const key = `${file.name}|${file.size}|${file.lastModified}`;
+      const key = imageUploadKey(activeGroupId(), file);
       const existing = seen.get(key);
       if (existing) {
         const item = h('div', { class: 'upload-item is-done' },
@@ -447,16 +638,16 @@ export async function postsPage({ query, ctx }) {
             ? h('span', { class: 'tag-inline' }, post.tags.map((tag) => tag.name).join(' · '))
             : null));
 
-      const deleteBtn = rowAction('trash', '删除文章', async () => {
+      const deleteBtn = rowAction('trash', '移入回收站', async () => {
         const ok = await confirmDialog({
-          title: '删除文章',
-          message: `确定删除《${post.title || '无标题'}》吗？该操作不可撤销。`,
-          confirmText: '删除',
+          title: '移入回收站？',
+          message: `确定将《${post.title || '无标题'}》移入回收站吗？`,
+          confirmText: '移入回收站',
         });
         if (!ok) return;
         try {
           await api(`/api/admin/posts/${encodeURIComponent(post.id)}`, { method: 'DELETE' });
-          toast('文章已删除', 'success');
+          toast('文章已移入回收站', 'success');
           if (posts.length === 1 && page > 1) goAfterDelete(ctx, postsHash({ page: page - 1, status, q }));
           else ctx.reload();
         } catch (err) {
@@ -487,6 +678,7 @@ function parsePostForm({
   titleField, titleInput, slugInput, excerptField, excerptInput, contentInput,
   coverInput, categorySelect, tagsInput, statusSelect, publishedInput,
   pinnedField, commentsField, hiddenField, encryptedField, encHintInput, encPasswordInput,
+  topicsSelect = null, relatedSelect = null,
 }, { silent = false } = {}) {
   if (!silent) {
     setFieldError(titleField, '');
@@ -533,6 +725,8 @@ function parsePostForm({
     enc_hint: encHintInput.value.trim(),
     enc_password: encPasswordInput.value,
     published_at: localInputToTs(publishedInput.value),
+    topic_ids: selectedIDs(topicsSelect),
+    related_ids: selectedIDs(relatedSelect),
   };
 }
 
@@ -540,13 +734,18 @@ export async function postEditorPage({ params, ctx }) {
   let editing = Boolean(params.id);
   let postId = editing ? params.id : null;
 
-  const [categoriesRes, postRes] = await Promise.all([
+  const [categoriesRes, postRes, topicsRes, postsRes] = await Promise.all([
     api('/api/admin/categories'),
     editing ? api(`/api/admin/posts/${encodeURIComponent(postId)}`) : Promise.resolve(null),
+    api('/api/admin/topics'),
+    api('/api/admin/posts?limit=100'),
   ]);
   const categories = Array.isArray(categoriesRes.data) ? categoriesRes.data : [];
+  const topics = Array.isArray(topicsRes.data) ? topicsRes.data : [];
   let post = postRes ? postRes.data : null;
   if (editing && !post) throw new Error('文章不存在或已被删除。');
+  const relatedCandidates = (Array.isArray(postsRes.data) ? postsRes.data : [])
+    .filter((candidate) => !post || candidate.id !== post.id);
 
   const titleInput = h('input', {
     id: 'post-title-input',
@@ -612,6 +811,30 @@ export async function postEditorPage({ params, ctx }) {
     type: 'text',
     value: post && Array.isArray(post.tags) ? post.tags.map((tag) => tag.name).join(', ') : '',
     placeholder: '例如：Go, 自托管, 教程',
+  });
+
+  const selectedTopicIDs = new Set((post && Array.isArray(post.topics) ? post.topics : []).map((topic) => Number(topic.id)));
+  const topicsSelect = h('select', {
+    class: 'input editor-multi-select',
+    multiple: true,
+    size: String(Math.min(4, Math.max(2, topics.length || 2))),
+    'aria-label': '所属专题',
+  }, ...topics.map((topic) => option(String(topic.id), topic.name, selectedTopicIDs.has(Number(topic.id)))));
+  const topicsField = field('所属专题', topicsSelect, {
+    hint: '可多选（按住 Ctrl / ⌘）；还没有专题时可先到专题管理创建。',
+  });
+  const selectedRelatedIDs = new Set((post && Array.isArray(post.related_ids) ? post.related_ids : []).map(Number));
+  const relatedSelect = h('select', {
+    class: 'input editor-multi-select',
+    multiple: true,
+    size: String(Math.min(5, Math.max(2, relatedCandidates.length || 2))),
+    'aria-label': '手动相关文章',
+  }, ...relatedCandidates.map((candidate) => option(
+    String(candidate.id),
+    `${candidate.title || '（无标题）'} · ${candidate.status === 'published' ? '已发布' : '草稿'}`,
+    selectedRelatedIDs.has(Number(candidate.id)))));
+  const relatedField = field('手动相关文章', relatedSelect, {
+    hint: '可多选；优先展示在这里选中的文章，未选择时自动按标签与分类推荐。',
   });
 
   const statusSelect = h('select', { class: 'input' },
@@ -938,6 +1161,7 @@ export async function postEditorPage({ params, ctx }) {
       h('div', { class: 'editor-meta-grid' },
         field('Slug', slugInput, { hint: '留空自动生成。' }),
         field('封面图', coverInput, { hint: 'http(s) 或站内路径。' })),
+      h('div', { class: 'editor-meta-grid' }, topicsField, relatedField),
       excerptField));
 
   const protectionCard = h('section', { class: 'card editor-protection' },
@@ -959,6 +1183,12 @@ export async function postEditorPage({ params, ctx }) {
   const deleteBtn = editing
     ? button('删除', { variant: 'danger', icon: 'trash', onClick: handleDelete })
     : null;
+  const historyBtn = editing
+    ? button('历史版本', {
+      variant: 'secondary', icon: 'clock', type: 'button',
+      onClick: () => openRevisionHistory({ resource: 'posts', targetId: postId, label: '文章', ctx }),
+    })
+    : null;
 
   const barContext = h('span', { class: 'editor-bar-context' }, editing ? '编辑文章' : '新建文章');
   const topbar = h('div', { class: 'editor-bar' },
@@ -967,7 +1197,7 @@ export async function postEditorPage({ params, ctx }) {
       h('span', { class: 'editor-bar-divider', 'aria-hidden': 'true' }),
       barContext,
       saveState),
-    h('div', { class: 'editor-bar-right' }, deleteBtn, publishBtn, topSaveBtn));
+    h('div', { class: 'editor-bar-right' }, historyBtn, deleteBtn, publishBtn, topSaveBtn));
 
   const eyebrow = h('p', { class: 'eyebrow' }, editing ? '编辑文章' : '新建稿件');
   const headingSub = h('p', { class: 'editor-heading-sub' },
@@ -980,15 +1210,19 @@ export async function postEditorPage({ params, ctx }) {
     headingSub);
 
   const bottomSaveBtn = button('保存文章', { variant: 'primary', icon: 'check', type: 'submit' });
+  const draftStatus = h('span', { class: 'muted small draft-status' }, '本地草稿每 60 秒自动暂存');
   const footer = h('div', { class: 'editor-footer' },
-    h('span', { class: 'muted small' }, '快捷键：⌘ / Ctrl + S 保存'),
+    h('div', { class: 'editor-footer-meta' },
+      h('span', { class: 'muted small' }, '快捷键：⌘ / Ctrl + S 保存'),
+      draftStatus),
     h('div', { class: 'editor-bar-right' }, bottomSaveBtn));
 
   const pageError = errorBox('');
   pageError.hidden = true;
+  const draftNoticeSlot = h('div', { class: 'draft-notice-slot' });
 
   const form = h('form', { class: 'editor-form', novalidate: true },
-    pageError, topbar, heading, metaCard, protectionCard, workspace, footer);
+    pageError, draftNoticeSlot, topbar, heading, metaCard, protectionCard, workspace, footer);
   uploadPanel.attachDropTarget(form);
 
   let dirty = false;
@@ -1020,16 +1254,116 @@ export async function postEditorPage({ params, ctx }) {
     headingSub.textContent = `最后更新于 ${formatDateTime(post.updated_at)}`;
   }
 
+  let draftKey = `mote.editor.draft.post.${postId || 'new'}`;
+  const draftNotice = draftBanner(draftNoticeSlot);
+
+  function draftSnapshot() {
+    return {
+      title: titleInput.value,
+      slug: slugInput.value,
+      excerpt: excerptInput.value,
+      content: contentInput.value,
+      cover: coverInput.value,
+      category_id: categorySelect.value,
+      tags: tagsInput.value,
+      status: statusSelect.value,
+      published_at: publishedInput.value,
+      pinned: pinnedField.control.checked,
+      allow_comments: commentsField.control.checked,
+      hidden: hiddenField.control.checked,
+      encrypted: encryptedField.control.checked,
+      enc_hint: encHintInput.value,
+      topic_ids: selectedIDs(topicsSelect),
+      related_ids: selectedIDs(relatedSelect),
+    };
+  }
+
+  function applyDraft(draft) {
+    if (!draft) return;
+    if (typeof draft.title === 'string') titleInput.value = draft.title;
+    if (typeof draft.slug === 'string') slugInput.value = draft.slug;
+    if (typeof draft.excerpt === 'string') excerptInput.value = draft.excerpt;
+    if (typeof draft.content === 'string') contentInput.value = draft.content;
+    if (typeof draft.cover === 'string') coverInput.value = draft.cover;
+    if (draft.category_id !== undefined && draft.category_id !== null) categorySelect.value = String(draft.category_id);
+    if (typeof draft.tags === 'string') tagsInput.value = draft.tags;
+    statusSelect.value = draft.status === 'published' ? 'published' : 'draft';
+    if (typeof draft.published_at === 'string') publishedInput.value = draft.published_at;
+    pinnedField.control.checked = Boolean(draft.pinned);
+    commentsField.control.checked = draft.allow_comments !== false;
+    hiddenField.control.checked = Boolean(draft.hidden);
+    encryptedField.control.checked = Boolean(draft.encrypted);
+    if (typeof draft.enc_hint === 'string') encHintInput.value = draft.enc_hint;
+    selectIDs(topicsSelect, draft.topic_ids);
+    selectIDs(relatedSelect, draft.related_ids);
+    syncEncFields();
+    updateContentCount();
+    schedulePreview();
+    markDirty();
+  }
+
+  function saveLocalDraftNow() {
+    const savedAt = writeLocalDraft(draftKey, draftSnapshot());
+    if (savedAt) {
+      draftStatus.textContent = `本地草稿已暂存 ${formatDateTime(savedAt)}`;
+      return true;
+    }
+    draftStatus.textContent = '本地草稿暂存失败（浏览器存储不可用）';
+    return false;
+  }
+
+  function persistLocalDraftIfNeeded() {
+    if (!form.isConnected || !dirty) return;
+    saveLocalDraftNow();
+  }
+
+  const existingDraft = readLocalDraft(draftKey);
+  if (existingDraft) {
+    draftNotice.show(existingDraft, () => {
+      applyDraft(existingDraft);
+      draftNotice.hide();
+      toast('已恢复本地草稿', 'success');
+    }, () => {
+      clearLocalDraft(draftKey);
+      draftNotice.hide();
+      draftStatus.textContent = '已丢弃本地草稿';
+    });
+  }
+
+  function onDraftPageHide() { persistLocalDraftIfNeeded(); }
+  function onDraftVisibility() {
+    if (document.visibilityState === 'hidden') persistLocalDraftIfNeeded();
+  }
+  function onDraftRouteChange() {
+    if (dirty) saveLocalDraftNow();
+  }
+  const localDraftTimer = window.setInterval(() => {
+    if (!form.isConnected) {
+      window.clearInterval(localDraftTimer);
+      window.removeEventListener('pagehide', onDraftPageHide);
+      window.removeEventListener('hashchange', onDraftRouteChange);
+      document.removeEventListener('visibilitychange', onDraftVisibility);
+      return;
+    }
+    if (!dirty) return;
+    saveLocalDraftNow();
+  }, 60000);
+  window.addEventListener('pagehide', onDraftPageHide);
+  window.addEventListener('hashchange', onDraftRouteChange);
+  document.addEventListener('visibilitychange', onDraftVisibility);
+
   async function handleDelete() {
     const ok = await confirmDialog({
-      title: '删除文章',
-      message: `确定删除《${post ? post.title : titleInput.value || '无标题'}》吗？该操作不可撤销。`,
-      confirmText: '删除',
+      title: '移入回收站？',
+      message: `确定将《${post ? post.title : titleInput.value || '无标题'}》移入回收站吗？`,
+      confirmText: '移入回收站',
     });
     if (!ok) return;
     try {
       await api(`/api/admin/posts/${encodeURIComponent(postId)}`, { method: 'DELETE' });
-      toast('文章已删除', 'success');
+      dirty = false;
+      clearLocalDraft(draftKey);
+      toast('文章已移入回收站', 'success');
       location.hash = '#/posts';
     } catch (err) {
       toast(err.message, 'error');
@@ -1046,6 +1380,7 @@ export async function postEditorPage({ params, ctx }) {
         titleField, titleInput, slugInput, excerptField, excerptInput, contentInput,
         coverInput, categorySelect, tagsInput, statusSelect, publishedInput,
         pinnedField, commentsField, hiddenField, encryptedField, encHintInput, encPasswordInput,
+        topicsSelect, relatedSelect,
       }, { silent: auto });
       if (statusOverride) body.status = statusOverride;
       if (body.encrypted && !body.enc_password && !(post && post.encrypted)) {
@@ -1082,6 +1417,9 @@ export async function postEditorPage({ params, ctx }) {
       if (!editing) {
         editing = true;
         postId = post.id;
+        const oldDraftKey = draftKey;
+        draftKey = `mote.editor.draft.post.${postId}`;
+        if (oldDraftKey !== draftKey) clearLocalDraft(oldDraftKey);
         history.replaceState(null, '', `${location.pathname}${location.search}#/posts/edit/${encodeURIComponent(postId)}`);
         barContext.textContent = '编辑文章';
         eyebrow.textContent = '编辑文章';
@@ -1093,6 +1431,9 @@ export async function postEditorPage({ params, ctx }) {
       applySavedPost();
       if (changeSeq === versionAtStart) {
         dirty = false;
+        clearLocalDraft(draftKey);
+        draftNotice.hide();
+        draftStatus.textContent = '内容已保存，无需恢复本地草稿';
         setSaveState(auto ? `已自动保存 ${formatDateTime(post.updated_at).slice(-5)}` : '已保存', 'is-saved');
       } else {
         setSaveState('有未保存的修改', 'is-dirty');
@@ -1724,16 +2065,16 @@ export async function momentsPage({ ctx }) {
           h('div', { class: 'cell-actions moment-actions' },
             rowAction('message', '查看评论', () => openMomentComments(moment, ctx)),
             rowAction('edit', '编辑瞬间', () => openMomentModal(moment, ctx)),
-            rowAction('trash', '删除瞬间', async () => {
+            rowAction('trash', '移入回收站', async () => {
               const ok = await confirmDialog({
-                title: '删除瞬间',
-                message: '确定删除这条瞬间吗？该操作不可撤销。',
-                confirmText: '删除',
+                title: '移入回收站？',
+                message: '确定将这条瞬间移入回收站吗？',
+                confirmText: '移入回收站',
               });
               if (!ok) return;
               try {
                 await api(`/api/admin/moments/${encodeURIComponent(moment.id)}`, { method: 'DELETE' });
-                toast('瞬间已删除', 'success');
+                toast('瞬间已移入回收站', 'success');
                 ctx.reload();
               } catch (err) {
                 toast(err.message, 'error');
@@ -1799,9 +2140,35 @@ function openPageModal(page, ctx) {
     placeholder: '使用 Markdown 编写页面内容…',
   }, page ? page.content || '' : '');
   const counter = h('span', { class: 'counter' });
-  attachCounter(contentInput, counter);
+  const updateCounter = attachCounter(contentInput, counter);
+
+  const draftKey = `mote.editor.draft.page.${editing ? page.id : 'new'}`;
+  const draftNoticeSlot = h('div', { class: 'draft-notice-slot' });
+  const draftStatus = h('span', { class: 'muted small draft-status' }, '本地草稿每 60 秒自动暂存');
+  let dirty = false;
+  const markPageDirty = () => { dirty = true; };
+
+  function draftSnapshot() {
+    return {
+      title: titleInput.value,
+      slug: slugInput.value,
+      status: statusSelect.value,
+      content: contentInput.value,
+    };
+  }
+
+  function applyDraft(draft) {
+    if (!draft) return;
+    if (typeof draft.title === 'string') titleInput.value = draft.title;
+    if (typeof draft.slug === 'string') slugInput.value = draft.slug;
+    statusSelect.value = draft.status === 'published' ? 'published' : 'draft';
+    if (typeof draft.content === 'string') contentInput.value = draft.content;
+    updateCounter();
+    dirty = true;
+  }
 
   const content = h('div', { class: 'form-stack' },
+    draftNoticeSlot,
     titleField,
     h('div', { class: 'form-grid' },
       field('Slug', slugInput, { hint: '用于页面链接，留空自动生成。' }),
@@ -1811,12 +2178,61 @@ function openPageModal(page, ctx) {
         h('label', { class: 'field-label', for: contentInput.id }, '正文'),
         counter),
       contentInput,
-      h('p', { class: 'field-hint' }, '支持 Markdown 语法。')));
+      h('p', { class: 'field-hint' }, '支持 Markdown 语法。')),
+    draftStatus);
+
+  [titleInput, slugInput, contentInput].forEach((input) => input.addEventListener('input', markPageDirty));
+  statusSelect.addEventListener('change', markPageDirty);
+
+  const draftNotice = draftBanner(draftNoticeSlot);
+  const existingDraft = readLocalDraft(draftKey);
+  if (existingDraft) {
+    draftNotice.show(existingDraft, () => {
+      applyDraft(existingDraft);
+      draftNotice.hide();
+      toast('已恢复本地草稿', 'success');
+    }, () => {
+      clearLocalDraft(draftKey);
+      draftNotice.hide();
+      draftStatus.textContent = '已丢弃本地草稿';
+    });
+  }
+
+  function persistPageDraftIfNeeded() {
+    if (!dirty) return;
+    const savedAt = writeLocalDraft(draftKey, draftSnapshot());
+    if (savedAt) draftStatus.textContent = `本地草稿已暂存 ${formatDateTime(savedAt)}`;
+    else draftStatus.textContent = '本地草稿暂存失败（浏览器存储不可用）';
+  }
+  function onPageDraftPageHide() { persistPageDraftIfNeeded(); }
+  function onPageDraftVisibility() {
+    if (document.visibilityState === 'hidden') persistPageDraftIfNeeded();
+  }
+  const localDraftTimer = window.setInterval(() => {
+    if (!content.isConnected) {
+      window.clearInterval(localDraftTimer);
+      window.removeEventListener('pagehide', onPageDraftPageHide);
+      document.removeEventListener('visibilitychange', onPageDraftVisibility);
+      return;
+    }
+    persistPageDraftIfNeeded();
+  }, 60000);
+  window.addEventListener('pagehide', onPageDraftPageHide);
+  document.addEventListener('visibilitychange', onPageDraftVisibility);
+  function cleanupPageDraft() {
+    window.clearInterval(localDraftTimer);
+    window.removeEventListener('pagehide', onPageDraftPageHide);
+    document.removeEventListener('visibilitychange', onPageDraftVisibility);
+  }
 
   return formModal({
     title: editing ? '编辑页面' : '新建页面',
     size: 'xl',
     content,
+    onClose: () => {
+      persistPageDraftIfNeeded();
+      cleanupPageDraft();
+    },
     onSubmit: async () => {
       const title = titleInput.value.trim();
       if (!title) {
@@ -1833,6 +2249,10 @@ function openPageModal(page, ctx) {
             status: statusSelect.value,
           },
         });
+        dirty = false;
+        clearLocalDraft(draftKey);
+        draftNotice.hide();
+        draftStatus.textContent = '页面已保存，无需恢复本地草稿';
         toast(editing ? '页面已更新' : '页面已创建', 'success');
       } catch (err) {
         toast(err.message, 'error');
@@ -1889,19 +2309,22 @@ export async function pagesPage({ ctx }) {
         h('th', { scope: 'col' }, '更新时间'),
         h('th', { scope: 'col', class: 'actions-col' }, '操作'))),
     h('tbody', {}, pages.map((page) => {
+      const historyBtn = rowAction('clock', '历史版本', () => {
+        openRevisionHistory({ resource: 'pages', targetId: page.id, label: '页面', ctx });
+      });
       const editBtn = rowAction('edit', '编辑页面', (event) => {
         openPageEditor(page.id, ctx, event.currentTarget);
       });
-      const deleteBtn = rowAction('trash', '删除页面', async () => {
+      const deleteBtn = rowAction('trash', '移入回收站', async () => {
         const ok = await confirmDialog({
-          title: '删除页面',
-          message: `确定删除页面「${page.title}」吗？`,
-          confirmText: '删除',
+          title: '移入回收站？',
+          message: `确定将页面「${page.title}」移入回收站吗？`,
+          confirmText: '移入回收站',
         });
         if (!ok) return;
         try {
           await api(`/api/admin/pages/${encodeURIComponent(page.id)}`, { method: 'DELETE' });
-          toast('页面已删除', 'success');
+          toast('页面已移入回收站', 'success');
           ctx.reload();
         } catch (err) {
           toast(err.message, 'error');
@@ -1912,7 +2335,541 @@ export async function pagesPage({ ctx }) {
         h('td', {}, h('code', { class: 'mono' }, page.slug || '—')),
         h('td', {}, statusBadge(page.status)),
         h('td', { class: 'nowrap muted' }, formatDateTime(page.updated_at)),
-        h('td', { class: 'actions-col' }, h('div', { class: 'cell-actions' }, editBtn, deleteBtn)));
+        h('td', { class: 'actions-col' }, h('div', { class: 'cell-actions' }, historyBtn, editBtn, deleteBtn)));
+    })));
+
+  labelTable(table);
+  root.append(h('div', { class: 'card' }, h('div', { class: 'table-wrap' }, table)));
+  return root;
+}
+
+/* ------------------------------------------------------------------ */
+/* Recycle bin                                                         */
+/* ------------------------------------------------------------------ */
+
+const RECYCLE_KINDS = { '': '全部', post: '文章', page: '页面', moment: '瞬间' };
+
+export async function recyclePage({ ctx }) {
+  let kind = '';
+  let query = '';
+  let page = 1;
+  let loaded = false;
+  let loadSeq = 0;
+  let items = [];
+  let meta = {};
+  let retentionDays = null;
+  let busy = false;
+  const selected = new Map();
+
+  const root = h('div', { class: 'page-stack' });
+
+  const kindButtons = new Map();
+  const kindSwitch = h('div', { class: 'segmented', role: 'tablist', 'aria-label': '内容类型' });
+  for (const [value, label] of Object.entries(RECYCLE_KINDS)) {
+    const btn = h('button', {
+      type: 'button',
+      class: 'segmented-item',
+      role: 'tab',
+      'aria-selected': value === kind ? 'true' : 'false',
+      onClick: () => {
+        if (kind === value) return;
+        kind = value;
+        page = 1;
+        selected.clear();
+        syncKindButtons();
+        updateSelectionUi();
+        load(1);
+      },
+    }, label);
+    kindButtons.set(value, btn);
+    kindSwitch.append(btn);
+  }
+  function syncKindButtons() {
+    for (const [value, btn] of kindButtons) {
+      const active = value === kind;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-selected', active ? 'true' : 'false');
+    }
+  }
+
+  const searchInput = h('input', {
+    type: 'search',
+    class: 'input input-sm',
+    placeholder: '搜索标题…',
+    'aria-label': '搜索回收站标题',
+    value: query,
+  });
+  const searchForm = h('form', {
+    class: 'recycle-search',
+    onSubmit: (event) => {
+      event.preventDefault();
+      query = searchInput.value.trim();
+      page = 1;
+      selected.clear();
+      updateSelectionUi();
+      load(1);
+    },
+  },
+    searchInput,
+    button('搜索', { type: 'submit', variant: 'secondary', size: 'sm', icon: 'search' }));
+  searchInput.addEventListener('search', () => {
+    if (!searchInput.value && query) {
+      query = '';
+      page = 1;
+      selected.clear();
+      updateSelectionUi();
+      load(1);
+    }
+  });
+
+  const countEl = h('span', { class: 'toolbar-count muted small' }, '');
+  const clearBtn = button('清空回收站', {
+    variant: 'ghost',
+    size: 'sm',
+    icon: 'trash',
+    className: 'btn-danger-ghost',
+    onClick: clearRecycle,
+  });
+  const refreshBtn = button('刷新', {
+    variant: 'ghost',
+    size: 'sm',
+    icon: 'refresh',
+    title: '刷新',
+    ariaLabel: '刷新',
+    onClick: () => load(page),
+  });
+
+  const toolbar = h('div', { class: 'toolbar card' },
+    h('div', { class: 'toolbar-filters' }, kindSwitch, searchForm),
+    h('div', { class: 'toolbar-actions' }, refreshBtn, countEl, clearBtn));
+
+  const retentionHint = h('p', { class: 'recycle-retention-hint muted small' }, '');
+
+  const selectionCount = h('span', { class: 'recycle-selection-count' }, '已选择 0 项');
+  const selectAllBtn = button('选择本页', { variant: 'ghost', size: 'sm', onClick: selectCurrentPage });
+  const cancelSelectBtn = button('取消选择', { variant: 'ghost', size: 'sm', onClick: clearSelection });
+  const actionButtons = new Map();
+  function makeAction(action, label, call, opts = {}) {
+    const btn = button(label, {
+      variant: opts.variant || 'ghost',
+      size: 'sm',
+      icon: opts.icon || null,
+      className: opts.className || '',
+      onClick: () => runBulk(action, label, opts),
+    });
+    actionButtons.set(action, btn);
+    return btn;
+  }
+  const selectionBar = h('div', { class: 'media-selection-bar recycle-selection-bar' },
+    h('span', { class: 'media-selection-count-wrap' }, selectionCount),
+    h('div', { class: 'inline-actions' },
+      selectAllBtn,
+      cancelSelectBtn,
+      makeAction('restore', '恢复所选', '恢复', { icon: 'refresh' }),
+      makeAction('pin', '置顶所选', '置顶', { icon: 'pin' }),
+      makeAction('unpin', '取消置顶', '取消置顶'),
+      makeAction('hide', '隐藏所选', '隐藏', { icon: 'eye' }),
+      makeAction('show', '取消隐藏', '取消隐藏', { icon: 'eye' }),
+      makeAction('purge', '永久删除', '永久删除', { variant: 'danger', icon: 'trash' })));
+
+  const listHost = h('div', { class: 'recycle-list' });
+
+  function selectedItems() {
+    return [...selected.values()].map((item) => ({ kind: item.kind, id: item.id }));
+  }
+
+  function updateSelectionUi() {
+    const count = selected.size;
+    selectionCount.textContent = `已选择 ${count} 项`;
+    for (const btn of actionButtons.values()) {
+      btn.disabled = count === 0 || busy;
+    }
+    selectAllBtn.disabled = busy || items.length === 0 || items.every((item) => selected.has(selectionKey(item)));
+    cancelSelectBtn.disabled = busy || count === 0;
+    const headerCheck = listHost.querySelector('.recycle-select-all');
+    if (headerCheck) {
+      const selectedOnPage = items.filter((item) => selected.has(selectionKey(item))).length;
+      headerCheck.checked = items.length > 0 && selectedOnPage === items.length;
+      headerCheck.indeterminate = selectedOnPage > 0 && selectedOnPage < items.length;
+      headerCheck.disabled = busy || items.length === 0;
+    }
+    for (const check of listHost.querySelectorAll('.recycle-row-check')) {
+      check.disabled = busy;
+    }
+    for (const actionBtn of listHost.querySelectorAll('[data-recycle-action]')) {
+      actionBtn.disabled = busy;
+    }
+  }
+
+  function selectionKey(item) {
+    return `${item.kind}:${item.id}`;
+  }
+
+  function toggleItem(item, checked) {
+    const key = selectionKey(item);
+    if (checked) selected.set(key, item);
+    else selected.delete(key);
+    updateSelectionUi();
+  }
+
+  function selectCurrentPage() {
+    for (const item of items) selected.set(selectionKey(item), item);
+    updateSelectionUi();
+  }
+
+  function clearSelection() {
+    selected.clear();
+    updateSelectionUi();
+  }
+
+  function updateCount() {
+    const total = Number(meta && meta.total) || 0;
+    countEl.textContent = `共 ${total} 条回收站内容`;
+  }
+
+  function renderList() {
+    const table = h('table', { class: 'data-table recycle-table' });
+    const headCheck = h('input', {
+      type: 'checkbox',
+      class: 'recycle-select-all',
+      'aria-label': '选择本页全部',
+      onChange: (event) => {
+        if (event.target.checked) selectCurrentPage();
+        else clearSelection();
+      },
+    });
+    const thead = h('thead', {}, h('tr', {},
+      h('th', { class: 'recycle-check-col' }, headCheck),
+      h('th', {}, '标题'),
+      h('th', {}, '类型'),
+      h('th', {}, '状态'),
+      h('th', {}, '删除时间'),
+      h('th', { class: 'actions-col' }, '操作')));
+    const tbody = h('tbody');
+    for (const item of items) {
+      const key = selectionKey(item);
+      const check = h('input', {
+        type: 'checkbox',
+        class: 'recycle-row-check',
+        'aria-label': '选择此项',
+        checked: selected.has(key),
+        onChange: (event) => toggleItem(item, event.target.checked),
+      });
+      const titleEl = h('div', { class: 'cell-stack' },
+        h('span', { class: 'cell-strong' }, item.title || '未命名内容'),
+        item.slug ? rowSub(`/${item.slug}`) : rowSub(`ID ${item.id}`));
+      const actions = h('div', { class: 'cell-actions' },
+        button('恢复', {
+          variant: 'ghost',
+          size: 'sm',
+          icon: 'refresh',
+          onClick: () => runBulk('restore', '恢复', {}, { single: item }),
+        }),
+        button('永久删除', {
+          variant: 'ghost',
+          size: 'sm',
+          icon: 'trash',
+          className: 'btn-danger-ghost',
+          onClick: () => runBulk('purge', '永久删除', { variant: 'danger' }, { single: item }),
+        }));
+      for (const actionBtn of actions.querySelectorAll('button')) {
+        actionBtn.dataset.recycleAction = '1';
+      }
+      const tr = h('tr', {},
+        h('td', { class: 'recycle-check-col' }, check),
+        h('td', { 'data-label': '标题' }, titleEl),
+        h('td', { 'data-label': '类型' }, h('span', { class: 'badge badge-muted' }, RECYCLE_KINDS[item.kind] || item.kind)),
+        h('td', { 'data-label': '状态' }, statusBadge(item.status || 'draft')),
+        h('td', { 'data-label': '删除时间' }, h('span', { class: 'small muted' }, formatDateTime(item.deleted_at))),
+        h('td', { class: 'actions-col', 'data-label': '操作' }, actions));
+      tbody.append(tr);
+    }
+    table.append(thead, tbody);
+    const wrap = h('div', { class: 'table-wrap' }, table);
+    const pager = pagination(meta, load);
+    listHost.replaceChildren(wrap, pager || '');
+    updateSelectionUi();
+  }
+
+  function showEmpty() {
+    listHost.replaceChildren(h('div', { class: 'card' }, emptyState({
+      icon: 'trash',
+      title: query ? '没有匹配的回收站内容' : '回收站是空的',
+      description: query ? '换个关键词，或切换内容类型后再试。' : '删除的文章、页面或瞬间会暂存在这里，可在保留期内恢复。',
+    })));
+    updateSelectionUi();
+  }
+
+  function updateRetentionHint() {
+    if (retentionDays === null) {
+      retentionHint.textContent = '';
+      return;
+    }
+    retentionHint.textContent = retentionDays > 0
+      ? `回收站内容会保留 ${retentionDays} 天，到期后自动永久删除。`
+      : '回收站内容不会自动清理，请定期手动清空。';
+  }
+
+  async function load(targetPage = 1) {
+    const nextPage = Math.max(1, Number(targetPage) || 1);
+    if (loaded && nextPage !== page) {
+      selected.clear();
+      updateSelectionUi();
+    }
+    page = nextPage;
+    const seq = ++loadSeq;
+    if (!loaded) {
+      listHost.replaceChildren(loadingState('正在加载…'));
+    }
+    const params = new URLSearchParams({ page: String(page), limit: '20' });
+    if (kind) params.set('kind', kind);
+    if (query) params.set('q', query);
+    try {
+      const res = await api(`/api/admin/recycle?${params.toString()}`);
+      if (seq !== loadSeq) return;
+      loaded = true;
+      const data = res.data || {};
+      items = Array.isArray(data.items) ? data.items : [];
+      meta = res.meta && res.meta.pagination ? res.meta.pagination : {};
+      if (typeof data.retention_days === 'number') {
+        retentionDays = data.retention_days;
+        updateRetentionHint();
+      }
+      if (!items.length && page > 1 && Number(meta.total_pages) > 0 && page > Number(meta.total_pages)) {
+        return load(Number(meta.total_pages));
+      }
+      updateCount();
+      if (!items.length) {
+        showEmpty();
+      } else {
+        renderList();
+      }
+    } catch (err) {
+      if (seq !== loadSeq) return;
+      updateCount();
+      listHost.replaceChildren(errorState(err, () => load(page)));
+    }
+  }
+
+  function actionLabel(action) {
+    return {
+      restore: '恢复',
+      purge: '永久删除',
+      pin: '置顶',
+      unpin: '取消置顶',
+      hide: '隐藏',
+      show: '取消隐藏',
+    }[action] || action;
+  }
+
+  async function runBulk(action, label, { variant = 'ghost' } = {}, { single = null } = {}) {
+    if (busy) return;
+    const targetItems = single ? [single] : selectedItems();
+    if (!targetItems.length) {
+      toast('请先选择要操作的内容', 'info');
+      return;
+    }
+    if (action === 'purge') {
+      const ok = await confirmDialog({
+        title: single ? '永久删除这项内容？' : `永久删除所选 ${targetItems.length} 项内容？`,
+        message: '永久删除后无法恢复，相关数据将永久移除。',
+        confirmText: '永久删除',
+        danger: true,
+      });
+      if (!ok) return;
+    }
+    busy = true;
+    updateSelectionUi();
+    try {
+      const res = await api('/api/admin/recycle/bulk', {
+        method: 'POST',
+        body: { action, items: targetItems },
+      });
+      const result = res.data || {};
+      const applied = Number(result.applied) || 0;
+      const skipped = Number(result.skipped) || 0;
+      if (skipped > 0) {
+        toast(applied > 0 ? `已处理 ${applied} 项，跳过 ${skipped} 项` : `已跳过 ${skipped} 项`, skipped > 0 && applied === 0 ? 'info' : 'success');
+      } else {
+        toast(`已处理 ${applied} 项`, applied > 0 ? 'success' : 'info');
+      }
+      selected.clear();
+      busy = false;
+      updateSelectionUi();
+      await load(page);
+    } catch (err) {
+      toast(err.message || '操作失败，请稍后重试。', 'error');
+      busy = false;
+      updateSelectionUi();
+    } finally {
+      busy = false;
+      updateSelectionUi();
+    }
+  }
+
+  async function clearRecycle() {
+    if (busy) return;
+    const ok = await confirmDialog({
+      title: '清空回收站？',
+      message: '回收站中的全部内容将被永久删除且无法恢复。',
+      confirmText: '清空回收站',
+      danger: true,
+    });
+    if (!ok) return;
+    busy = true;
+    updateSelectionUi();
+    try {
+      const res = await api('/api/admin/recycle/clear', {
+        method: 'POST',
+        body: { confirm: true },
+      });
+      const data = res.data || {};
+      const purged = Number(data.purged) || 0;
+      const skipped = Number(data.skipped) || 0;
+      if (skipped > 0) toast(`已清空 ${purged} 项，跳过 ${skipped} 项`, 'info');
+      else toast(purged > 0 ? `已清空 ${purged} 项` : '回收站已经是空的', purged > 0 ? 'success' : 'info');
+      selected.clear();
+      await load(1);
+    } catch (err) {
+      toast(err.message || '清空回收站失败', 'error');
+    } finally {
+      busy = false;
+      updateSelectionUi();
+    }
+  }
+
+  root.append(toolbar, retentionHint, selectionBar, listHost);
+  syncKindButtons();
+  updateSelectionUi();
+  load(1);
+  return root;
+}
+
+/* ------------------------------------------------------------------ */
+/* Topics                                                              */
+/* ------------------------------------------------------------------ */
+
+function openTopicModal(topic, ctx) {
+  const nameInput = textInput(topic ? topic.name : '', {
+    maxlength: '60',
+    required: true,
+    placeholder: '例如：从零搭建博客',
+    autocomplete: 'off',
+  });
+  const nameField = field('专题名称', nameInput, {
+    required: true,
+    hint: '1–60 个字符，显示在专题页与文章专题链接上。',
+  });
+  const slugInput = h('input', {
+    class: 'input mono',
+    type: 'text',
+    value: topic ? topic.slug || '' : '',
+    placeholder: '留空自动生成',
+  });
+  const descInput = h('textarea', {
+    class: 'input',
+    rows: 3,
+    maxlength: '500',
+    placeholder: '可选：介绍这个专题收录的内容。',
+  }, topic ? topic.description || '' : '');
+  const sortInput = h('input', {
+    class: 'input',
+    type: 'number',
+    min: '0',
+    step: '1',
+    value: topic ? String(topic.sort || 0) : '0',
+  });
+  const content = h('div', { class: 'form-stack' },
+    nameField,
+    field('Slug', slugInput, { hint: '专题页 URL 片段，留空自动生成。' }),
+    field('专题描述', descInput, { hint: '最多 500 个字符，可留空。' }),
+    field('排序', sortInput, { hint: '数字越小越靠前。' }));
+
+  return formModal({
+    title: topic ? '编辑专题' : '新建专题',
+    content,
+    onSubmit: async () => {
+      const name = nameInput.value.trim();
+      if (!name) {
+        setFieldError(nameField, '请输入专题名称。');
+        throw new Error('请填写专题名称。');
+      }
+      const body = {
+        name,
+        slug: slugInput.value.trim(),
+        description: descInput.value.trim(),
+        sort: Number(sortInput.value) || 0,
+      };
+      try {
+        await api(topic ? `/api/admin/topics/${encodeURIComponent(topic.id)}` : '/api/admin/topics', {
+          method: topic ? 'PUT' : 'POST',
+          body,
+        });
+        toast(topic ? '专题已更新' : '专题已创建', 'success');
+      } catch (err) {
+        toast(err.message, 'error');
+        throw err;
+      }
+      ctx.reload();
+    },
+  });
+}
+
+export async function topicsPage({ ctx }) {
+  const res = await api('/api/admin/topics');
+  const topics = Array.isArray(res.data) ? res.data : [];
+  const root = h('div', { class: 'page-stack' });
+
+  root.append(h('div', { class: 'toolbar card' },
+    h('div', { class: 'toolbar-filters' },
+      h('span', { class: 'toolbar-count' }, `共 ${formatNumber(topics.length)} 个专题`)),
+    h('div', { class: 'toolbar-actions' },
+      button('新建专题', { variant: 'primary', icon: 'plus', onClick: () => openTopicModal(null, ctx) }))));
+
+  if (!topics.length) {
+    root.append(emptyState({
+      icon: 'folder',
+      title: '还没有专题',
+      description: '专题可以把同一系列的文章聚合为一个可分享的阅读合集。',
+      action: button('新建专题', { variant: 'primary', icon: 'plus', onClick: () => openTopicModal(null, ctx) }),
+    }));
+    return root;
+  }
+
+  const table = h('table', { class: 'data-table' },
+    h('thead', {},
+      h('tr', {},
+        h('th', { scope: 'col' }, '专题'),
+        h('th', { scope: 'col' }, 'Slug'),
+        h('th', { scope: 'col', class: 'num' }, '文章数'),
+        h('th', { scope: 'col', class: 'num' }, '排序'),
+        h('th', { scope: 'col', class: 'actions-col' }, '操作'))),
+    h('tbody', {}, topics.map((topic) => {
+      const deleteBtn = rowAction('trash', '删除专题', async () => {
+        const ok = await confirmDialog({
+          title: '删除专题？',
+          message: `确定删除专题「${topic.name}」吗？专题内的文章不会被删除，仅解除关联。`,
+          confirmText: '删除专题',
+        });
+        if (!ok) return;
+        try {
+          await api(`/api/admin/topics/${encodeURIComponent(topic.id)}`, { method: 'DELETE' });
+          toast('专题已删除', 'success');
+          ctx.reload();
+        } catch (err) {
+          toast(err.message, 'error');
+        }
+      });
+      return h('tr', {},
+        h('td', {}, h('div', { class: 'cell-stack' },
+          h('div', { class: 'cell-title-line' }, cellStrong(topic.name)),
+          topic.description ? rowSub(topic.description) : null)),
+        h('td', {}, h('code', { class: 'mono' }, topic.slug || '—')),
+        h('td', { class: 'num' }, formatNumber(topic.post_count || 0)),
+        h('td', { class: 'num' }, formatNumber(topic.sort || 0)),
+        h('td', { class: 'actions-col' }, h('div', { class: 'cell-actions' },
+          rowAction('edit', '编辑专题', () => openTopicModal(topic, ctx)),
+          deleteBtn)));
     })));
 
   labelTable(table);
@@ -1930,6 +2887,8 @@ export const contentRoutes = [
   { path: ['posts', 'edit', ':id'], title: '编辑文章', subtitle: '修改正文与发布设置', nav: 'posts', render: postEditorPage },
   { path: ['categories'], title: '分类', subtitle: '组织文章的分类结构', nav: 'categories', render: categoriesPage },
   { path: ['tags'], title: '标签', subtitle: '维护文章标签', nav: 'tags', render: tagsPage },
+  { path: ['topics'], title: '专题', subtitle: '组织系列文章与阅读合集', nav: 'topics', render: topicsPage },
   { path: ['moments'], title: '瞬间', subtitle: '发布短内容与图片', nav: 'moments', render: momentsPage },
   { path: ['pages'], title: '页面', subtitle: '管理关于、友链等固定页面', nav: 'pages', render: pagesPage },
+  { path: ['recycle'], title: '回收站', subtitle: '恢复或永久删除已删除的内容', nav: 'recycle', render: recyclePage },
 ];

@@ -21,7 +21,7 @@
 - **JSON 解码是严格的。** 后端使用 `DisallowUnknownFields()`，请求体多一个未知字段就会返回 `400 invalid_json`。**不要把接口返回的 `Post` 对象原样回传**，要转换成可写 DTO。
 - **列表接口大多不返回正文。** 文章列表不返回 `content` / `content_html`，页面列表连后台列表也不返回正文，必须再取详情。
 - **图片上传只接受 JPEG/PNG/GIF/WebP/AVIF，不支持 HEIC/HEIF 和 PDF。** iOS 需要先转成 JPEG。
-- **移动端缺口**：无一次性/短时效配对码、无稳定的设备 ID、无刷新令牌、无草稿自动保存/版本历史、部分列表无分页、无 APNs 注册。扫码绑定主流程和“已绑定设备”列表已实现，见 2.2、2.4 与 6.3。
+- **移动端缺口**：无一次性/短时效配对码、无稳定的设备 ID、无刷新令牌、无服务端自动保存/冲突检测、部分列表无分页、无 APNs 注册。扫码绑定主流程、“已绑定设备”列表、文章/页面修订历史（手动恢复）与后台本地草稿已实现，见 2.2、2.4、3.12、6.3 与 6.4。
 
 ---
 
@@ -42,10 +42,11 @@ https://blog.example.com/api/v1/posts
 https://blog.example.com/api/admin/posts
 ```
 
-媒体文件返回值形如 `/media/2026/12/xxxx.webp`，需要拼上站点 Origin 才能访问：
+媒体文件返回值形如 `/media/xxxx.webp`（分组仅用于后台管理，不改变文件的公开路径），需要拼上站点 Origin 才能访问：
 
 ```text
-https://blog.example.com/media/2026/12/xxxx.webp
+https://blog.example.com/media/xxxx.webp
+https://blog.example.com/media/123e4567-e89b-42d3-a456-426614174000/xxxx.webp
 ```
 
 > 后台管理界面的路径可以配置（默认 `/admin`），但 **API 路径固定为 `/api/admin` 和 `/api/auth`**，不受后台入口路径影响。
@@ -232,7 +233,10 @@ Cookie 方式不需要手动加 Header，使用 `URLSession` 的 `HTTPCookieStor
       "links": true,
       "probe": true,
       "monitor": true,
-      "stats": true
+      "stats": true,
+      "webhooks": false,
+      "indexnow": false,
+      "newsletter": false
     },
     "expires_at": 1760604800
   }
@@ -297,7 +301,7 @@ Set-Cookie: mote_session=mote_<...>; Path=/; HttpOnly; SameSite=Lax; Expires=...
   "ok": true,
   "data": {
     "admin": {"id": 1, "username": "admin"},
-    "modules": {"links": true, "probe": true, "monitor": true, "stats": true},
+    "modules": {"links": true, "probe": true, "monitor": true, "stats": true, "webhooks": false, "indexnow": false, "newsletter": false},
     "expires_at": 1760604800,
     "method": "totp"
   }
@@ -311,7 +315,7 @@ Set-Cookie: mote_session=mote_<...>; Path=/; HttpOnly; SameSite=Lax; Expires=...
   "ok": true,
   "data": {
     "admin": {"id": 1, "username": "admin"},
-    "modules": {"links": true, "probe": true, "monitor": true, "stats": true},
+    "modules": {"links": true, "probe": true, "monitor": true, "stats": true, "webhooks": false, "indexnow": false, "newsletter": false},
     "expires_at": 1760604800,
     "method": "recovery_code",
     "recovery_codes_remaining": 7
@@ -524,7 +528,7 @@ Cookie 登录：
     "kind": "session",
     "username": "admin",
     "scope": "write",
-    "modules": {"links": true, "probe": true, "monitor": true, "stats": true},
+    "modules": {"links": true, "probe": true, "monitor": true, "stats": true, "webhooks": false, "indexnow": false, "newsletter": false},
     "admin": {"id": 1, "username": "admin"}
   }
 }
@@ -540,7 +544,7 @@ API Key：
     "kind": "api_key",
     "username": "API Key: iOS - iPhone 15",
     "scope": "write",
-    "modules": {"links": true, "probe": true, "monitor": true, "stats": true}
+    "modules": {"links": true, "probe": true, "monitor": true, "stats": true, "webhooks": false, "indexnow": false, "newsletter": false}
   }
 }
 ```
@@ -732,7 +736,7 @@ API Key：
     "excerpt": "文章摘要",
     "content": "# 标题\n\n正文 Markdown",
     "content_html": "<h1>标题</h1><p>正文</p>",
-    "cover": "/media/2026/12/cover.webp",
+    "cover": "/media/cover.webp",
     "category_id": 3,
     "category": {
       "id": 3,
@@ -748,6 +752,10 @@ API Key：
       {"id": 1, "name": "Go", "slug": "go"},
       {"id": 2, "name": "SQLite", "slug": "sqlite"}
     ],
+    "topics": [
+      {"id": 1, "name": "Go 实战", "slug": "go-in-action", "description": "", "sort": 0, "created_at": 1750000000, "updated_at": 1750000000}
+    ],
+    "related_ids": [41, 43],
     "status": "published",
     "pinned": false,
     "allow_comments": true,
@@ -776,6 +784,8 @@ API Key：
 | `category_id` | int64? | 分类 ID，可为 `null` |
 | `category` | object? | 分类对象，仅详情返回；无分类时省略 |
 | `tags` | array | 标签对象数组，永远存在，可为 `[]` |
+| `topics` | array? | 所属专题对象数组；无专题时省略 |
+| `related_ids` | int64[]? | 手动指定的相关文章 ID；未指定时省略，公开端按标签/分类自动推荐 |
 | `status` | string | `draft` / `published` |
 | `pinned` | bool | 是否置顶 |
 | `allow_comments` | bool | 是否允许评论 |
@@ -804,9 +814,10 @@ API Key：
 | `q` | string | — | 标题/摘要/正文的子串搜索，大小写不敏感 |
 | `status` | string | — | `draft` 或 `published`；其他值会被忽略 |
 | `category` | string | — | 分类 **slug** |
-| `tag` | string | — | 标签 **slug** |
+| `tag` | string | — | 标签 **slug**（兼容单标签） |
+| `tags` | string | — | 逗号分隔的标签 slug，最多 20 个，按 AND 组合（两参数同时存在时合并过滤） |
 
-> 草稿箱直接使用 `GET /api/admin/posts?status=draft`，不需要额外接口；但没有自动保存/版本历史（见 6.4）。
+> 草稿箱直接使用 `GET /api/admin/posts?status=draft`，不需要额外接口。每次保存自动保留最近 30 个修订版本，可通过 3.12 的修订 API 查看与恢复；后台编辑器另有每 60 秒的浏览器本地草稿（不写入服务端，见 3.12 与 6.4）。
 
 请求示例：
 
@@ -888,7 +899,9 @@ GET /api/admin/posts?page=1&limit=20&status=draft&category=go
   "encrypted": false,
   "enc_hint": "",
   "enc_password": "",
-  "published_at": 0
+  "published_at": 0,
+  "topic_ids": [1],
+  "related_ids": [41, 43]
 }
 ```
 
@@ -911,6 +924,8 @@ GET /api/admin/posts?page=1&limit=20&status=draft&category=go
 | `enc_hint` | string | 否 | ≤120 字符，加密提示 |
 | `enc_password` | string | 条件 | 加密文章必填；≤200 字节；只写不读 |
 | `published_at` | int64 | 否 | Unix 秒；`status=published` 且为 0 时服务端填当前时间 |
+| `topic_ids` | int64[] | 否 | 所属专题 ID 列表；不存在的 ID 自动忽略，按输入顺序去重保存 |
+| `related_ids` | int64[] | 否 | 手动相关文章 ID 列表；不存在的 ID 与文章自身 ID 自动忽略，按输入顺序去重保存 |
 
 行为细节：
 
@@ -982,7 +997,7 @@ GET /api/admin/posts?page=1&limit=20&status=draft&category=go
   "title": "Hello World（修订）",
   "excerpt": "新的摘要",
   "content": "# 标题\n\n更新后的正文",
-  "cover": "/media/2026/12/cover.webp",
+  "cover": "/media/cover.webp",
   "category_id": 3,
   "tags": ["Go", "SQLite"],
   "status": "published",
@@ -1196,8 +1211,8 @@ Mote 的“笔记/动态”对应 Moments：短文本 + 图片，没有标题。
   "content": "今天写完了 API 文档。",
   "content_html": "<p>今天写完了 API 文档。</p>",
   "images": [
-    "/media/2026/12/a.webp",
-    "/media/2026/12/b.webp"
+    "/media/a.webp",
+    "/media/b.webp"
   ],
   "status": "published",
   "created_at": 1760000000,
@@ -1231,7 +1246,7 @@ Mote 的“笔记/动态”对应 Moments：短文本 + 图片，没有标题。
 ```json
 {
   "content": "今天写完了 API 文档。",
-  "images": ["/media/2026/12/a.webp"],
+  "images": ["/media/a.webp"],
   "status": "published"
 }
 ```
@@ -1435,7 +1450,7 @@ Mote 的“笔记/动态”对应 Moments：短文本 + 图片，没有标题。
 
 #### `POST /api/admin/media`
 
-请求：`multipart/form-data`，文件字段名必须是 **`file`**。
+请求：`multipart/form-data`，文件字段名必须是 **`file`**；可选字段 `group_id` 指定目标分组。
 
 ```http
 POST /api/admin/media HTTP/1.1
@@ -1443,12 +1458,20 @@ X-API-Key: msk_...
 Content-Type: multipart/form-data; boundary=----MoteBoundary
 
 ------MoteBoundary
+Content-Disposition: form-data; name="group_id"
+
+12
+------MoteBoundary
 Content-Disposition: form-data; name="file"; filename="photo.jpg"
 Content-Type: image/jpeg
 
 <binary>
 ------MoteBoundary--
 ```
+
+- `group_id` 省略或留空时上传到默认分组；传入不存在或非法的分组返回 `404 group_not_found`。
+- 所有分组的媒体文件都平铺保存在 `uploads/` 目录，公开路径统一为 `/media/<文件名>`；分组归属仅保存在数据库（`media.group_id`）中。
+- 文件写入磁盘后，媒体记录与 `group_id` 一同保存。
 
 限制：
 
@@ -1476,19 +1499,21 @@ Content-Type: image/jpeg
   "ok": true,
   "data": {
     "id": 89,
-    "path": "/media/2026/12/0123456789abcdef.webp",
+    "path": "/media/0123456789abcdef.webp",
     "filename": "photo.webp",
     "mime": "image/webp",
     "size": 184320,
     "width": 2560,
     "height": 1707,
     "variants": [
-      {"width": 320, "height": 213, "path": "/media/2026/12/0123456789abcdef-320.webp", "size": 8200},
-      {"width": 640, "height": 427, "path": "/media/2026/12/0123456789abcdef-640.webp", "size": 24000},
-      {"width": 1280, "height": 853, "path": "/media/2026/12/0123456789abcdef-1280.webp", "size": 72000},
-      {"width": 2560, "height": 1707, "path": "/media/2026/12/0123456789abcdef.webp", "size": 184320}
+      {"width": 320, "height": 213, "path": "/media/0123456789abcdef-320.webp", "size": 8200},
+      {"width": 640, "height": 427, "path": "/media/0123456789abcdef-640.webp", "size": 24000},
+      {"width": 1280, "height": 853, "path": "/media/0123456789abcdef-1280.webp", "size": 72000},
+      {"width": 2560, "height": 1707, "path": "/media/0123456789abcdef.webp", "size": 184320}
     ],
-    "thumbnail": "/media/2026/12/0123456789abcdef-320.webp",
+    "thumbnail": "/media/0123456789abcdef-320.webp",
+    "group_id": 1,
+    "group_uuid": "default",
     "created_at": 1760000000
   }
 }
@@ -1496,7 +1521,8 @@ Content-Type: image/jpeg
 
 字段说明：
 
-- `path` 可直接作为文章 `cover` 或 Markdown 图片地址；
+- `path` 可直接作为文章 `cover` 或 Markdown 图片地址，文件地址不随分组变化；
+- `group_id` 与 `group_uuid` 标识所属分组，仅用于后台管理与筛选；
 - `width` / `height` 对 AVIF 可能省略；
 - `variants` 可能为空数组（例如 AVIF 或动图 GIF）；
 - `thumbnail` 可能省略。
@@ -1507,6 +1533,7 @@ Content-Type: image/jpeg
 |---|---|---|
 | 400 | `upload_failed` | 保存失败 |
 | 400 | `invalid_request` | 没有选择文件 |
+| 404 | `group_not_found` | 指定分组不存在 |
 | 413 | `file_too_large` | 超过 25 MB |
 | 415 | `unsupported_type` | MIME 不在白名单 |
 | 503 | `setup_required` | 数据库未初始化 |
@@ -1520,15 +1547,29 @@ Content-Type: image/jpeg
 | 参数 | 默认 | 说明 |
 |---|---|---|
 | `q` | — | 按文件名/路径模糊搜索 |
+| `group_id` | — | 只列出指定分组；省略时列出全部分组（兼容旧客户端） |
 | `page` | 1 | 页码 |
 | `limit` | 30 | 最大 100 |
+
+`group_id` 不是正整数时返回 `400 invalid_group`；分组不存在时返回 `404 not_found`。
+
+媒体对象的 `alt` 字段为可选替代文本，未设置时省略；可用以下接口更新：
+
+```http
+PATCH /api/admin/media/{id}/alt
+Content-Type: application/json
+
+{"alt": "图片内容描述"}
+```
+
+`alt` 会去除首尾空白，最多 200 个 Unicode 字符；超过返回 `400 alt_too_long`。响应 `data` 为更新后的媒体对象，`alt` 为空时省略。演示模式写操作返回 `403 demo_restricted`。
 
 响应：
 
 ```json
 {
   "ok": true,
-  "data": [ /* Media 对象数组 */ ],
+  "data": [ /* Media 对象数组（含 group_id / group_uuid） */ ],
   "meta": {
     "pagination": {
       "page": 1,
@@ -1542,7 +1583,82 @@ Content-Type: image/jpeg
 
 排序：`created_at DESC, id DESC`。
 
-#### 3.8.3 删除媒体
+#### 3.8.3 媒体分组
+
+分组 UUID 用于后台逻辑标识分组；默认分组的 UUID 固定为保留值 `default`，不能修改。自定义 UUID 统一转为小写，必须符合标准 `8-4-4-4-12` 十六进制格式，创建后不可修改。分组名称去除首尾空白后长度为 1–80 个字符且不可与其他分组重名；默认分组支持重命名但不可删除。
+
+| 方法与路径 | 说明 |
+|---|---|
+| `GET /api/admin/media/groups` | 列出全部分组（默认分组在前，含各自媒体数量），`data` 为分组数组 |
+| `POST /api/admin/media/groups` | 新建分组并返回 HTTP 201；JSON：`name` 必填，`uuid` 可选，留空自动生成 UUID v4 |
+| `PUT /api/admin/media/groups/{id}` | 重命名分组；JSON：`name` 必填，可一并提交原 `uuid`，修改 UUID 返回 `400 group_uuid_immutable` |
+| `DELETE /api/admin/media/groups/{id}` | 删除空的自定义分组，返回 `{"deleted": true}` |
+
+分组对象字段：`id`、`name`、`uuid`、`is_default`、`count`、`created_at`、`updated_at`。
+
+```json
+{
+  "ok": true,
+  "data": {
+    "id": 2,
+    "name": "文章配图",
+    "uuid": "123e4567-e89b-42d3-a456-426614174000",
+    "is_default": false,
+    "count": 0,
+    "created_at": 1760000000,
+    "updated_at": 1760000000
+  }
+}
+```
+
+错误：
+
+| HTTP | code | 说明 |
+|---|---|---|
+| 400 | `invalid_group_name` | 名称为空或超过 80 个字符 |
+| 400 | `invalid_group_uuid` | UUID 格式错误或使用保留值 `default` |
+| 400 | `default_group_undeletable` | 试图删除默认分组 |
+| 400 | `group_uuid_immutable` | 试图修改已有分组 UUID |
+| 404 | `not_found` | 分组不存在 |
+| 409 | `group_name_exists` | 分组名称已存在 |
+| 409 | `group_uuid_exists` | 分组 UUID 已存在 |
+| 409 | `group_not_empty` | 分组内仍有图片，需先移动后再删除 |
+
+#### 3.8.4 批量移动媒体
+
+#### `POST /api/admin/media/move`
+
+把多张图片从原分组调整到目标分组；只更新媒体记录的分组归属，不移动磁盘文件、不改变公开 URL，也不改写文章或设置中的引用：
+
+```json
+{
+  "ids": [89, 90],
+  "group_id": 2
+}
+```
+
+- `ids`（兼容别名字段 `media_ids`）不可为空，重复 ID 自动去重；
+- 目标分组可用 `group_id`（兼容 `target_group_id`）或 `group_uuid` 指定；
+- 已在目标分组的图片计入 `skipped`，不更新；
+- 数据库事务按批次更新 `media.group_id`，任一步骤失败会整体回滚；
+- 媒体 URL 始终保持 `/media/<文件名>`，移动前后地址与文件内容不变。
+
+响应：
+
+```json
+{
+  "ok": true,
+  "data": {
+    "moved": 2,
+    "skipped": 0,
+    "items": [ /* 移动后的 Media 对象 */ ]
+  }
+}
+```
+
+错误：`400`（`invalid_request`、`invalid_group` 等参数错误）、`404 group_not_found`、`404 media_not_found`、`500 move_failed`。
+
+#### 3.8.5 删除媒体
 
 #### `DELETE /api/admin/media/{id}`
 
@@ -1550,16 +1666,18 @@ Content-Type: image/jpeg
 {"ok": true, "data": {"deleted": true}}
 ```
 
-会删除数据库记录和磁盘上的所有变体文件。删除失败返回 500 `delete_failed`。
+会删除数据库记录和磁盘上的原图及所有变体文件。删除失败返回 500 `delete_failed`。
 
-#### 3.8.4 访问媒体
+#### 3.8.6 访问媒体
 
-#### `GET /media/{name}`
+#### `GET /media/{filename}`
 
-- 公开静态文件；
-- 不允许目录列表和路径穿越；
-- 响应 `Cache-Control: public, max-age=31536000, immutable`；
-- 私有模式下 `/media/*` 也会被拦截（返回 401）。
+- 媒体路径固定为单段 `/media/<文件名>`；分组只影响后台列表筛选，不出现在 URL 中；文件名不得含路径分隔符、隐藏文件或保留字符；
+- 不允许目录列表和路径穿越；仅支持 `GET` / `HEAD`，其余方法返回 `405` 并带 `Allow: GET, HEAD`；
+- 私有模式下 `/media/*` 也会被拦截（返回 `401`）；
+- 不存在、路径非法或旧的分组式/额外路径段 URL 均返回 404，并带 `Cache-Control: no-store`，避免临时挂载故障被浏览器或 CDN 长期缓存；
+- 正常响应带 `Cache-Control: public, max-age=31536000, immutable`、`Cross-Origin-Resource-Policy: same-origin` 与 `Vary: Referer`；
+- 防盗链：`Referer` 为空（直接在地址栏打开、普通图片请求）允许访问；存在 `Referer` 时，其主机（含默认端口归一化，协议不参与比较）必须与当前请求主机一致，否则返回 `403 forbidden`。反向代理终止 TLS 时仍按请求到达 Mote 的主机判断。
 
 > 上传接口没有分片/断点续传，也没有直接上传到对象存储的签名 URL。大文件失败后只能重传。
 
@@ -1656,14 +1774,119 @@ Content-Type: image/jpeg
 | `POST` | `/api/admin/auto-backup/run` | 使用已保存配置立即执行一次备份任务 |
 | `GET` | `/api/admin/auto-backup/files/{name}` | 下载本地备份文件（校验文件名，仅允许 `.zip`） |
 | `DELETE` | `/api/admin/auto-backup/files/{name}` | 删除本地备份文件 |
-| `GET` | `/api/admin/modules` | 模块开关 |
-| `PUT` | `/api/admin/modules` | `{"modules":{"links":true,...}}` |
+| `GET` | `/api/admin/modules` | 模块开关与目录；`links`/`probe`/`monitor`/`stats` 默认开启，`webhooks`/`indexnow`/`newsletter` 默认关闭 |
+| `PUT` | `/api/admin/modules` | `{"modules":{"links":true,...}}`；关闭模块后对应后台导航/设置区、公开与后台接口返回 404，后台任务停止但保留数据 |
 
 `GET /api/admin/backup` 返回附件形式的数据备份；`POST /api/admin/restore` 成功后返回 `{"pending": {...}, "restart_required": true}`，进程重启时才会替换数据库和上传文件。
 
 自动备份支持 `interval`（间隔 1–168 小时）、`daily`、`weekly`（周一到周日）计划，按站点时区计算；`keep` 为 0–100（默认 7，0 表示不自动清理）。远程存储类型 `off` / `webdav` / `s3`。接口返回的配置会移除密码、Secret Key 与 Session Token，仅通过 `password_set` / `secret_key_set` / `session_token_set` 表示是否已设置。演示模式下自动备份接口统一返回 `403 demo_restricted`。
 
 iOS 通常不需要写设置；读取 `GET /api/v1/site` 即可获得公开配置。
+
+### 3.11 回收站、跳转、备份恢复、导入导出与扩展功能（v1.0.0）
+
+数据库迁移新增 v12（回收站软删除与 301 跳转表）及 v13（Webhook、IndexNow、Newsletter 表）。以下接口均需后台认证并受 CSRF 保护；演示模式下写操作返回 `403 demo_restricted`。
+
+| Method | URL | 说明 |
+|---|---|---|
+| `GET` | `/api/admin/recycle?kind=&q=&page=&limit=` | 回收站列表，返回 `{items, retention_days}` 与分页；`kind` 为 `post`/`page`/`moment` |
+| `POST` | `/api/admin/recycle/bulk` | `{action, items}`，最多 100 项；`action` 支持 `restore`/`purge`/`pin`/`unpin`/`hide`/`show`；返回 `{action, applied, skipped, results}` |
+| `POST` | `/api/admin/recycle/clear` | 清空回收站，`{confirm:true}` |
+| `GET` | `/api/admin/redirects?q=&page=&limit=` | 301 规则列表（`data` 数组 + `meta.pagination`） |
+| `POST` / `PUT` | `/api/admin/redirects` / `/{id}` | `{source, target}`，仅站内路径；自动规则由文章/页面改 slug 生成并合并链、防循环，不覆盖人工规则 |
+| `GET` / `DELETE` | `/api/admin/redirects/{id}` | 规则详情 / 删除 |
+| `POST` | `/api/admin/backup` | `{password?, confirm_password?}`，下载可选密码加密的备份 zip；空密码生成旧格式未加密 zip |
+| `POST` | `/api/admin/restore` | multipart 字段 `file`（+ 可选 `password`），校验并暂存后返回 `{pending, restart_required:true}` |
+| `POST` | `/api/admin/restore/local` | `{name, password?}`，从本地/自动备份恢复 |
+| `POST` | `/api/admin/restore/url` | `{url, password?}`，仅公网 HTTPS，逐跳校验重定向并防 SSRF |
+| `GET` | `/api/admin/content/export` | 导出 zip（manifest、Markdown、可逆 frontmatter、引用媒体），默认跳过加密文章并在清单报告 |
+| `POST` | `/api/admin/content/import` | multipart 字段 `file`，可选 `type=wxr|mote` 与 `download_media=1`；支持 Mote 导出包与 WordPress WXR，返回 `{manifest, report, counts}` |
+| `GET/POST` | `/api/admin/webhooks` | 订阅列表（含事件列表与高级开关）/ 创建；请求字段 `{name, platform, url, secret, token, chat_id, keyword, events, enabled}`，密钥只写不回显 |
+| `PUT/DELETE` | `/api/admin/webhooks/{id}` | 更新（secret/token 留空保留原值）/ 删除 |
+| `POST` | `/api/admin/webhooks/{id}/toggle`、`/test` | 启停 `{enabled}` / 发送测试事件 |
+| `GET` | `/api/admin/webhooks/{id}/deliveries` | 最近投递记录（持久化任务重启后继续重试） |
+| `GET/PUT` | `/api/admin/webhook-settings` | `{allow_private, allow_http}`，默认仅公网 HTTPS，高级选项需显式开启 |
+| `GET/PUT` | `/api/admin/indexnow` | 获取状态 `{enabled,key,site_url,key_file,ready,log,error?}` / 开关 `{enabled}` |
+| `POST` | `/api/admin/indexnow/regenerate`、`/submit` | 重新生成 Key / 异步重推全站公开 URL（返回 `{queued,total}`） |
+| `GET` | `/api/admin/newsletter/subscribers`、`/stats`、`/export` | 订阅者分页筛选、状态统计、防注入 CSV 导出 |
+| `DELETE` | `/api/admin/newsletter/subscribers/{id}` | 删除订阅者 |
+| `GET/POST` | `/api/admin/newsletter/campaigns` | 活动列表 / 创建 `{subject, content_md}` |
+| `GET/PUT/DELETE` | `/api/admin/newsletter/campaigns/{id}` | 详情 / 更新 / 删除（仅草稿可删除） |
+| `POST` | `/api/admin/newsletter/campaigns/{id}/preview`、`/test`、`/send`、`/retry` | 预览、测试邮件、群发 active 订阅者、仅重试失败投递 |
+| `GET` | `/api/admin/newsletter/campaigns/{id}/deliveries` | 活动投递记录 |
+
+补充规则：
+
+- 备份密码只在 POST body 中传输，不进入 URL、日志或数据库；加密备份采用 scrypt 参数校验与分块 AES-256-GCM，防篡改/截断，失败清理临时文件；恢复前必须成功创建快照，快照失败不应用恢复。
+- 回收站内容保留 slug；公开列表/详情/搜索/RSS/Sitemap/计数/上下篇均排除软删除内容，恢复后重建搜索索引。`site.recycle_retention_days` 默认 30（0=不清理）。
+- 301 仅处理 `GET/HEAD` 并保留 query string，不处理 `/api`、`/admin`、`/media`、`/assets` 等保留路径；目标失效（回收站/删除）时返回 404，恢复后自动生效。
+- Webhook 支持平台 `generic`/`wecom`/`dingtalk`/`feishu`/`telegram`；通用请求体 `{event, timestamp, data}`，带 `X-Mote-Signature: sha256=<hex>`（对 `timestamp+"."+rawBody` 做 HMAC-SHA256）。事件含内容发布/更新/删除、评论创建/通过/回复、友链通过/拒绝、备份失败/恢复、监测异常/恢复与 `webhook.test`。
+- IndexNow Key 为 8–128 位 URL 安全随机串，启用后通过 `GET /<key>.txt` 公开（`no-store`）；文章/页面首次公开或公开更新入队（300 秒去重），草稿/隐藏/回收站内容不入队，分批最多 100 URL。`site.url` 需为合法公网 `http(s)` 地址（保存配置不依赖 DNS 解析）。
+- 模块管理：`links`/`probe`/`monitor`/`stats` 默认开启；`webhooks`/`indexnow`/`newsletter` 默认关闭，需手动开启。关闭模块后对应后台导航/设置区、公开接口与后台接口返回 404，后台任务停止但不删除已有数据。Webhook 设置已并入「设置 → 通知设置」，IndexNow 设置已并入「设置 → SEO 设置」，左侧导航不再有独立「集成」分组；Newsletter 管理仍在「互动 → 邮件订阅」。
+- Newsletter 邮件（确认、退订、群发）统一使用通知设置的品牌化邮件外壳（站点 Logo、站点名、描述与页脚版权），活动预览/测试/群发一致；`site.newsletter_form_enabled` 需同时开启 `newsletter` 模块才显示页脚订阅表单。
+- 前台列表页标签支持多选（点击选中、再次点击反选），多标签按 AND 过滤；`tags` 查询参数为逗号分隔 slug（最多 20 个），选择写入 URL，分页与从文章返回保留，离开列表页清除；无结果时返回 200 空状态页面并提供清除标签筛选。
+
+---
+
+### 3.12 修订、专题、媒体 ALT、链接检查与评论反垃圾（v1.0.0）
+
+数据库迁移 v14 新增修订历史、专题、相关文章、链接检查表和 `media.alt` 列。以下写操作需后台认证并受 CSRF 保护；演示模式下写操作返回 `403 demo_restricted`，链接检查查询仍可读取。
+
+#### 3.12.1 文章/页面修订历史
+
+| Method | URL | 说明 |
+|---|---|---|
+| `GET` | `/api/admin/posts/{id}/revisions` | 文章修订列表，`data` 按时间倒序，最多 30 项，仅含 `{id, target_type, target_id, title, created_at}` |
+| `GET` | `/api/admin/pages/{id}/revisions` | 页面修订列表，结构同上 |
+| `GET` | `/api/admin/revisions/{id}` | 修订详情：`{id, target_type, target_id, title, created_at, data}`；文章 `data` 含 title/excerpt/content/cover/category_id/tags/status/allow_comments/pinned/hidden/enc_hint/topic_ids/related_ids，页面 `data` 含 title/content/status/pinned/hidden |
+| `POST` | `/api/admin/revisions/{id}/restore` | 恢复到该版本（空请求体）；成功返回 `{"restored": true, "post": ...}` 或 `"page": ...`；文章为加密时返回 `400 encrypted_post` |
+
+- 每次创建/更新文章或页面会保存一个内容快照；内容与最近版本相同则跳过，每个对象最多保留最近 30 个不同版本。
+- 恢复文章/页面会按当前 slug 规则检查冲突并生成新版本、触发公开页面/搜索联动；文章加密状态不支持从历史版本恢复。
+- 后台编辑器每 60 秒把未保存内容存入浏览器 `localStorage`；重新进入编辑器时可恢复或丢弃本地草稿，该草稿不会上传到服务端。
+
+#### 3.12.2 专题与相关文章
+
+| Method | URL | 说明 |
+|---|---|---|
+| `GET` | `/api/admin/topics` | 专题列表（`data` 为 Topic 数组） |
+| `POST` | `/api/admin/topics` | 新建专题；`TopicInput {name, slug, description, sort}`，HTTP 201 |
+| `PUT` / `DELETE` | `/api/admin/topics/{id}` | 更新 / 删除专题；删除不会删除文章，仅解除关联 |
+| `GET` | `/api/v1/topics` | 公开专题列表（含文章数） |
+| `GET` | `/api/v1/topics/{slug}` | 专题详情与文章分页，`data: {topic, posts}` |
+| `GET` | `/api/v1/posts/{slug}/related?limit=6` | 相关文章列表，`limit` 1–12，默认 6；优先手动 `related_ids`，否则共享标签/分类推荐 |
+
+- `name` 去空白后 1–60 字符（空/超长返回 `400 invalid_name`），`description` ≤500 字符（`400 description_too_long`），`sort` 为整数（负数归 0）；`slug` 留空自动生成并保证唯一。文章写入使用 `PostInput.topic_ids` 与 `PostInput.related_ids`，不存在的关联 ID 自动忽略；公开专题详情 `meta` 含 `pagination` 与 `filters.tags`。
+
+#### 3.12.3 媒体 ALT
+
+`PATCH /api/admin/media/{id}/alt` 见 3.8.2；接收 `{alt}`，去空白后 ≤200 字符，超限返回 `400 alt_too_long`，返回更新后的 Media（`alt` 为空时省略）。
+
+#### 3.12.4 失效链接检查
+
+| Method | URL | 说明 |
+|---|---|---|
+| `GET` | `/api/admin/link-checks` | 最近一次检查结果列表，`meta {enabled, external, interval_hours, last_run}` |
+| `POST` | `/api/admin/link-checks/run` | 立即同步检查（最长 90 秒），返回检查结果，`meta {total, broken}` |
+
+检查公开文章与页面正文中的站内链接（如 `/post/`、`/page/`、`/topic/` 等）及可选外链（开启 `link_check_external` 后每轮最多 80 个唯一外链，HEAD 5 秒超时、最多 3 次重定向）。每个结果含 `{id, target_type, url, status, status_code?, error?, checked_at}`，`target_type` 为 `internal`/`external`，`status` 为 `broken`/`ok`。服务运行约 20 秒后首次定时检查，此后每分钟检查是否距上次运行达到 `site.link_check_interval_hours`（1–168，默认 24 小时）。
+
+#### 3.12.5 评论反垃圾设置与错误
+
+`PUT /api/admin/settings` 的 `site` 中新增：
+
+| 字段 | 默认 | 范围 | 说明 |
+|---|---|---|---|
+| `comment_min_seconds` | 2 | 0–60 | 评论最短填写时间；`0` 关闭，`started_at` 缺失/为 0 时兼容旧客户端不拒绝 |
+| `comment_keywords` | 空 | ≤4000 字符 | 关键词/正则，每行、逗号或分号分隔；`re:` 开头按 Go 正则匹配 |
+| `comment_max_links` | 2 | 0–20 | 单条评论最多链接数，`0` 不限制 |
+| `comment_rate_limit` | 20 | 1–600 | 每 IP 每分钟评论上限 |
+| `comment_rate_burst` | 5 | 1–100 | 每 IP 评论突发额度 |
+| `link_check_enabled` | true | bool | 是否启用定时链接检查 |
+| `link_check_external` | false | bool | 是否检查外链 |
+| `link_check_interval_hours` | 24 | 1–168 | 定时检查间隔（小时） |
+
+评论 POST 新增可选 `started_at`（Unix 秒）；关键词/正则命中返回 `400 blocked_content`，链接数超限返回 `400 too_many_links`，触发频率或最短填写时间返回 `429 rate_limited`，验证码错误仍为 `400 invalid_captcha`，`website` 蜜罐命中仍静默成功但不落库。
 
 ---
 
@@ -1734,7 +1957,10 @@ iOS 通常不需要写设置；读取 `GET /api/v1/site` 即可获得公开配�
       "links": true,
       "probe": true,
       "monitor": true,
-      "stats": true
+      "stats": true,
+      "webhooks": false,
+      "indexnow": false,
+      "newsletter": false
     },
     "version": {
       "version": "1.4.0",
@@ -1771,7 +1997,8 @@ iOS 通常不需要写设置；读取 `GET /api/v1/site` 即可获得公开配�
 | `limit` | `site.posts_per_page` | 最大 50 |
 | `q` | — | 标题/摘要/正文搜索 |
 | `category` | — | 分类 slug |
-| `tag` | — | 标签 slug |
+| `tag` | — | 标签 slug（兼容单标签） |
+| `tags` | — | 逗号分隔的标签 slug，最多 20 个，按 AND 组合（与 `tag` 同时提供时合并） |
 
 响应：
 
@@ -1784,7 +2011,7 @@ iOS 通常不需要写设置；读取 `GET /api/v1/site` 即可获得公开配�
       "slug": "hello-world",
       "title": "Hello World",
       "excerpt": "文章摘要",
-      "cover": "/media/2026/12/cover.webp",
+      "cover": "/media/cover.webp",
       "category_id": 3,
       "category": {
         "id": 3,
@@ -1883,7 +2110,7 @@ iOS 通常不需要写设置；读取 `GET /api/v1/site` 即可获得公开配�
     "excerpt": "文章摘要",
     "content": "# 标题\n\n正文 Markdown",
     "content_html": "<h1>标题</h1><p>正文</p>",
-    "cover": "/media/2026/12/cover.webp",
+    "cover": "/media/cover.webp",
     "category_id": 3,
     "category": {
       "id": 3,
@@ -2016,6 +2243,7 @@ iOS 通常不需要写设置；读取 `GET /api/v1/site` 即可获得公开配�
   "content": "写得好。",
   "parent_id": null,
   "website": "",
+  "started_at": 1760000000,
   "captcha_id": "",
   "captcha_answer": ""
 }
@@ -2029,8 +2257,10 @@ iOS 通常不需要写设置；读取 `GET /api/v1/site` 即可获得公开配�
 | `email` | 可选；≤160 字符；必须是合法邮箱 |
 | `content` | 2–2000 字符 |
 | `parent_id` | 可选；必须是同一文章下已审核通过的评论 |
-| `website` | 蜜罐字段，必须为空；非空时服务端不会写库，但仍返回 201 + `pending`，用于迷惑机器人 |
+| `website` | 蜜罐字段，必须为空；非空时服务端不会写库、不入库，但仍返回 201 + `pending`，用于迷惑机器人 |
+| `started_at` | 可选，打开表单时的 Unix 秒；缺失或为 0 时兼容旧客户端不校验最短时间；填写过快（`comment_min_seconds`）返回 429 `rate_limited` |
 | `captcha_id` / `captcha_answer` | 仅当站点开启验证码时必填 |
+| 频率 / 内容 | 每 IP 受 `comment_rate_limit`/`comment_rate_burst` 限流；命中 `comment_keywords` 返回 `blocked_content`；正文链接数超过 `comment_max_links` 返回 `too_many_links` |
 
 成功：HTTP 201。
 
@@ -2065,8 +2295,10 @@ iOS 通常不需要写设置；读取 `GET /api/v1/site` 即可获得公开配�
 | 403 | `comments_disabled` | 站点关闭评论 / 文章关闭评论 / 文章加密 |
 | 400 | `invalid_request` | 昵称、正文、邮箱或父评论不合法 |
 | 400 | `invalid_captcha` | 验证码错误或过期 |
+| 400 | `blocked_content` | 评论命中屏蔽关键词/正则 |
+| 400 | `too_many_links` | 评论链接数量超过 `site.comment_max_links` |
 | 404 | `not_found` | 文章不存在 |
-| 429 | `rate_limited` | 每 IP 20 次/分钟 |
+| 429 | `rate_limited` | 超过评论频率限制或填写过快（默认每 IP 20 次/分钟、突发额度 5） |
 
 #### 验证码
 
@@ -2100,7 +2332,7 @@ iOS 通常不需要写设置；读取 `GET /api/v1/site` 即可获得公开配�
       "id": 9,
       "content": "今天写完了 API 文档。",
       "content_html": "<p>今天写完了 API 文档。</p>",
-      "images": ["/media/2026/12/a.webp"],
+      "images": ["/media/a.webp"],
       "status": "published",
       "created_at": 1760000000,
       "updated_at": 1760000000
@@ -2267,6 +2499,10 @@ iOS 通常不需要写设置；读取 `GET /api/v1/site` 即可获得公开配�
 | `POST` | `/api/v1/links/apply` | 友链申请（受 links 模块控制） |
 | `GET` | `/api/v1/probe` | 探针数据（受 probe 模块控制） |
 | `GET` | `/api/v1/monitors` | 站点监测数据（受 monitor 模块控制） |
+| `POST` | `/api/v1/newsletter/subscribe` | Newsletter 双确认订阅 `{email, website(蜜罐)}`，限流并通用响应防枚举 |
+| `GET/POST` | `/newsletter/confirm` / `/api/v1/newsletter/confirm` | 确认落地页（GET 不消费 token）/ POST 确认（token 48h 有效，一次性） |
+| `GET/POST` | `/newsletter/unsubscribe` | 退订落地页（GET）与一键退订（POST） |
+| `GET` | `/<indexnow-key>.txt` | IndexNow 启用时返回纯文本 Key（`no-store`），优先于前台兜底路由 |
 | `GET` | `/feed.xml` / `/rss.xml` | RSS |
 | `GET` | `/sitemap.xml` | 站点地图 |
 | `GET` | `/robots.txt` | robots |
@@ -2328,6 +2564,12 @@ iOS 通常不需要写设置；读取 `GET /api/v1/site` 即可获得公开配�
 | `challenge_expired` | 400 | MFA challenge 过期 |
 | `invalid_code` | 401 | MFA 验证码错误 |
 | `invalid_captcha` | 400 | 评论验证码错误 |
+| `blocked_content` | 400 | 评论命中屏蔽关键词/正则 |
+| `too_many_links` | 400 | 评论链接数量超限 |
+| `alt_too_long` | 400 | 媒体 ALT 超过 200 字符 |
+| `encrypted_post` | 400 | 加密文章不支持从历史版本恢复 |
+| `invalid_name` | 400 | 专题名称不合法 |
+| `description_too_long` | 400 | 专题描述超过 500 字符 |
 | `comments_disabled` | 403 | 评论关闭 |
 | `post_locked` | 403 | 加密文章禁止评论 |
 | `unsupported_type` | 415 | 上传类型不支持 |
@@ -2341,7 +2583,7 @@ iOS 通常不需要写设置；读取 `GET /api/v1/site` 即可获得公开配�
 
 ## 6. 建议补充的移动端接口 / 能力
 
-以下按优先级排列。当前后端**没有**这些能力，iOS 只能绕行或等待后端实现。
+以下按优先级排列；已实现的能力在对应小节标注，其余仍待补，iOS 只能绕行或等待后端实现。
 
 ### P0：阻断 iOS 体验
 
@@ -2449,38 +2691,14 @@ POST /api/admin/mobile/bind
 
 #### 6.4 草稿自动保存 / 版本历史
 
-现状：草稿只是 `status=draft` 的文章，没有自动保存、没有版本、没有冲突检测。`PUT` 又是全量替换，移动端网络中断很容易覆盖内容。
-
-建议：
+现状（v1.0.0 更新）：**已实现**文章与页面的修订历史与手动恢复（`GET /api/admin/posts/{id}/revisions`、`GET /api/admin/pages/{id}/revisions`、`GET /api/admin/revisions/{id}`、`POST /api/admin/revisions/{id}/restore`，每对象保留最近 30 个不同版本，见 3.12.1）；后台编辑器会每 60 秒把未保存内容写入浏览器本地草稿，可在重新打开时恢复或丢弃。
+仍缺：**服务端自动保存、版本冲突检测（409）与局部 `PATCH`**；`PUT /api/admin/posts/{id}` 仍是全量替换，移动端编辑前仍须先 GET 完整对象。若后续补服务端自动保存，建议采用：
 
 ```http
 POST /api/admin/posts/{id}/autosave
 ```
 
-```json
-{
-  "title": "草稿标题",
-  "content": "......",
-  "base_updated_at": 1760000000
-}
-```
-
-响应：
-
-```json
-{
-  "ok": true,
-  "data": {
-    "saved_at": 1760000100,
-    "updated_at": 1760000100,
-    "conflict": false
-  }
-}
-```
-
-- `base_updated_at` 与服务端当前值不一致时返回 `409 conflict`，并带上服务端最新版本；
-- 另提供 `GET /api/admin/posts/{id}/revisions` 与 `POST /api/admin/posts/{id}/revisions/{rev}/restore`；
-- 或者至少提供 `PATCH /api/admin/posts/{id}` 局部更新，避免全量覆盖。
+请求 `{title, content, base_updated_at}`，响应 `{saved_at, updated_at, conflict}`；`base_updated_at` 与服务端当前值不一致时返回 `409 conflict` 并带上服务端最新版本。
 
 #### 6.5 补齐分页
 
@@ -2624,12 +2842,18 @@ GET /api/v1/sync?since=1760000000&cursor=...
 
 | 功能 | 源码 |
 |---|---|
-| 路由表 | `internal/server/server.go:158` |
+| 路由表 | `internal/server/server.go`（含 `registerFeatureRoutes`）、`internal/server/features.go`（修订/专题/媒体 ALT/链接检查/反垃圾） |
 | 统一响应 / 参数解析 | `internal/server/helpers.go` |
 | 登录 / 会话 / API Key | `internal/server/auth.go` |
-| 文章 / 分类 / 标签 / 瞬间 / 页面 / 评论 / 导航 | `internal/server/admin.go` |
-| 公开 API | `internal/server/public.go` |
+| 文章 / 分类 / 标签 / 瞬间 / 页面 / 评论 / 导航 | `internal/server/admin.go`；文章/页面修订实现见 `internal/store/features.go` |
+| 公开 API | `internal/server/public.go`、`internal/server/redirects.go`、`internal/server/newsletter.go` |
 | 媒体上传 | `internal/server/media.go` |
+| 回收站 / 301 | `internal/server/recycle.go`、`internal/server/redirects.go`、`internal/store/recycle.go` |
+| 备份加密与恢复 | `internal/server/backup_crypto.go`、`internal/backup/crypto.go` |
+| 内容导入导出 / WXR | `internal/server/contentio.go`、`internal/contentio/` |
+| Webhook / IndexNow | `internal/server/webhooks.go`、`internal/server/indexnow.go`、`internal/webhook/` |
+| Newsletter | `internal/server/newsletter.go`、`internal/store/newsletter.go` |
+| 安全出站 HTTP | `internal/safehttp/` |
 | 站点设置 | `internal/server/settings.go` |
 | 离线快照 | `internal/server/snapshot.go` |
 | 数据模型 | `internal/store/models.go` |

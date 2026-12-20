@@ -2,21 +2,24 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"image"
 	"image/gif"
 	_ "image/jpeg"
 	_ "image/png"
 	"io"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
-	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/gen2brain/vpx/webp"
+	"github.com/usxs/mote/internal/mediapath"
 	"github.com/usxs/mote/internal/store"
 	"golang.org/x/image/draw"
 )
@@ -39,8 +42,52 @@ func (s *Server) mediaUploadLimitLabel() string {
 	return "25MB"
 }
 
-// handleMedia serves uploads without directory listings. Only flat file names
-// are accepted; traversal and dotfiles are rejected before touching the disk.
+func (s *Server) mediaDiskPath(raw string) (string, bool) {
+	return mediapath.Resolve(s.uploads, raw)
+}
+
+// mediaHotlinkAllowed enforces same-origin or empty Referer access for media.
+// It intentionally compares only the authority host: reverse proxies often
+// terminate TLS before the request reaches Mote.
+func (s *Server) mediaHotlinkAllowed(w http.ResponseWriter, r *http.Request) bool {
+	w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
+	w.Header().Add("Vary", "Referer")
+	ref := strings.TrimSpace(r.Header.Get("Referer"))
+	if ref == "" {
+		return true
+	}
+	u, err := url.Parse(ref)
+	if err != nil || u.Host == "" || !sameMediaAuthority(u, r) {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return false
+	}
+	return true
+}
+
+func sameMediaAuthority(u *url.URL, r *http.Request) bool {
+	host := strings.ToLower(strings.TrimSpace(u.Host))
+	reqHost := strings.ToLower(strings.TrimSpace(r.Host))
+	if host == "" || reqHost == "" {
+		return false
+	}
+	normalize := func(authority, scheme string) string {
+		if h, p, err := net.SplitHostPort(authority); err == nil {
+			if (scheme == "http" && p == "80") || (scheme == "https" && p == "443") {
+				return strings.ToLower(h)
+			}
+			return strings.ToLower(h) + ":" + p
+		}
+		return strings.ToLower(authority)
+	}
+	reqScheme := "http"
+	if r.TLS != nil {
+		reqScheme = "https"
+	}
+	return normalize(u.Host, strings.ToLower(u.Scheme)) == normalize(r.Host, reqScheme)
+}
+
+// handleMedia serves uploaded files from the uploads directory with stable
+// flat paths. Directory listings, nested paths and traversal are rejected.
 func (s *Server) handleMedia(w http.ResponseWriter, r *http.Request) {
 	// A missing upload must not be cached by the browser or an edge cache:
 	// otherwise a temporary mount problem turns into a long-lived broken image.
@@ -50,24 +97,20 @@ func (s *Server) handleMedia(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	name := strings.TrimPrefix(r.URL.Path, "/media/")
-	if name == "" || strings.Contains(name, "/") || strings.HasPrefix(name, ".") {
+	if !s.mediaHotlinkAllowed(w, r) {
+		return
+	}
+	dest, ok := s.mediaDiskPath(r.URL.Path)
+	if !ok {
 		http.NotFound(w, r)
 		return
 	}
-	clean := path.Clean(name)
-	if clean != name || strings.Contains(clean, "..") {
-		http.NotFound(w, r)
+	if info, err := os.Stat(dest); err == nil && info.Mode().IsRegular() {
+		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		http.ServeFile(w, r, dest)
 		return
 	}
-	dest := filepath.Join(s.uploads, clean)
-	info, err := os.Stat(dest)
-	if err != nil || !info.Mode().IsRegular() {
-		http.NotFound(w, r)
-		return
-	}
-	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-	http.ServeFile(w, r, dest)
+	http.NotFound(w, r)
 }
 
 var mediaTypes = map[string]string{
@@ -86,12 +129,37 @@ func (s *Server) handleAdminListMedia(w http.ResponseWriter, r *http.Request) {
 	q := strings.TrimSpace(r.URL.Query().Get("q"))
 	page := queryInt(r, "page", 1, 1, 100000)
 	limit := queryInt(r, "limit", 30, 1, 100)
-	items, meta, err := st.ListMedia(r.Context(), q, page, limit)
+	var groupID int64
+	if raw := strings.TrimSpace(r.URL.Query().Get("group_id")); raw != "" {
+		id, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || id <= 0 {
+			writeFail(w, http.StatusBadRequest, "invalid_group", "分组无效")
+			return
+		}
+		if _, err := st.GetMediaGroup(r.Context(), id); err != nil {
+			writeStoreError(w, err)
+			return
+		}
+		groupID = id
+	}
+	items, meta, err := st.ListMediaByGroup(r.Context(), q, groupID, page, limit)
 	if err != nil {
 		writeStoreError(w, err)
 		return
 	}
 	writeOK(w, items, map[string]any{"pagination": meta})
+}
+
+func (s *Server) resolveUploadGroup(ctx context.Context, st *store.Store, raw string) (*store.MediaGroup, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return st.DefaultMediaGroup(ctx)
+	}
+	id, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || id <= 0 {
+		return nil, store.ErrNotFound
+	}
+	return st.GetMediaGroup(ctx, id)
 }
 
 func (s *Server) handleAdminUploadMedia(w http.ResponseWriter, r *http.Request) {
@@ -134,11 +202,22 @@ func (s *Server) handleAdminUploadMedia(w http.ResponseWriter, r *http.Request) 
 		writeFail(w, http.StatusServiceUnavailable, "setup_required", "站点尚未初始化")
 		return
 	}
+	group, err := s.resolveUploadGroup(r.Context(), st, r.FormValue("group_id"))
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			writeFail(w, http.StatusNotFound, "group_not_found", "分组不存在")
+			return
+		}
+		writeStoreError(w, err)
+		return
+	}
 	media, err := s.processMediaUpload(file, safeFilename(header.Filename), mime, ext)
 	if err != nil {
 		writeFail(w, http.StatusBadRequest, "upload_failed", err.Error())
 		return
 	}
+	media.GroupID = group.ID
+	media.GroupUUID = group.UUID
 	if err := st.CreateMedia(r.Context(), media); err != nil {
 		s.removeMediaFiles(media)
 		writeStoreError(w, err)
@@ -152,7 +231,8 @@ var imageWidths = []int{320, 640, 1280, 2560}
 // processMediaUpload converts raster images to responsive WebP variants and
 // deliberately discards the uploaded original. AVIF and animated GIFs cannot
 // be represented faithfully by the encoder, so those keep the original file as
-// a compatibility path.
+// a compatibility path. Group membership is database metadata only; files
+// always stay in the flat uploads directory.
 func (s *Server) processMediaUpload(file io.Reader, filename, mime, ext string) (*store.Media, error) {
 	if mime == "image/avif" {
 		return s.storeOriginalUpload(file, filename, mime, ext)
@@ -207,7 +287,7 @@ func (s *Server) processMediaUpload(file io.Reader, filename, mime, ext string) 
 			return nil, errors.New("保存 WebP 失败")
 		}
 		variants = append(variants, store.MediaVariant{
-			Width: width, Height: height, Path: "/media/" + name, Size: int64(buf.Len()),
+			Width: width, Height: height, Path: mediapath.URL(name), Size: int64(buf.Len()),
 		})
 	}
 	if len(variants) == 0 {
@@ -222,6 +302,9 @@ func (s *Server) processMediaUpload(file io.Reader, filename, mime, ext string) 
 }
 
 func (s *Server) storeOriginalUpload(file io.Reader, filename, mime, ext string) (*store.Media, error) {
+	if err := os.MkdirAll(s.uploads, 0o755); err != nil {
+		return nil, errors.New("保存文件失败")
+	}
 	name := randomHex(12) + ext
 	dest := filepath.Join(s.uploads, name)
 	out, err := os.OpenFile(dest, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
@@ -238,7 +321,7 @@ func (s *Server) storeOriginalUpload(file io.Reader, filename, mime, ext string)
 		}
 		return nil, errors.New("保存文件失败")
 	}
-	m := &store.Media{Path: "/media/" + name, Filename: filename, MIME: mime, Size: size, CreatedAt: time.Now().Unix()}
+	m := &store.Media{Path: mediapath.URL(name), Filename: filename, MIME: mime, Size: size, CreatedAt: time.Now().Unix()}
 	if width, height, err := imageDimensions(dest); err == nil {
 		m.Width, m.Height = width, height
 	}
@@ -250,7 +333,7 @@ func (s *Server) storeBytes(filename, mime, ext string, data []byte, variants []
 	if err := writeUploadFile(s.uploads, name, data); err != nil {
 		return nil, errors.New("保存文件失败")
 	}
-	m := &store.Media{Path: "/media/" + name, Filename: filename, MIME: mime, Size: int64(len(data)), Variants: variants, CreatedAt: time.Now().Unix()}
+	m := &store.Media{Path: mediapath.URL(name), Filename: filename, MIME: mime, Size: int64(len(data)), Variants: variants, CreatedAt: time.Now().Unix()}
 	if width, height, err := imageDimensions(filepath.Join(s.uploads, name)); err == nil {
 		m.Width, m.Height = width, height
 	}
@@ -258,16 +341,19 @@ func (s *Server) storeBytes(filename, mime, ext string, data []byte, variants []
 }
 
 func (s *Server) deleteMediaFiles(m *store.Media) error {
+	if m == nil {
+		return nil
+	}
 	paths := []string{m.Path}
 	for _, v := range m.Variants {
 		paths = append(paths, v.Path)
 	}
 	for _, p := range paths {
-		name := filepath.Base(p)
-		if name == "." || name == string(filepath.Separator) || name == "" {
+		dest, ok := s.mediaDiskPath(p)
+		if !ok {
 			continue
 		}
-		if err := os.Remove(filepath.Join(s.uploads, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		if err := os.Remove(dest); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
 	}
@@ -283,14 +369,16 @@ func (s *Server) removeMediaFiles(m *store.Media) {
 		paths = append(paths, v.Path)
 	}
 	for _, p := range paths {
-		name := filepath.Base(p)
-		if name != "." && name != "" {
-			_ = os.Remove(filepath.Join(s.uploads, name))
+		if dest, ok := s.mediaDiskPath(p); ok {
+			_ = os.Remove(dest)
 		}
 	}
 }
 
 func writeUploadFile(dir, name string, data []byte) error {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
 	dest := filepath.Join(dir, name)
 	out, err := os.OpenFile(dest, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 	if err != nil {
@@ -307,7 +395,9 @@ func writeUploadFile(dir, name string, data []byte) error {
 
 func cleanupVariants(dir string, variants []store.MediaVariant) {
 	for _, v := range variants {
-		_ = os.Remove(filepath.Join(dir, filepath.Base(v.Path)))
+		if name, ok := mediapath.Parse(v.Path); ok {
+			_ = os.Remove(filepath.Join(dir, name))
+		}
 	}
 }
 

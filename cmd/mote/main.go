@@ -101,6 +101,7 @@ func run() error {
 
 	// A backup uploaded from the admin console is applied before the database
 	// is opened, so the live SQLite file is never swapped under a running pool.
+	var restoreNotice *server.RestoreNotice
 	if restored, err := backup.ApplyPending(context.Background(), cfg); err != nil {
 		// Keep the site available with its existing data. The pending marker is
 		// left in place so the restore can be retried or replaced.
@@ -110,6 +111,12 @@ func run() error {
 			"database", restored.Database,
 			"backup_created_at", restored.CreatedAt,
 			"previous_data", restored.PreRestoreDir)
+		restoreNotice = &server.RestoreNotice{
+			Database:        restored.Database,
+			AppVersion:      restored.AppVersion,
+			BackupCreatedAt: restored.CreatedAt.Unix(),
+			PreviousDataDir: restored.PreRestoreDir,
+		}
 	}
 
 	var st *store.Store
@@ -144,13 +151,14 @@ func run() error {
 	}
 
 	srv, err := server.New(server.Options{
-		Config:     cfg,
-		Store:      st,
-		AdminFS:    adminFS,
-		FrontendFS: frontendFS,
-		OpenAPI:    mote.OpenAPI,
-		Updater:    updater,
-		SetupToken: os.Getenv("MOTE_SETUP_TOKEN"),
+		Config:        cfg,
+		Store:         st,
+		AdminFS:       adminFS,
+		FrontendFS:    frontendFS,
+		OpenAPI:       mote.OpenAPI,
+		Updater:       updater,
+		SetupToken:    os.Getenv("MOTE_SETUP_TOKEN"),
+		RestoreNotice: restoreNotice,
 	})
 	if err != nil {
 		return fmt.Errorf("build server: %w", err)

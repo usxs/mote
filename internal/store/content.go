@@ -168,7 +168,7 @@ func postSelectFields(withContent bool) string {
 	return `p.id, p.slug, p.title, p.excerpt, ` + content + `
 		p.cover, p.category_id, p.status, p.pinned, p.allow_comments, p.hidden,
 		p.encrypted, p.enc_hint, p.enc_salt, p.enc_iv, p.enc_tag, p.enc_data, p.views,
-		p.published_at, p.created_at, p.updated_at,
+		p.published_at, p.created_at, p.updated_at, p.deleted_at,
 		c.id, c.name, c.slug, c.description, c.sort, c.created_at, c.updated_at`
 }
 
@@ -187,7 +187,7 @@ func scanPost(sc rowScanner, withContent bool) (*Post, error) {
 		&p.ID, &p.Slug, &p.Title, &p.Excerpt, &p.Content, &p.ContentHTML,
 		&p.Cover, &catID, &p.Status, &p.Pinned, &p.AllowComments, &p.Hidden,
 		&p.Encrypted, &p.EncHint, &p.EncSalt, &p.EncIV, &p.EncTag, &p.EncData, &p.Views,
-		&p.PublishedAt, &p.CreatedAt, &p.UpdatedAt,
+		&p.PublishedAt, &p.CreatedAt, &p.UpdatedAt, &p.DeletedAt,
 		&cID, &catName, &catSlug, &catDescription, &catSort, &catCreated, &catUpdated,
 	}
 	if err := sc.Scan(dest...); err != nil {
@@ -226,6 +226,11 @@ func (s *Store) ListPosts(ctx context.Context, opt ListOptions, public bool) ([]
 	page, limit := NormalizePage(opt.Page, opt.Limit)
 	clauses := []string{"1=1"}
 	args := []any{}
+	if opt.DeletedOnly {
+		clauses = append(clauses, "p.deleted_at > 0")
+	} else {
+		clauses = append(clauses, "p.deleted_at = 0")
+	}
 	if public {
 		clauses = append(clauses, "p.status = 'published'", "p.published_at <= ?", "p.hidden = 0")
 		args = append(args, time.Now().Unix())
@@ -243,6 +248,21 @@ func (s *Store) ListPosts(ctx context.Context, opt ListOptions, public bool) ([]
 			WHERE pt.post_id = p.id AND t.slug = ?)`)
 		args = append(args, opt.Tag)
 	}
+	for _, tagSlug := range opt.Tags {
+		if tagSlug == "" {
+			continue
+		}
+		clauses = append(clauses, `EXISTS (
+			SELECT 1 FROM post_tags pt JOIN tags t ON t.id = pt.tag_id
+			WHERE pt.post_id = p.id AND t.slug = ?)`)
+		args = append(args, tagSlug)
+	}
+	if opt.Topic != "" {
+		clauses = append(clauses, `EXISTS (
+			SELECT 1 FROM post_topics pt JOIN topics t ON t.id = pt.topic_id
+			WHERE pt.post_id = p.id AND t.slug = ?)`)
+		args = append(args, opt.Topic)
+	}
 	if q := strings.TrimSpace(opt.Query); q != "" {
 		like := "%" + strings.ToLower(q) + "%"
 		clauses = append(clauses, "(LOWER(p.title) LIKE ? OR LOWER(p.excerpt) LIKE ? OR LOWER(p.content) LIKE ?)")
@@ -259,6 +279,11 @@ func (s *Store) ListPosts(ctx context.Context, opt ListOptions, public bool) ([]
 	if !public {
 		// 后台按更新时间排序，让刚编辑过的草稿（published_at=0）也能出现在第一页。
 		orderBy = "p.pinned DESC, p.updated_at DESC, p.id DESC"
+		if opt.DeletedOnly {
+			orderBy = "p.deleted_at DESC, p.id DESC"
+		}
+	} else if !opt.DeletedOnly {
+		orderBy = "p.pinned DESC, p.published_at DESC, p.id DESC"
 	}
 	query := `SELECT ` + postSelectFields(opt.WithContent) + `
 		FROM posts p LEFT JOIN categories c ON c.id = p.category_id
@@ -284,6 +309,14 @@ func (s *Store) ListPosts(ctx context.Context, opt ListOptions, public bool) ([]
 	}
 	if err := s.attachTags(ctx, posts); err != nil {
 		return nil, PageMeta{}, err
+	}
+	if err := s.attachTopics(ctx, posts); err != nil {
+		return nil, PageMeta{}, err
+	}
+	if !public {
+		if err := s.attachRelatedIDs(ctx, posts); err != nil {
+			return nil, PageMeta{}, err
+		}
 	}
 	return posts, PageMeta{Page: page, Limit: limit, Total: total, TotalPages: PageCount(total, limit)}, nil
 }
@@ -324,7 +357,7 @@ func (s *Store) attachTags(ctx context.Context, posts []Post) error {
 func (s *Store) GetPost(ctx context.Context, slug string, public bool) (*Post, error) {
 	query := `SELECT ` + postSelectFields(true) + `
 		FROM posts p LEFT JOIN categories c ON c.id = p.category_id
-		WHERE p.slug = ?`
+		WHERE p.slug = ? AND p.deleted_at = 0`
 	args := []any{slug}
 	if public {
 		query += ` AND p.status = 'published' AND p.published_at <= ? AND p.hidden = 0`
@@ -336,6 +369,12 @@ func (s *Store) GetPost(ctx context.Context, slug string, public bool) (*Post, e
 	}
 	list := []Post{*p}
 	if err := s.attachTags(ctx, list); err != nil {
+		return nil, err
+	}
+	if err := s.attachTopics(ctx, list); err != nil {
+		return nil, err
+	}
+	if err := s.attachRelatedIDs(ctx, list); err != nil {
 		return nil, err
 	}
 	*p = list[0]
@@ -352,6 +391,12 @@ func (s *Store) GetPostByID(ctx context.Context, id int64) (*Post, error) {
 	}
 	list := []Post{*p}
 	if err := s.attachTags(ctx, list); err != nil {
+		return nil, err
+	}
+	if err := s.attachTopics(ctx, list); err != nil {
+		return nil, err
+	}
+	if err := s.attachRelatedIDs(ctx, list); err != nil {
 		return nil, err
 	}
 	*p = list[0]
@@ -424,11 +469,22 @@ func (s *Store) CreatePost(ctx context.Context, in PostInput) (*Post, error) {
 	if err := s.syncPostTagsTx(ctx, tx, id, in.Tags); err != nil {
 		return nil, err
 	}
+	if err := s.syncPostTopicsTx(ctx, tx, id, in.TopicIDs); err != nil {
+		return nil, err
+	}
+	if err := s.syncPostRelatedTx(ctx, tx, id, in.RelatedIDs); err != nil {
+		return nil, err
+	}
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
-	s.RebuildSearchBestEffort(ctx)
-	return s.GetPostByID(ctx, id)
+	s.syncSearchDocumentBestEffort(ctx, "post", id)
+	post, err := s.GetPostByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	_ = s.SaveRevision(ctx, "post", id, post.Title, SnapshotPostRevision(post))
+	return post, nil
 }
 
 // UpdatePost replaces the writable fields of a post.
@@ -540,25 +596,32 @@ func (s *Store) UpdatePost(ctx context.Context, id int64, in PostInput) (*Post, 
 	if err := s.syncPostTagsTx(ctx, tx, id, in.Tags); err != nil {
 		return nil, err
 	}
+	if err := s.syncPostTopicsTx(ctx, tx, id, in.TopicIDs); err != nil {
+		return nil, err
+	}
+	if err := s.syncPostRelatedTx(ctx, tx, id, in.RelatedIDs); err != nil {
+		return nil, err
+	}
+	if current.Slug != slug {
+		if err := s.recordAutoRedirectTx(ctx, tx, "/post/"+current.Slug, "/post/"+slug); err != nil {
+			return nil, err
+		}
+	}
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
-	s.RebuildSearchBestEffort(ctx)
-	return s.GetPostByID(ctx, id)
+	s.syncSearchDocumentBestEffort(ctx, "post", id)
+	post, err := s.GetPostByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	_ = s.SaveRevision(ctx, "post", id, post.Title, SnapshotPostRevision(post))
+	return post, nil
 }
 
-// DeletePost removes a post and its tag links (comments follow via FK).
+// DeletePost moves a post to the recycle bin.
 func (s *Store) DeletePost(ctx context.Context, id int64) error {
-	res, err := s.db.ExecContext(ctx, `DELETE FROM posts WHERE id = ?`, id)
-	if err != nil {
-		return err
-	}
-	n, _ := res.RowsAffected()
-	if n == 0 {
-		return ErrNotFound
-	}
-	s.RebuildSearchBestEffort(ctx)
-	return nil
+	return s.softDeleteContent(ctx, "posts", id)
 }
 
 func (s *Store) syncPostTagsTx(ctx context.Context, tx *sql.Tx, postID int64, names []string) error {
@@ -597,12 +660,12 @@ func (s *Store) ListCategories(ctx context.Context, public bool) ([]Category, er
 	joinStatus := ""
 	having := ""
 	if public {
-		joinStatus = " AND p.status = 'published' AND p.published_at <= " + strconv.FormatInt(time.Now().Unix(), 10) + " AND p.hidden = 0"
+		joinStatus = " AND p.deleted_at = 0 AND p.status = 'published' AND p.published_at <= " + strconv.FormatInt(time.Now().Unix(), 10) + " AND p.hidden = 0"
 		having = " HAVING COUNT(p.id) > 0"
 	}
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT c.id, c.name, c.slug, c.description, c.sort, c.created_at, c.updated_at, COUNT(p.id)
-		FROM categories c LEFT JOIN posts p ON p.category_id = c.id`+joinStatus+`
+		FROM categories c LEFT JOIN posts p ON p.category_id = c.id AND p.deleted_at = 0`+joinStatus+`
 		GROUP BY c.id, c.name, c.slug, c.description, c.sort, c.created_at, c.updated_at`+having+`
 		ORDER BY c.sort ASC, c.id ASC`)
 	if err != nil {
@@ -705,7 +768,7 @@ func (s *Store) DeleteCategory(ctx context.Context, id int64) error {
 
 // ListTags returns tags with post counts.
 func (s *Store) ListTags(ctx context.Context, public bool) ([]Tag, error) {
-	join := `LEFT JOIN post_tags pt ON pt.tag_id = t.id LEFT JOIN posts p ON p.id = pt.post_id`
+	join := `LEFT JOIN post_tags pt ON pt.tag_id = t.id LEFT JOIN posts p ON p.id = pt.post_id AND p.deleted_at = 0`
 	where := ""
 	if public {
 		where = ` WHERE (p.status = 'published' AND p.published_at <= ` + strconv.FormatInt(time.Now().Unix(), 10) + ` AND p.hidden = 0)`
@@ -783,8 +846,8 @@ func (s *Store) CreateTag(ctx context.Context, name, slug string) (*Tag, error) 
 		return nil, err
 	}
 	now := time.Now().Unix()
-	res, err := s.db.ExecContext(ctx, `INSERT INTO tags (name, slug, created_at, updated_at) VALUES (?, ?, ?, ?)`,
-		name, unique, now, now)
+	res, err := s.db.ExecContext(ctx, `INSERT INTO tags (name, slug, created_at) VALUES (?, ?, ?)`,
+		name, unique, now)
 	if err != nil {
 		return nil, err
 	}

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/usxs/mote/internal/markdown"
+	"github.com/usxs/mote/internal/mediapath"
 	"github.com/usxs/mote/internal/textutil"
 )
 
@@ -20,7 +21,7 @@ func scanMoment(sc rowScanner) (*Moment, error) {
 		m      Moment
 		images string
 	)
-	if err := sc.Scan(&m.ID, &m.Content, &m.ContentHTML, &images, &m.Status, &m.CreatedAt, &m.UpdatedAt,
+	if err := sc.Scan(&m.ID, &m.Content, &m.ContentHTML, &images, &m.Status, &m.Pinned, &m.Hidden, &m.DeletedAt, &m.CreatedAt, &m.UpdatedAt,
 		&m.LikeCount, &m.CommentCount, &m.PendingCommentCount); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
@@ -34,7 +35,7 @@ func scanMoment(sc rowScanner) (*Moment, error) {
 	return &m, nil
 }
 
-const momentSelectColumns = `m.id, m.content, m.content_html, m.images, m.status, m.created_at, m.updated_at,
+const momentSelectColumns = `m.id, m.content, m.content_html, m.images, m.status, m.pinned, m.hidden, m.deleted_at, m.created_at, m.updated_at,
 	(SELECT COUNT(*) FROM moment_likes l WHERE l.moment_id = m.id) AS like_count,
 	(SELECT COUNT(*) FROM comments c WHERE c.moment_id = m.id AND c.status = 'approved') AS comment_count,
 	(SELECT COUNT(*) FROM comments c WHERE c.moment_id = m.id AND c.status = 'pending') AS pending_comment_count`
@@ -58,11 +59,11 @@ func normalizeImages(images []string) []string {
 
 // ListMoments returns moments, newest first.
 func (s *Store) ListMoments(ctx context.Context, public bool) ([]Moment, error) {
-	query := `SELECT ` + momentSelectColumns + ` FROM moments m`
+	query := `SELECT ` + momentSelectColumns + ` FROM moments m WHERE m.deleted_at = 0`
 	if public {
-		query += ` WHERE m.status = 'published'`
+		query += ` AND m.status = 'published' AND m.hidden = 0`
 	}
-	query += ` ORDER BY m.created_at DESC LIMIT 200`
+	query += ` ORDER BY m.pinned DESC, m.created_at DESC LIMIT 200`
 	rows, err := s.db.QueryContext(ctx, query)
 	if err != nil {
 		return nil, err
@@ -82,7 +83,13 @@ func (s *Store) ListMoments(ctx context.Context, public bool) ([]Moment, error) 
 // GetMoment returns one moment by id.
 func (s *Store) GetMoment(ctx context.Context, id int64) (*Moment, error) {
 	return scanMoment(s.db.QueryRowContext(ctx,
-		`SELECT `+momentSelectColumns+` FROM moments m WHERE m.id = ?`, id))
+		`SELECT `+momentSelectColumns+` FROM moments m WHERE m.id = ? AND m.deleted_at = 0`, id))
+}
+
+// GetPublicMoment returns a visible published moment.
+func (s *Store) GetPublicMoment(ctx context.Context, id int64) (*Moment, error) {
+	return scanMoment(s.db.QueryRowContext(ctx,
+		`SELECT `+momentSelectColumns+` FROM moments m WHERE m.id = ? AND m.deleted_at = 0 AND m.status = 'published' AND m.hidden = 0`, id))
 }
 
 // LikedMomentIDs returns the moment ids this anonymous visitor has liked.
@@ -147,14 +154,14 @@ func (s *Store) CreateMoment(ctx context.Context, in MomentInput) (*Moment, erro
 	status := normalizeStatus(in.Status, "published", "draft")
 	images, _ := json.Marshal(normalizeImages(in.Images))
 	res, err := s.db.ExecContext(ctx, `
-		INSERT INTO moments (content, content_html, images, status, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?)`,
-		strings.TrimSpace(in.Content), markdown.Render(in.Content), string(images), status, now, now)
+		INSERT INTO moments (content, content_html, images, status, pinned, hidden, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		strings.TrimSpace(in.Content), markdown.Render(in.Content), string(images), status, in.Pinned, in.Hidden, now, now)
 	if err != nil {
 		return nil, err
 	}
 	id, _ := res.LastInsertId()
-	s.RebuildSearchBestEffort(ctx)
+	s.syncSearchDocumentBestEffort(ctx, "moment", id)
 	return s.GetMoment(ctx, id)
 }
 
@@ -170,34 +177,25 @@ func (s *Store) UpdateMoment(ctx context.Context, id int64, in MomentInput) (*Mo
 	}
 	images, _ := json.Marshal(normalizeImages(in.Images))
 	_, err = s.db.ExecContext(ctx, `
-		UPDATE moments SET content = ?, content_html = ?, images = ?, status = ?, updated_at = ? WHERE id = ?`,
-		strings.TrimSpace(in.Content), markdown.Render(in.Content), string(images), status, time.Now().Unix(), id)
+		UPDATE moments SET content = ?, content_html = ?, images = ?, status = ?, pinned = ?, hidden = ?, updated_at = ? WHERE id = ?`,
+		strings.TrimSpace(in.Content), markdown.Render(in.Content), string(images), status, in.Pinned, in.Hidden, time.Now().Unix(), id)
 	if err != nil {
 		return nil, err
 	}
-	s.RebuildSearchBestEffort(ctx)
+	s.syncSearchDocumentBestEffort(ctx, "moment", id)
 	return s.GetMoment(ctx, id)
 }
 
-// DeleteMoment removes a moment.
+// DeleteMoment moves a moment to the recycle bin.
 func (s *Store) DeleteMoment(ctx context.Context, id int64) error {
-	res, err := s.db.ExecContext(ctx, `DELETE FROM moments WHERE id = ?`, id)
-	if err != nil {
-		return err
-	}
-	n, _ := res.RowsAffected()
-	if n == 0 {
-		return ErrNotFound
-	}
-	s.RebuildSearchBestEffort(ctx)
-	return nil
+	return s.softDeleteContent(ctx, "moments", id)
 }
 
 // ---------------- Pages ----------------
 
 func scanPage(sc rowScanner) (*Page, error) {
 	var p Page
-	if err := sc.Scan(&p.ID, &p.Slug, &p.Title, &p.Content, &p.ContentHTML, &p.Status, &p.CreatedAt, &p.UpdatedAt); err != nil {
+	if err := sc.Scan(&p.ID, &p.Slug, &p.Title, &p.Content, &p.ContentHTML, &p.Status, &p.Pinned, &p.Hidden, &p.DeletedAt, &p.CreatedAt, &p.UpdatedAt); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}
@@ -206,13 +204,15 @@ func scanPage(sc rowScanner) (*Page, error) {
 	return &p, nil
 }
 
+const pageSelectColumns = `id, slug, title, content, content_html, status, pinned, hidden, deleted_at, created_at, updated_at`
+
 // ListPages returns standalone pages.
 func (s *Store) ListPages(ctx context.Context, public bool) ([]Page, error) {
-	query := `SELECT id, slug, title, '' AS content, '' AS content_html, status, created_at, updated_at FROM pages`
+	query := `SELECT id, slug, title, '' AS content, '' AS content_html, status, pinned, hidden, deleted_at, created_at, updated_at FROM pages WHERE deleted_at = 0`
 	if public {
-		query += ` WHERE status = 'published'`
+		query += ` AND status = 'published' AND hidden = 0`
 	}
-	query += ` ORDER BY id ASC`
+	query += ` ORDER BY pinned DESC, id ASC`
 	rows, err := s.db.QueryContext(ctx, query)
 	if err != nil {
 		return nil, err
@@ -231,9 +231,9 @@ func (s *Store) ListPages(ctx context.Context, public bool) ([]Page, error) {
 
 // GetPage returns a full page by slug.
 func (s *Store) GetPage(ctx context.Context, slug string, public bool) (*Page, error) {
-	query := `SELECT id, slug, title, content, content_html, status, created_at, updated_at FROM pages WHERE slug = ?`
+	query := `SELECT ` + pageSelectColumns + ` FROM pages WHERE slug = ? AND deleted_at = 0`
 	if public {
-		query += ` AND status = 'published'`
+		query += ` AND status = 'published' AND hidden = 0`
 	}
 	return scanPage(s.db.QueryRowContext(ctx, query, slug))
 }
@@ -241,7 +241,7 @@ func (s *Store) GetPage(ctx context.Context, slug string, public bool) (*Page, e
 // GetPageByID returns a page for editing.
 func (s *Store) GetPageByID(ctx context.Context, id int64) (*Page, error) {
 	return scanPage(s.db.QueryRowContext(ctx,
-		`SELECT id, slug, title, content, content_html, status, created_at, updated_at FROM pages WHERE id = ?`, id))
+		`SELECT `+pageSelectColumns+` FROM pages WHERE id = ? AND deleted_at = 0`, id))
 }
 
 // CreatePage inserts a page.
@@ -257,18 +257,23 @@ func (s *Store) CreatePage(ctx context.Context, in PageInput) (*Page, error) {
 	}
 	status := normalizeStatus(in.Status, "draft", "published")
 	res, err := s.db.ExecContext(ctx, `
-		INSERT INTO pages (slug, title, content, content_html, status, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		slug, strings.TrimSpace(in.Title), in.Content, markdown.Render(in.Content), status, now, now)
+		INSERT INTO pages (slug, title, content, content_html, status, pinned, hidden, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		slug, strings.TrimSpace(in.Title), in.Content, markdown.Render(in.Content), status, in.Pinned, in.Hidden, now, now)
 	if err != nil {
 		return nil, err
 	}
 	id, _ := res.LastInsertId()
-	s.RebuildSearchBestEffort(ctx)
-	return s.GetPageByID(ctx, id)
+	s.syncSearchDocumentBestEffort(ctx, "page", id)
+	page, err := s.GetPageByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	_ = s.SaveRevision(ctx, "page", id, page.Title, SnapshotPageRevision(page))
+	return page, nil
 }
 
-// UpdatePage updates a page.
+// UpdatePage updates a page and records an automatic redirect when its slug changes.
 func (s *Store) UpdatePage(ctx context.Context, id int64, in PageInput) (*Page, error) {
 	current, err := s.GetPageByID(ctx, id)
 	if err != nil {
@@ -283,28 +288,37 @@ func (s *Store) UpdatePage(ctx context.Context, id int64, in PageInput) (*Page, 
 		return nil, err
 	}
 	status := normalizeStatus(in.Status, "draft", "published")
-	_, err = s.db.ExecContext(ctx, `
-		UPDATE pages SET slug = ?, title = ?, content = ?, content_html = ?, status = ?, updated_at = ? WHERE id = ?`,
-		slug, strings.TrimSpace(in.Title), in.Content, markdown.Render(in.Content), status, time.Now().Unix(), id)
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
-	s.RebuildSearchBestEffort(ctx)
-	return s.GetPageByID(ctx, id)
+	defer func() { _ = tx.Rollback() }()
+	_, err = tx.ExecContext(ctx, `
+		UPDATE pages SET slug = ?, title = ?, content = ?, content_html = ?, status = ?, pinned = ?, hidden = ?, updated_at = ? WHERE id = ?`,
+		slug, strings.TrimSpace(in.Title), in.Content, markdown.Render(in.Content), status, in.Pinned, in.Hidden, time.Now().Unix(), id)
+	if err != nil {
+		return nil, err
+	}
+	if current.Slug != slug {
+		if err := s.recordAutoRedirectTx(ctx, tx, "/page/"+current.Slug, "/page/"+slug); err != nil {
+			return nil, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	s.syncSearchDocumentBestEffort(ctx, "page", id)
+	page, err := s.GetPageByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	_ = s.SaveRevision(ctx, "page", id, page.Title, SnapshotPageRevision(page))
+	return page, nil
 }
 
-// DeletePage removes a page.
+// DeletePage moves a page to the recycle bin.
 func (s *Store) DeletePage(ctx context.Context, id int64) error {
-	res, err := s.db.ExecContext(ctx, `DELETE FROM pages WHERE id = ?`, id)
-	if err != nil {
-		return err
-	}
-	n, _ := res.RowsAffected()
-	if n == 0 {
-		return ErrNotFound
-	}
-	s.RebuildSearchBestEffort(ctx)
-	return nil
+	return s.softDeleteContent(ctx, "pages", id)
 }
 
 // ---------------- Comments ----------------
@@ -525,12 +539,17 @@ func scanMedia(sc rowScanner) (Media, error) {
 	var (
 		m        Media
 		variants string
+		isGroup  sql.NullString
 	)
-	if err := sc.Scan(&m.ID, &m.Path, &m.Filename, &m.MIME, &m.Size, &m.Width, &m.Height, &variants, &m.CreatedAt); err != nil {
+	if err := sc.Scan(&m.ID, &m.Path, &m.Filename, &m.MIME, &m.Size, &m.Width, &m.Height, &variants, &m.CreatedAt, &m.GroupID, &isGroup, &m.Alt); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return m, ErrNotFound
 		}
 		return m, err
+	}
+	m.GroupUUID = isGroup.String
+	if m.GroupUUID == "" {
+		m.GroupUUID = mediapath.DefaultGroup
 	}
 	if variants != "" {
 		_ = json.Unmarshal([]byte(variants), &m.Variants)
@@ -541,25 +560,40 @@ func scanMedia(sc rowScanner) (Media, error) {
 	return m, nil
 }
 
-// ListMedia returns uploaded media, newest first.
+const mediaSelectColumns = `m.id, m.path, m.filename, m.mime, m.size, m.width, m.height, m.variants, m.created_at,
+	m.group_id, COALESCE(g.uuid, 'default'), m.alt`
+
+// ListMedia returns uploaded media, newest first. It keeps the historical
+// unfiltered signature for callers that do not care about groups.
 func (s *Store) ListMedia(ctx context.Context, query string, page, limit int) ([]Media, PageMeta, error) {
+	return s.ListMediaByGroup(ctx, query, 0, page, limit)
+}
+
+// ListMediaByGroup filters media by group when groupID > 0. Query matches
+// filename or path within that group.
+func (s *Store) ListMediaByGroup(ctx context.Context, query string, groupID int64, page, limit int) ([]Media, PageMeta, error) {
 	page, limit = NormalizePage(page, 24)
 	clauses := []string{"1=1"}
 	args := []any{}
+	if groupID > 0 {
+		clauses = append(clauses, "m.group_id = ?")
+		args = append(args, groupID)
+	}
 	if q := strings.TrimSpace(query); q != "" {
-		clauses = append(clauses, "(LOWER(filename) LIKE ? OR LOWER(path) LIKE ?)")
+		clauses = append(clauses, "(LOWER(m.filename) LIKE ? OR LOWER(m.path) LIKE ?)")
 		like := "%" + strings.ToLower(q) + "%"
 		args = append(args, like, like)
 	}
 	where := strings.Join(clauses, " AND ")
 	var total int
-	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM media WHERE `+where, args...).Scan(&total); err != nil {
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM media m WHERE `+where, args...).Scan(&total); err != nil {
 		return nil, PageMeta{}, err
 	}
 	args = append(args, limit, (page-1)*limit)
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT id, path, filename, mime, size, width, height, variants, created_at
-		FROM media WHERE `+where+` ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`, args...)
+		SELECT `+mediaSelectColumns+`
+		FROM media m LEFT JOIN media_groups g ON g.id = m.group_id
+		WHERE `+where+` ORDER BY m.created_at DESC, m.id DESC LIMIT ? OFFSET ?`, args...)
 	if err != nil {
 		return nil, PageMeta{}, err
 	}
@@ -575,27 +609,44 @@ func (s *Store) ListMedia(ctx context.Context, query string, page, limit int) ([
 	return out, PageMeta{Page: page, Limit: limit, Total: total, TotalPages: PageCount(total, limit)}, rows.Err()
 }
 
-// GetMedia returns one media row.
+// GetMedia returns one media row with group information.
 func (s *Store) GetMedia(ctx context.Context, id int64) (*Media, error) {
 	m, err := scanMedia(s.db.QueryRowContext(ctx, `
-		SELECT id, path, filename, mime, size, width, height, variants, created_at FROM media WHERE id = ?`, id))
+		SELECT `+mediaSelectColumns+`
+		FROM media m LEFT JOIN media_groups g ON g.id = m.group_id
+		WHERE m.id = ?`, id))
 	if err != nil {
 		return nil, err
 	}
 	return &m, nil
 }
 
-// CreateMedia records an uploaded file.
+// CreateMedia records an uploaded file. A zero GroupID assigns the default
+// group so legacy callers keep working.
 func (s *Store) CreateMedia(ctx context.Context, m *Media) error {
+	if m.GroupID == 0 {
+		group, err := s.DefaultMediaGroup(ctx)
+		if err != nil {
+			return err
+		}
+		m.GroupID = group.ID
+		m.GroupUUID = group.UUID
+	} else {
+		group, err := s.GetMediaGroup(ctx, m.GroupID)
+		if err != nil {
+			return err
+		}
+		m.GroupUUID = group.UUID
+	}
 	variants, _ := json.Marshal(m.Variants)
 	if m.Variants == nil {
 		variants = []byte("[]")
 	}
 	now := time.Now().Unix()
 	res, err := s.db.ExecContext(ctx, `
-		INSERT INTO media (path, filename, mime, size, width, height, variants, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		m.Path, m.Filename, m.MIME, m.Size, m.Width, m.Height, string(variants), now)
+		INSERT INTO media (path, filename, mime, size, width, height, variants, group_id, created_at, alt)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		m.Path, m.Filename, m.MIME, m.Size, m.Width, m.Height, string(variants), m.GroupID, now, strings.TrimSpace(m.Alt))
 	if err != nil {
 		return err
 	}
@@ -604,7 +655,7 @@ func (s *Store) CreateMedia(ctx context.Context, m *Media) error {
 	return nil
 }
 
-// DeleteMedia removes a media row.
+// DeleteMedia removes a media row. Files are deleted by the caller.
 func (s *Store) DeleteMedia(ctx context.Context, id int64) error {
 	res, err := s.db.ExecContext(ctx, `DELETE FROM media WHERE id = ?`, id)
 	if err != nil {
@@ -634,7 +685,7 @@ func (s *Store) searchLike(ctx context.Context, query string, limit int) ([]Sear
 
 	postRows, err := s.db.QueryContext(ctx, `
 		SELECT slug, title, excerpt FROM posts
-		WHERE status = 'published' AND published_at <= ? AND hidden = 0 AND encrypted = 0
+		WHERE status = 'published' AND deleted_at = 0 AND published_at <= ? AND hidden = 0 AND encrypted = 0
 			AND (LOWER(title) LIKE ? OR LOWER(excerpt) LIKE ? OR LOWER(content) LIKE ?)
 		ORDER BY published_at DESC LIMIT ?`, now, like, like, like, limit)
 	if err != nil {
@@ -652,7 +703,7 @@ func (s *Store) searchLike(ctx context.Context, query string, limit int) ([]Sear
 
 	pageRows, err := s.db.QueryContext(ctx, `
 		SELECT slug, title, content FROM pages
-		WHERE status = 'published' AND (LOWER(title) LIKE ? OR LOWER(content) LIKE ?)
+		WHERE status = 'published' AND deleted_at = 0 AND hidden = 0 AND (LOWER(title) LIKE ? OR LOWER(content) LIKE ?)
 		ORDER BY id ASC LIMIT ?`, like, like, limit)
 	if err != nil {
 		return nil, err
@@ -668,7 +719,7 @@ func (s *Store) searchLike(ctx context.Context, query string, limit int) ([]Sear
 	pageRows.Close()
 
 	momentRows, err := s.db.QueryContext(ctx, `
-		SELECT id, content FROM moments WHERE status = 'published' AND LOWER(content) LIKE ?
+		SELECT id, content FROM moments WHERE status = 'published' AND deleted_at = 0 AND hidden = 0 AND LOWER(content) LIKE ?
 		ORDER BY created_at DESC LIMIT ?`, like, limit)
 	if err != nil {
 		return nil, err
@@ -716,7 +767,7 @@ func (s *Store) Archive(ctx context.Context) ([]ArchiveBucket, error) {
 	}
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT `+yearExpr+` AS y, `+monthExpr+` AS m, COUNT(*) FROM posts
-		WHERE status = 'published' AND published_at <= ? AND hidden = 0
+		WHERE status = 'published' AND deleted_at = 0 AND published_at <= ? AND hidden = 0
 		GROUP BY y, m ORDER BY y DESC, m DESC`, time.Now().Unix())
 	if err != nil {
 		return nil, err

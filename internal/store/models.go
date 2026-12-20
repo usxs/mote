@@ -48,6 +48,9 @@ type Post struct {
 	CreatedAt      int64     `json:"created_at"`
 	UpdatedAt      int64     `json:"updated_at"`
 	ReadingMinutes int       `json:"reading_minutes,omitempty"`
+	DeletedAt      int64     `json:"deleted_at,omitempty"`
+	Topics         []Topic   `json:"topics,omitempty"`
+	RelatedIDs     []int64   `json:"related_ids,omitempty"`
 
 	// Ciphertext material is never exposed through JSON. It is loaded only for
 	// admin unlock and save operations.
@@ -74,6 +77,61 @@ type PostInput struct {
 	EncHint       string   `json:"enc_hint"`
 	EncPassword   string   `json:"enc_password"`
 	PublishedAt   int64    `json:"published_at"`
+	TopicIDs      []int64  `json:"topic_ids"`
+	RelatedIDs    []int64  `json:"related_ids"`
+}
+
+// Topic is a curated series/collection of posts.
+type Topic struct {
+	ID          int64  `json:"id"`
+	Name        string `json:"name"`
+	Slug        string `json:"slug"`
+	Description string `json:"description"`
+	Sort        int    `json:"sort"`
+	PostCount   int    `json:"post_count,omitempty"`
+	CreatedAt   int64  `json:"created_at"`
+	UpdatedAt   int64  `json:"updated_at"`
+}
+
+// TopicInput is the writable topic shape.
+type TopicInput struct {
+	Name        string `json:"name"`
+	Slug        string `json:"slug"`
+	Description string `json:"description"`
+	Sort        int    `json:"sort"`
+}
+
+// ContentRevision stores one history snapshot of a post or page.
+type ContentRevision struct {
+	ID         int64  `json:"id"`
+	TargetType string `json:"target_type"`
+	TargetID   int64  `json:"target_id"`
+	Title      string `json:"title"`
+	Payload    string `json:"-"`
+	CreatedAt  int64  `json:"created_at"`
+}
+
+// LinkCheckResult is one broken-link check finding.
+type LinkCheckResult struct {
+	ID         int64  `json:"id"`
+	TargetType string `json:"target_type"` // internal or external
+	URL        string `json:"url"`
+	Status     string `json:"status"` // broken or ok
+	StatusCode int    `json:"status_code,omitempty"`
+	Error      string `json:"error,omitempty"`
+	CheckedAt  int64  `json:"checked_at"`
+}
+
+// Redirect maps an old site path to a current internal path.
+type Redirect struct {
+	ID        int64  `json:"id"`
+	Source    string `json:"source"`
+	Target    string `json:"target"`
+	Auto      bool   `json:"auto"`
+	Hits      int64  `json:"hits"`
+	LastHitAt int64  `json:"last_hit_at"`
+	CreatedAt int64  `json:"created_at"`
+	UpdatedAt int64  `json:"updated_at"`
 }
 
 // Moment is a short, social-style update.
@@ -89,6 +147,9 @@ type Moment struct {
 	CommentCount        int64    `json:"comment_count"`
 	PendingCommentCount int64    `json:"pending_comment_count,omitempty"`
 	Liked               bool     `json:"liked,omitempty"`
+	Pinned              bool     `json:"pinned"`
+	Hidden              bool     `json:"hidden"`
+	DeletedAt           int64    `json:"deleted_at,omitempty"`
 }
 
 // MomentInput is the writable moment shape.
@@ -96,6 +157,8 @@ type MomentInput struct {
 	Content string   `json:"content"`
 	Images  []string `json:"images"`
 	Status  string   `json:"status"`
+	Pinned  bool     `json:"pinned"`
+	Hidden  bool     `json:"hidden"`
 }
 
 // Page is a standalone page such as About or Contact.
@@ -106,6 +169,9 @@ type Page struct {
 	Content     string `json:"content,omitempty"`
 	ContentHTML string `json:"content_html,omitempty"`
 	Status      string `json:"status"`
+	Pinned      bool   `json:"pinned"`
+	Hidden      bool   `json:"hidden"`
+	DeletedAt   int64  `json:"deleted_at,omitempty"`
 	CreatedAt   int64  `json:"created_at"`
 	UpdatedAt   int64  `json:"updated_at"`
 }
@@ -116,6 +182,8 @@ type PageInput struct {
 	Title   string `json:"title"`
 	Content string `json:"content"`
 	Status  string `json:"status"`
+	Pinned  bool   `json:"pinned"`
+	Hidden  bool   `json:"hidden"`
 }
 
 // NavGroup is a collapsible folder on the navigation page.
@@ -220,7 +288,23 @@ type Media struct {
 	Height    int            `json:"height,omitempty"`
 	Variants  []MediaVariant `json:"variants,omitempty"`
 	Thumbnail string         `json:"thumbnail,omitempty"`
+	GroupID   int64          `json:"group_id"`
+	GroupUUID string         `json:"group_uuid,omitempty"`
+	Alt       string         `json:"alt,omitempty"`
 	CreatedAt int64          `json:"created_at"`
+}
+
+// MediaGroup is a folder-like bucket for uploaded media. UUID doubles as the
+// public path segment; the built-in default group uses the reserved value
+// "default".
+type MediaGroup struct {
+	ID        int64  `json:"id"`
+	Name      string `json:"name"`
+	UUID      string `json:"uuid"`
+	IsDefault bool   `json:"is_default"`
+	Count     int64  `json:"count"`
+	CreatedAt int64  `json:"created_at"`
+	UpdatedAt int64  `json:"updated_at"`
 }
 
 // Admin is the single-site administrator account.
@@ -297,9 +381,12 @@ type ListOptions struct {
 	Limit       int
 	Query       string
 	Status      string
-	Category    string // category slug
-	Tag         string // tag slug
-	WithContent bool   // include rendered content (feeds, exports)
+	Category    string   // category slug
+	Tag         string   // legacy single tag slug
+	Tags        []string // tag slugs that must all match (AND)
+	Topic       string   // topic slug
+	WithContent bool     // include rendered content (feeds, exports)
+	DeletedOnly bool     // recycle-bin listing (posts only)
 }
 
 // Stats powers the admin dashboard.

@@ -37,7 +37,8 @@ paths:
         - {name: limit, in: query, schema: {type: integer, default: 10, maximum: 50}}
         - {name: q, in: query, schema: {type: string}}
         - {name: category, in: query, schema: {type: string}, description: 分类 slug}
-        - {name: tag, in: query, schema: {type: string}, description: 标签 slug}
+        - {name: tag, in: query, schema: {type: string}, description: 标签 slug（兼容单标签）}
+        - {name: tags, in: query, schema: {type: string}, description: 逗号分隔的标签 slug 列表，最多 20 个，按 AND 组合}
       responses:
         '200': {description: OK}
   /v1/posts/{slug}:
@@ -90,9 +91,35 @@ paths:
                 content: {type: string, maxLength: 2000}
                 parent_id: {type: [integer, 'null']}
                 website: {type: string, description: 蜜罐字段，必须留空}
+                started_at: {type: integer, description: 表单渲染时的 Unix 秒时间戳；配置了最短填写时间时用于拦截过快提交}
+                captcha_id: {type: string, description: 开启验证码时必填}
+                captcha_answer: {type: string, description: 开启验证码时必填}
       responses:
         '201': {description: 已提交，可能等待审核}
+        '400': {description: 参数无效、验证码错误、关键词/正则命中（blocked_content）或链接过多（too_many_links）}
         '403': {description: 评论已关闭}
+        '429': {description: 提交过快（rate_limited）或超过频率限制}
+  /v1/posts/{slug}/related:
+    get:
+      summary: 相关文章（手动关联优先，再按共享标签/分类补齐）
+      parameters:
+        - {name: slug, in: path, required: true, schema: {type: string}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 12, default: 6}}
+      responses:
+        '200': {description: OK}
+        '404': {description: 文章不存在}
+  /v1/topics:
+    get: {summary: 专题列表, responses: {'200': {description: OK}}}
+  /v1/topics/{slug}:
+    get:
+      summary: 专题详情及已发布文章
+      parameters:
+        - {name: slug, in: path, required: true, schema: {type: string}}
+        - {name: page, in: query, schema: {type: integer, minimum: 1}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 50}}
+      responses:
+        '200': {description: 'data 含 topic 与 posts，meta 含 pagination 与 filters'}
+        '404': {description: 专题不存在}
   /v1/categories:
     get: {summary: 分类列表, responses: {'200': {description: OK}}}
   /v1/tags:
@@ -211,8 +238,13 @@ paths:
   /admin/stats:
     get: {summary: 仪表盘统计, responses: {'200': {description: OK}}}
   /admin/modules:
-    get: {summary: 内置模块状态与目录, responses: {'200': {description: OK}}}
-    put: {summary: 保存模块开关（关闭后相关路由返回 404）, responses: {'200': {description: OK}}}
+    get:
+      summary: 内置模块状态与目录
+      description: links、probe、monitor、stats 默认开启；webhooks、indexnow、newsletter 默认关闭，需手动开启。
+      responses: {'200': {description: OK}}
+    put:
+      summary: 保存模块开关（关闭后相关路由返回 404、后台任务停止且保留数据）
+      responses: {'200': {description: OK}}
   /admin/themes:
     get: {summary: 已安装主题与当前激活主题, responses: {'200': {description: OK}}}
   /admin/themes/{id}/activate:
@@ -386,11 +418,67 @@ paths:
     put: {summary: 审核评论, responses: {'200': {description: OK}}}
     delete: {summary: 删除评论, responses: {'200': {description: OK}}}
   /admin/media:
-    get: {summary: 媒体列表, responses: {'200': {description: OK}}}
+    get:
+      summary: 媒体列表
+      description: 可用 group_id 筛选分组，省略时列出全部分组。
+      parameters:
+        - {name: q, in: query, schema: {type: string}, description: 按文件名/路径搜索}
+        - {name: group_id, in: query, schema: {type: integer}, description: 分组 ID}
+        - {name: page, in: query, schema: {type: integer, default: 1}}
+        - {name: limit, in: query, schema: {type: integer, default: 30}}
+      responses: {'200': {description: OK}}
     post:
-      summary: 上传媒体（multipart/form-data，字段名 file）
+      summary: 上传媒体（multipart/form-data，字段名 file，可选 group_id）
       responses:
         '201': {description: OK}
+  /admin/media/groups:
+    get: {summary: 列出媒体分组, responses: {'200': {description: OK}}}
+    post:
+      summary: 新建媒体分组（uuid 留空自动生成）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: {type: string, minLength: 1, maxLength: 80}
+                uuid: {type: string, description: 标准 UUID，留空自动生成，default 保留}
+      responses:
+        '201': {description: Created}
+  /admin/media/groups/{id}:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: integer}}
+    put:
+      summary: 重命名媒体分组（UUID 不可修改）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: {type: string, minLength: 1, maxLength: 80}
+                uuid: {type: string, description: 可选传入原 UUID 做校验}
+      responses: {'200': {description: OK}}
+    delete: {summary: 删除空的自定义分组, responses: {'200': {description: OK}}}
+  /admin/media/move:
+    post:
+      summary: 批量移动媒体到目标分组（仅更新分组归属，不移动文件或改写引用）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ids]
+              properties:
+                ids: {type: array, items: {type: integer}}
+                group_id: {type: integer}
+                group_uuid: {type: string, description: 可用 UUID 替代 group_id}
+      responses: {'200': {description: OK}}
   /admin/media/{id}:
     delete:
       summary: 删除媒体
@@ -414,6 +502,336 @@ paths:
     get: {summary: 更新检查状态, responses: {'200': {description: OK}}}
   /admin/update/check:
     post: {summary: 立即检查更新, responses: {'200': {description: OK}}}
+  /v1/newsletter/subscribe:
+    post:
+      summary: Newsletter 双确认订阅
+      description: 蜜罐字段 website 填写时返回相同通用响应；同邮箱 60 秒内重复提交不重复发信；需要配置 SMTP 与公网 site.url。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email: {type: string, format: email}
+                website: {type: string, description: 蜜罐字段，正常留空}
+      responses:
+        '200': {description: 已受理（通用文案）}
+        '400': {description: invalid_email}
+        '429': {description: too_many_requests}
+        '503': {description: newsletter_unavailable}
+  /newsletter/confirm:
+    servers: [{url: /}]
+    get:
+      summary: 确认订阅落地页（不消费 token）
+      parameters:
+        - {in: query, name: token, required: true, schema: {type: string}}
+      responses:
+        '200': {description: HTML 确认页}
+  /v1/newsletter/confirm:
+    post:
+      summary: 提交订阅确认 token
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties: {token: {type: string}}
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [token]
+              properties: {token: {type: string}}
+      responses:
+        '200': {description: 确认成功}
+        '400': {description: invalid_token}
+        '410': {description: token_expired}
+  /newsletter/unsubscribe:
+    servers: [{url: /}]
+    get:
+      summary: 退订落地页
+      parameters:
+        - {in: query, name: token, required: true, schema: {type: string}}
+      responses:
+        '200': {description: HTML 退订页}
+    post:
+      summary: 一键退订
+      requestBody:
+        content:
+          application/json:
+            schema: {type: object, required: [token], properties: {token: {type: string}}}
+          application/x-www-form-urlencoded:
+            schema: {type: object, required: [token], properties: {token: {type: string}}}
+      responses:
+        '200': {description: 已退订}
+        '400': {description: invalid_token}
+  /{indexnowKey}.txt:
+    servers: [{url: /}]
+    get:
+      summary: IndexNow Key 文件
+      parameters:
+        - {in: path, name: indexnowKey, required: true, schema: {type: string}}
+      responses:
+        '200': {description: 纯文本 Key（no-store），未启用时回落前台路由}
+  /admin/recycle:
+    get:
+      summary: 回收站列表
+      parameters:
+        - {in: query, name: kind, schema: {type: string, enum: [post, page, moment]}}
+        - {in: query, name: q, schema: {type: string}}
+        - {in: query, name: page, schema: {type: integer}}
+        - {in: query, name: limit, schema: {type: integer}}
+      responses: {'200': {description: '{items, retention_days} 与分页'}}
+  /admin/recycle/bulk:
+    post:
+      summary: 回收站批量操作（最多 100 项）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action, items]
+              properties:
+                action: {type: string, enum: [restore, purge, pin, unpin, hide, show]}
+                items:
+                  type: array
+                  maxItems: 100
+                  items:
+                    type: object
+                    properties: {kind: {type: string}, id: {type: integer}}
+      responses: {'200': {description: '{action, applied, skipped, results}'}}
+  /admin/recycle/clear:
+    post:
+      summary: 清空回收站
+      requestBody:
+        content:
+          application/json:
+            schema: {type: object, properties: {confirm: {type: boolean}}}
+      responses: {'200': {description: '{purged, skipped}'}}
+  /admin/redirects:
+    get:
+      summary: 301 跳转列表
+      parameters:
+        - {in: query, name: q, schema: {type: string}}
+        - {in: query, name: page, schema: {type: integer}}
+        - {in: query, name: limit, schema: {type: integer}}
+      responses: {'200': {description: 规则数组与分页}}
+    post:
+      summary: 新建 301 跳转
+      requestBody:
+        content:
+          application/json:
+            schema: {type: object, required: [source, target], properties: {source: {type: string}, target: {type: string}}}
+      responses: {'200': {description: 已创建规则}}
+  /admin/redirects/{id}:
+    parameters:
+      - {in: path, name: id, required: true, schema: {type: integer}}
+    get: {summary: 规则详情, responses: {'200': {description: OK}}}
+    put:
+      summary: 编辑 301 跳转
+      requestBody:
+        content:
+          application/json:
+            schema: {type: object, required: [source, target], properties: {source: {type: string}, target: {type: string}}}
+      responses: {'200': {description: 已更新}}
+    delete: {summary: 删除 301 跳转, responses: {'200': {description: 已删除}}}
+  /admin/content/export:
+    get: {summary: 导出 Markdown/媒体 zip, responses: {'200': {description: zip 附件}}}
+  /admin/content/import:
+    post:
+      summary: 导入 Mote 导出包或 WordPress WXR
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: {type: string, format: binary}
+                type: {type: string, enum: [mote, wxr]}
+                download_media: {type: string, enum: ['0', '1']}
+      responses: {'200': {description: '{manifest, report, counts}'}}
+  /admin/webhooks:
+    get: {summary: Webhook 订阅列表与可用事件, responses: {'200': {description: OK}}}
+    post:
+      summary: 创建 Webhook 订阅
+      requestBody:
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/WebhookInput'}
+      responses: {'200': {description: 已创建}}
+  /admin/webhooks/{id}:
+    parameters:
+      - {in: path, name: id, required: true, schema: {type: integer}}
+    put:
+      summary: 更新 Webhook 订阅（secret/token 留空保留）
+      requestBody:
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/WebhookInput'}
+      responses: {'200': {description: 已更新}}
+    delete: {summary: 删除 Webhook 订阅, responses: {'200': {description: 已删除}}}
+  /admin/webhooks/{id}/toggle:
+    post:
+      summary: 启停 Webhook 订阅
+      requestBody:
+        content:
+          application/json:
+            schema: {type: object, required: [enabled], properties: {enabled: {type: boolean}}}
+      responses: {'200': {description: 已更新}}
+  /admin/webhooks/{id}/test:
+    post: {summary: 发送 Webhook 测试事件, responses: {'200': {description: OK}}}
+  /admin/webhooks/{id}/deliveries:
+    get: {summary: Webhook 投递记录, responses: {'200': {description: OK}}}
+  /admin/webhook-settings:
+    get: {summary: 读取 Webhook 高级设置, responses: {'200': {description: '{allow_private, allow_http}'}}}
+    put:
+      summary: 保存 Webhook 高级设置
+      requestBody:
+        content:
+          application/json:
+            schema: {type: object, properties: {allow_private: {type: boolean}, allow_http: {type: boolean}}}
+      responses: {'200': {description: OK}}
+  /admin/indexnow:
+    get: {summary: IndexNow 状态与日志, responses: {'200': {description: OK}}}
+    put:
+      summary: 开关 IndexNow
+      requestBody:
+        content:
+          application/json:
+            schema: {type: object, required: [enabled], properties: {enabled: {type: boolean}}}
+      responses: {'200': {description: OK}}
+  /admin/indexnow/regenerate:
+    post: {summary: 重新生成 IndexNow Key, responses: {'200': {description: OK}}}
+  /admin/indexnow/submit:
+    post: {summary: 重推全站公开 URL, responses: {'200': {description: '{queued, total}'}}}
+  /admin/newsletter/subscribers:
+    get:
+      summary: Newsletter 订阅者列表
+      parameters:
+        - {in: query, name: status, schema: {type: string, enum: [pending, active, unsubscribed]}}
+        - {in: query, name: q, schema: {type: string}}
+        - {in: query, name: page, schema: {type: integer}}
+        - {in: query, name: limit, schema: {type: integer}}
+      responses: {'200': {description: OK}}
+  /admin/newsletter/subscribers/export:
+    get: {summary: 导出订阅者 CSV, responses: {'200': {description: CSV 附件}}}
+  /admin/newsletter/subscribers/{id}:
+    delete:
+      summary: 删除订阅者
+      parameters: [{in: path, name: id, required: true, schema: {type: integer}}]
+      responses: {'200': {description: 已删除}}
+  /admin/newsletter/stats:
+    get: {summary: 订阅者状态统计, responses: {'200': {description: OK}}}
+  /admin/newsletter/campaigns:
+    get: {summary: Newsletter 活动列表, responses: {'200': {description: OK}}}
+    post:
+      summary: 创建 Newsletter 活动
+      requestBody:
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/NewsletterCampaignInput'}
+      responses: {'200': {description: 已创建草稿}}
+  /admin/newsletter/campaigns/{id}:
+    parameters:
+      - {in: path, name: id, required: true, schema: {type: integer}}
+    get: {summary: 活动详情, responses: {'200': {description: OK}}}
+    put:
+      summary: 更新活动
+      requestBody:
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/NewsletterCampaignInput'}
+      responses: {'200': {description: 已更新}}
+    delete: {summary: 删除草稿活动, responses: {'200': {description: 已删除}}}
+  /admin/newsletter/campaigns/{id}/preview:
+    post: {summary: 预览活动邮件, responses: {'200': {description: OK}}}
+  /admin/newsletter/campaigns/{id}/test:
+    post:
+      summary: 发送测试邮件
+      requestBody:
+        content:
+          application/json:
+            schema: {type: object, required: [email], properties: {email: {type: string, format: email}}}
+      responses: {'200': {description: OK}}
+  /admin/newsletter/campaigns/{id}/send:
+    post: {summary: 群发活动给 active 订阅者, responses: {'200': {description: OK}}}
+  /admin/newsletter/campaigns/{id}/retry:
+    post: {summary: 仅重试失败投递, responses: {'200': {description: OK}}}
+  /admin/newsletter/campaigns/{id}/deliveries:
+    get: {summary: 活动投递记录, responses: {'200': {description: OK}}}
+  /admin/posts/{id}/revisions:
+    get:
+      summary: 文章历史版本列表（最多保留 30 版）
+      parameters: [{in: path, name: id, required: true, schema: {type: integer}}]
+      responses: {'200': {description: OK}}
+  /admin/pages/{id}/revisions:
+    get:
+      summary: 页面历史版本列表（最多保留 30 版）
+      parameters: [{in: path, name: id, required: true, schema: {type: integer}}]
+      responses: {'200': {description: OK}}
+  /admin/revisions/{id}:
+    get:
+      summary: 历史版本详情（含 data 快照）
+      parameters: [{in: path, name: id, required: true, schema: {type: integer}}]
+      responses: {'200': {description: OK}}
+  /admin/revisions/{id}/restore:
+    post:
+      summary: 从历史版本恢复文章或页面（加密文章拒绝恢复）
+      parameters: [{in: path, name: id, required: true, schema: {type: integer}}]
+      responses:
+        '200': {description: 已恢复}
+        '400': {description: '加密文章不支持恢复（encrypted_post）'}
+  /admin/topics:
+    get: {summary: 专题列表（含文章数）, responses: {'200': {description: OK}}}
+    post:
+      summary: 创建专题
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/TopicInput'}
+      responses:
+        '200': {description: 已创建}
+        '400': {description: 'invalid_name / description_too_long'}
+  /admin/topics/{id}:
+    parameters: [{in: path, name: id, required: true, schema: {type: integer}}]
+    put:
+      summary: 更新专题
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/TopicInput'}
+      responses:
+        '200': {description: 已更新}
+        '400': {description: 'invalid_name / description_too_long'}
+    delete: {summary: 删除专题（解除文章关联）, responses: {'200': {description: 已删除}}}
+  /admin/media/{id}/alt:
+    patch:
+      summary: 更新媒体替代文本（ALT）
+      parameters: [{in: path, name: id, required: true, schema: {type: integer}}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                alt: {type: string, maxLength: 200}
+      responses:
+        '200': {description: 已更新}
+        '400': {description: 'alt_too_long'}
+  /admin/link-checks:
+    get: {summary: 链接检查设置与最近结果, responses: {'200': {description: 'data 为结果列表，meta 含 enabled/external/interval_hours/last_run'}}}
+  /admin/link-checks/run:
+    post:
+      summary: 立即执行链接检查（站内必检，外链按配置）
+      responses: {'200': {description: 'data 为结果列表，meta 含 total/broken'}}
 components:
   schemas:
     Envelope:
@@ -453,6 +871,12 @@ components:
         views: {type: integer}
         published_at: {type: integer}
         reading_minutes: {type: integer}
+        topics:
+          type: array
+          items: {$ref: '#/components/schemas/Topic'}
+        related_ids:
+          type: array
+          items: {type: integer}
     PostInput:
       type: object
       required: [title, content]
@@ -472,6 +896,8 @@ components:
         enc_hint: {type: string, maxLength: 120}
         enc_password: {type: string, maxLength: 200, description: 仅写入，不落库、不返回}
         published_at: {type: integer}
+        topic_ids: {type: array, items: {type: integer}, description: 所属专题 ID；不存在的 ID 自动忽略}
+        related_ids: {type: array, items: {type: integer}, description: 手动相关文章 ID；不存在的 ID 自动忽略}
     Media:
       type: object
       properties:
@@ -483,6 +909,8 @@ components:
         width: {type: integer}
         height: {type: integer}
         thumbnail: {type: string, description: 最小 WebP 变体，旧媒体为空}
+        group_id: {type: integer, description: 所属媒体分组 ID}
+        group_uuid: {type: string, description: 所属分组的逻辑 UUID（default 或标准 UUID），不影响公开 URL}
         variants:
           type: array
           items:
@@ -492,7 +920,18 @@ components:
               height: {type: integer}
               path: {type: string}
               size: {type: integer}
+        alt: {type: string, description: 替代文本，最长 200 字符}
         created_at: {type: integer}
+    MediaGroup:
+      type: object
+      properties:
+        id: {type: integer}
+        name: {type: string}
+        uuid: {type: string, description: 默认分组固定为 default，自定义分组为标准 UUID}
+        is_default: {type: boolean}
+        count: {type: integer}
+        created_at: {type: integer}
+        updated_at: {type: integer}
     NavItem:
       type: object
       properties:
@@ -506,3 +945,59 @@ components:
         icon_kind: {type: string, enum: [custom, favicon, initial]}
         description: {type: string}
         sort: {type: integer}
+    WebhookInput:
+      type: object
+      required: [name, platform, url]
+      properties:
+        name: {type: string}
+        platform: {type: string, enum: [generic, wecom, dingtalk, feishu, telegram]}
+        url: {type: string, description: '默认仅允许公网 HTTPS；高级开关显式放行内网/HTTP'}
+        secret: {type: string, description: 只写不回显；编辑时留空保留原值}
+        token: {type: string, description: Telegram Bot Token，只写不回显}
+        chat_id: {type: string}
+        keyword: {type: string, description: 钉钉关键词}
+        events: {type: array, items: {type: string}}
+        enabled: {type: boolean}
+    NewsletterCampaignInput:
+      type: object
+      required: [subject, content_md]
+      properties:
+        subject: {type: string, maxLength: 200}
+        content_md: {type: string, description: Markdown 正文，最大 256KB}
+    Topic:
+      type: object
+      properties:
+        id: {type: integer}
+        name: {type: string}
+        slug: {type: string}
+        description: {type: string}
+        sort: {type: integer}
+        post_count: {type: integer}
+        created_at: {type: integer}
+        updated_at: {type: integer}
+    TopicInput:
+      type: object
+      required: [name]
+      properties:
+        name: {type: string, maxLength: 60}
+        slug: {type: string, description: 留空自动生成并保证唯一}
+        description: {type: string, maxLength: 500}
+        sort: {type: integer, minimum: 0}
+    ContentRevision:
+      type: object
+      properties:
+        id: {type: integer}
+        target_type: {type: string, enum: [post, page]}
+        target_id: {type: integer}
+        title: {type: string}
+        created_at: {type: integer}
+    LinkCheckResult:
+      type: object
+      properties:
+        id: {type: integer}
+        target_type: {type: string, enum: [post, page]}
+        url: {type: string}
+        status: {type: string, enum: [ok, broken]}
+        status_code: {type: integer}
+        error: {type: string}
+        checked_at: {type: integer}

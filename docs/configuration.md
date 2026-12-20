@@ -50,8 +50,10 @@ Mote 的配置分两层：**启动参数/环境变量**决定进程怎么跑，*
 data/
 ├── config.json         # 0600，含数据库 DSN（MySQL 密码明文），请保护
 ├── mote.db             # SQLite（WAL 模式，另有 -wal/-shm）
-└── uploads/            # 媒体文件，通过 /media/<文件名> 访问
+└── uploads/            # 媒体文件（所有分组平铺在同一目录），通过 /media/<文件名> 访问
 ```
+
+媒体分组仅保存在数据库中，升级时只新增分组表与 `media.group_id` 关联列并回填默认分组，不移动已有文件、不改变 URL、不重写引用；移动图片只更新分组归属。备份与恢复会递归包含 `uploads/` 目录。
 
 `config.json` 的主要字段：
 
@@ -87,7 +89,7 @@ user:password@tcp(127.0.0.1:3306)/mote?charset=utf8mb4&parseTime=false&loc=Local
 | --- | --- |
 | `site.title` | 网站名 |
 | `site.description` | 描述/副标题 |
-| `site.logo` | Logo URL（可为 `/media/...`） |
+| `site.logo` | Logo URL（可为 `/media/logo.webp` 等站内媒体路径或外部地址） |
 | `site.url` | 站点唯一域名，用于 canonical、Open Graph、RSS、sitemap、CORS 和 WebAuthn；必须是完整的 `http(s)://域名[:端口]`，不能包含路径、查询参数、锚点或账号信息 |
 | `site.footer` / `site.icp` | 页脚文案与备案号 |
 | `site.analytics` | 统计代码（原样插入页脚，仅管理员可写） |
@@ -95,9 +97,49 @@ user:password@tcp(127.0.0.1:3306)/mote?charset=utf8mb4&parseTime=false&loc=Local
 | `site.comments_enabled` | 总评论开关 |
 | `site.moments_comments_enabled` | 瞬间评论开关，独立于总开关；关闭后瞬间不显示评论按钮，也不接受提交 |
 | `site.comments_moderation` | 新评论是否需要审核 |
+| `site.comment_min_seconds` | 评论最短填写时间（秒），0–60，默认 `2`；`0` 关闭 |
+| `site.comment_keywords` | 屏蔽关键词/正则，每行一个（或逗号/分号分隔）；`re:` 开头按正则匹配 |
+| `site.comment_max_links` | 单条评论最多链接数，0–20，默认 `2`；`0` 不限制 |
+| `site.comment_rate_limit` | 每 IP 每分钟评论上限，1–600，默认 `20` |
+| `site.comment_rate_burst` | 每 IP 评论突发额度，1–100，默认 `5` |
+| `site.link_check_enabled` | 是否启用定时链接检查，默认开启 |
+| `site.link_check_external` | 是否检查被引用的外部链接，默认关闭（关闭时仅检查站内链接） |
+| `site.link_check_interval_hours` | 定时链接检查间隔（小时），1–168，默认 `24` |
 | `site.posts_per_page` | 列表每页数量（1–50） |
 | `site.timezone` | IANA 时区，默认 `Asia/Shanghai` |
 | `site.seo` | SEO 设置（JSON），见下文「SEO 设置」 |
+| `site.recycle_retention_days` | 回收站自动清理保留天数，默认 `30`；`0` 表示不自动清理；有效范围 0–3650 |
+| `site.newsletter_form_enabled` | 是否在默认主题页脚显示 Newsletter 订阅表单，默认 `false`（关闭）；同时需开启 `newsletter` 模块 |
+
+模块管理开关保存在 `modules.<id>` 设置中：
+
+| 模块 ID | 默认值 | 说明 |
+| --- | --- | --- |
+| `links` / `probe` / `monitor` / `stats` | 开启 | 基础功能模块 |
+| `webhooks` | 关闭 | 通用 Webhook 通知：设置 → 通知设置；关闭后相关 API 返回 404、投递任务停止，订阅与记录保留 |
+| `indexnow` | 关闭 | IndexNow 设置位于设置 → SEO 设置；关闭后 Key 文件与相关 API 返回 404、提交队列停止，配置与日志保留 |
+| `newsletter` | 关闭 | 邮件订阅管理位于左侧「互动 → 邮件订阅」；关闭后订阅入口、确认/退订页面、管理 API 与群发任务停止，数据保留 |
+
+所有新增模块均可在后台「模块管理」中随时重新开启；关闭模块不会删除已有数据。Newsletter 邮件统一使用通知设置的品牌化邮件外壳（Logo、站点名、描述与页脚）。
+
+Newsletter 与 IndexNow 的运行时配置：
+
+| 键 | 说明 |
+| --- | --- |
+| `newsletter.token_secret` | 自动生成的确认/退订令牌 HMAC 密钥（仅存储于数据库，不通过 API 回显，请勿写入日志或备份分享） |
+| `indexnow.enabled` | 是否启用 IndexNow，默认 `false`；开启后才会生成并提供 Key 文件 |
+| `indexnow.key` | IndexNow Key，8–128 位 URL 安全随机字符串；仅在启用时生成，可通过后台重新生成 |
+| `webhook.allow_private` | 是否允许 Webhook 访问内网/私有地址，默认 `false`；开启前会提示安全风险，回环与元数据地址仍被拒绝 |
+| `webhook.allow_http` | 是否允许 Webhook 使用明文 HTTP，默认 `false`；默认仅允许公网 HTTPS |
+| （数据表）Webhook/IndexNow/Newsletter | Webhook 订阅与投递任务、IndexNow 队列/日志、Newsletter 订阅者/活动/投递记录保存在数据库表中，随数据库备份一起迁移 |
+
+回收站内容默认保留 30 天，后台保存设置或定时清理任务会按该值清理过期条目；要禁用自动清理将 `site.recycle_retention_days` 设为 `0`。IndexNow 的公开 Key 文件路径为 `/<key>.txt`，仅在 `indexnow.enabled=true` 且 Key 合法时提供。
+
+评论反垃圾规则在「设置 → 评论设置」维护：同一 IP 的评论提交按 `comment_rate_limit`/`comment_rate_burst` 做令牌桶限流（429 `rate_limited`）；`comment_min_seconds` 要求评论表单至少填写指定秒数（`started_at` 缺失或为 0 时不做最短时间拒绝，兼容旧客户端）；`comment_keywords` 命中返回 400 `blocked_content`；`comment_max_links` 统计正文中的 `http(s)://` 与 `www.` 链接，超限返回 400 `too_many_links`。`website` 蜜罐字段填写时静默返回成功但不落库。
+
+链接检查默认每 24 小时扫描公开文章与页面中的站内链接（`/post/`、`/page/`、`/topic/` 等），后台可手动立即检查；外部链接默认不检查，开启后每次最多检查 80 个唯一外链。服务启动约 20 秒后首次运行，之后每分钟检查是否到达 `site.link_check_interval_hours`（最小 1 小时）间隔。文章/页面修订历史保留最近 30 个不同版本（阅读数等非内容字段变化不产生新版本），数据库迁移至 v14 新增修订、专题、相关文章与链接检查表及 `media.alt` 列。
+
+Newsletter 群发依赖已配置的 SMTP 邮件通知；未配置 SMTP 时无法发送确认邮件和群发。`Site.url`（站点域名）必须是公网 `http(s)` 地址才能正常生成确认/退订链接与 IndexNow 提交地址。
 
 `site.url` 会自动加入 CORS 白名单，不需要在 `cors_origins` 里重复填。同源部署时通常不需要额外的跨域来源。
 
@@ -109,7 +151,7 @@ user:password@tcp(127.0.0.1:3306)/mote?charset=utf8mb4&parseTime=false&loc=Local
 | --- | --- |
 | `default_title` | 默认 SEO 标题；留空使用站点标题 |
 | `default_description` | 默认描述；留空使用站点描述，文章优先使用自身摘要 |
-| `share_image` | 默认分享图，可填 `https://` 地址或站内 `/media/...` 路径 |
+| `share_image` | 默认分享图，可填 `https://` 地址或站内媒体路径 `/media/...` |
 | `canonical_url` | 可选的 canonical 覆盖值；留空时按 `site.url` → 当前请求推导 |
 | `allow_indexing` | 是否允许搜索引擎索引，默认 `true`；关闭后输出 `noindex`，sitemap 返回 404 |
 | `google_verification` | Google Search Console 的 meta 验证码 |

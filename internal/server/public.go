@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/mail"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 
@@ -35,6 +36,9 @@ func (s *Server) publicSitePayload(ctx context.Context) (map[string]any, error) 
 	// Never expose security lists or integration credentials through the public
 	// site payload.
 	publicSite := sc
+	if !s.moduleEnabled("newsletter") {
+		publicSite.NewsletterFormEnabled = false
+	}
 	publicSite.BlockedIPs = ""
 	publicSite.Stats = StatsConfig{}
 	payload := map[string]any{
@@ -70,6 +74,7 @@ func (s *Server) handlePublicPosts(w http.ResponseWriter, r *http.Request) {
 		Query:    strings.TrimSpace(r.URL.Query().Get("q")),
 		Category: strings.TrimSpace(r.URL.Query().Get("category")),
 		Tag:      strings.TrimSpace(r.URL.Query().Get("tag")),
+		Tags:     parseTagQuery(r.URL.Query().Get("tags")),
 	}
 	posts, meta, err := st.ListPosts(r.Context(), opt, true)
 	if err != nil {
@@ -80,7 +85,7 @@ func (s *Server) handlePublicPosts(w http.ResponseWriter, r *http.Request) {
 		applyDefaultCover(&posts[i], sc)
 	}
 	writeOK(w, posts, map[string]any{"pagination": meta, "filters": map[string]string{
-		"category": opt.Category, "tag": opt.Tag, "q": opt.Query,
+		"category": opt.Category, "tag": opt.Tag, "tags": strings.Join(opt.Tags, ","), "q": opt.Query,
 	}})
 }
 
@@ -108,6 +113,10 @@ func (s *Server) handlePublicPost(w http.ResponseWriter, r *http.Request) {
 	}
 	sc, _ := s.siteSettings()
 	applyDefaultCover(post, sc)
+	related, _ := st.RelatedPosts(r.Context(), slug, 4)
+	for i := range related {
+		applyDefaultCover(&related[i], sc)
+	}
 	locked := post.Encrypted
 	if locked {
 		post.Content = ""
@@ -118,6 +127,7 @@ func (s *Server) handlePublicPost(w http.ResponseWriter, r *http.Request) {
 	writeOK(w, post, map[string]any{
 		"comments_count":   comments,
 		"comments_enabled": sc.CommentsEnabled && post.AllowComments && !locked,
+		"related_posts":    related,
 	})
 }
 
@@ -220,6 +230,63 @@ type commentSubmission struct {
 	Website     string `json:"website"` // honeypot, must stay empty
 	CaptchaID   string `json:"captcha_id"`
 	CaptchaCode string `json:"captcha_answer"`
+	StartedAt   int64  `json:"started_at"` // unix seconds when the form was rendered
+}
+
+var commentLinkPattern = regexp.MustCompile(`(?i)(?:https?://|www\.)[^\s<>"']+`)
+
+// allowCommentRate applies configurable per-IP comment rate limits.
+func (s *Server) allowCommentRate(sc SiteConfig, key string) bool {
+	perMinute, burst := float64(sc.CommentRateLimit), float64(sc.CommentRateBurst)
+	if perMinute < 1 {
+		perMinute = 20
+	}
+	if burst < 1 {
+		burst = 5
+	}
+	s.commentLimitMu.Lock()
+	defer s.commentLimitMu.Unlock()
+	if s.commentLimiter == nil || s.commentLimitPerMin != perMinute || s.commentLimitBurst != burst {
+		s.commentLimiter = newRateLimiter(perMinute, burst)
+		s.commentLimitPerMin, s.commentLimitBurst = perMinute, burst
+	}
+	return s.commentLimiter.allow(key)
+}
+
+// validateCommentSpam enforces min-fill time, blocked keywords/regex and link count.
+func validateCommentSpam(sc SiteConfig, req commentSubmission) (string, string, bool) {
+	if sc.CommentMinSeconds > 0 && req.StartedAt > 0 {
+		elapsed := time.Now().Unix() - req.StartedAt
+		if elapsed >= 0 && elapsed < int64(sc.CommentMinSeconds) {
+			return "rate_limited", "提交过快，请稍后再试", false
+		}
+	}
+	content := strings.ToLower(strings.TrimSpace(req.Content))
+	for _, raw := range strings.FieldsFunc(sc.CommentKeywords, func(r rune) bool {
+		return r == '\n' || r == '\r' || r == ',' || r == '，' || r == ';' || r == '；'
+	}) {
+		rule := strings.TrimSpace(raw)
+		if rule == "" {
+			continue
+		}
+		if strings.HasPrefix(strings.ToLower(rule), "re:") {
+			re, err := regexp.Compile("(?i)" + strings.TrimSpace(rule[3:]))
+			if err == nil && re.MatchString(content) {
+				return "blocked_content", "评论包含不允许的内容", false
+			}
+			continue
+		}
+		if strings.Contains(content, strings.ToLower(rule)) {
+			return "blocked_content", "评论包含不允许的内容", false
+		}
+	}
+	if sc.CommentMaxLinks > 0 {
+		links := len(commentLinkPattern.FindAllStringIndex(content, -1))
+		if links > sc.CommentMaxLinks {
+			return "too_many_links", "评论中的链接数量过多", false
+		}
+	}
+	return "", "", true
 }
 
 func (s *Server) handlePublicCommentCreate(w http.ResponseWriter, r *http.Request) {
@@ -242,7 +309,7 @@ func (s *Server) handlePublicCommentCreate(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	ip := clientIP(r)
-	if !s.commentLimiter.allow("comment:" + ip) {
+	if !s.allowCommentRate(sc, "comment:"+ip) {
 		writeFail(w, http.StatusTooManyRequests, "rate_limited", "留言太频繁，请稍后再试")
 		return
 	}
@@ -283,6 +350,14 @@ func (s *Server) handlePublicCommentCreate(w http.ResponseWriter, r *http.Reques
 			return
 		}
 	}
+	if code, msg, ok := validateCommentSpam(sc, req); !ok {
+		status := http.StatusBadRequest
+		if code == "rate_limited" {
+			status = http.StatusTooManyRequests
+		}
+		writeFail(w, status, code, msg)
+		return
+	}
 	if req.ParentID != nil {
 		parent, err := st.GetComment(r.Context(), *req.ParentID)
 		if err != nil || parent.PostID != post.ID || parent.Status != "approved" {
@@ -302,9 +377,12 @@ func (s *Server) handlePublicCommentCreate(w http.ResponseWriter, r *http.Reques
 			comment.Status = "approved"
 		}
 	}
-	s.notifyNewComment(comment, commentNotifyTarget{Kind: "post", Title: post.Title, URL: s.postURL(post.Slug)})
+	target := commentNotifyTarget{Kind: "post", Title: post.Title, URL: s.postURL(post.Slug)}
+	s.notifyNewComment(comment, target)
+	s.dispatchCommentEvent("comment.created", comment, target)
 	if comment.Status == "approved" {
-		s.notifyCommentApproved(comment, commentNotifyTarget{Kind: "post", Title: post.Title, URL: s.postURL(post.Slug)})
+		s.notifyCommentApproved(comment, target)
+		s.dispatchCommentEvent("comment.approved", comment, target)
 	}
 	message := "留言已提交，等待审核。"
 	if comment.Status == "approved" {
@@ -465,7 +543,7 @@ func (s *Server) handlePublicMomentCommentCreate(w http.ResponseWriter, r *http.
 		return
 	}
 	ip := clientIP(r)
-	if !s.commentLimiter.allow("moment-comment:" + ip) {
+	if !s.allowCommentRate(sc, "moment-comment:"+ip) {
 		writeFail(w, http.StatusTooManyRequests, "rate_limited", "留言太频繁，请稍后再试")
 		return
 	}
@@ -505,6 +583,14 @@ func (s *Server) handlePublicMomentCommentCreate(w http.ResponseWriter, r *http.
 			return
 		}
 	}
+	if code, msg, ok := validateCommentSpam(sc, req); !ok {
+		status := http.StatusBadRequest
+		if code == "rate_limited" {
+			status = http.StatusTooManyRequests
+		}
+		writeFail(w, status, code, msg)
+		return
+	}
 	if req.ParentID != nil {
 		parent, err := st.GetComment(r.Context(), *req.ParentID)
 		if err != nil || parent.MomentID != moment.ID || parent.Status != "approved" {
@@ -526,8 +612,10 @@ func (s *Server) handlePublicMomentCommentCreate(w http.ResponseWriter, r *http.
 	}
 	target := commentNotifyTarget{Kind: "moment", Title: momentNotificationTitle(moment), URL: s.momentURL(moment.ID)}
 	s.notifyNewComment(comment, target)
+	s.dispatchCommentEvent("comment.created", comment, target)
 	if comment.Status == "approved" {
 		s.notifyCommentApproved(comment, target)
+		s.dispatchCommentEvent("comment.approved", comment, target)
 	}
 	message := "留言已提交，等待审核。"
 	if comment.Status == "approved" {

@@ -5,8 +5,8 @@ import {
   toast, confirmDialog, formModal, openModal, emptyState, errorState, loadingState,
   formatDateTime, formatDate, formatNumber, formatRelative, statusBadge, statusLabel,
   isHttpUrl, setButtonBusy, textInput, truncate,
-} from './core.js?v=0.9.15';
-import { themeSettingsPage } from './system.js?v=0.9.15';
+} from './core.js?v=1.0.0';
+import { themeSettingsPage } from './system.js?v=1.0.0';
 
 /* ------------------------------------------------------------------ */
 /* Shared bits                                                         */
@@ -734,7 +734,7 @@ export async function modulesPage() {
     const res = await api('/api/admin/modules');
     const modules = res.data.modules || {};
     const catalog = Array.isArray(res.data.catalog) ? res.data.catalog : [];
-    const groupNames = { content: '内容', detect: '检测', insight: '数据' };
+    const groupNames = { content: '内容', detect: '检测', insight: '数据', integration: '集成与订阅' };
     const switches = {};
     const groups = h('div', { class: 'module-groups' });
 
@@ -782,7 +782,7 @@ export async function modulesPage() {
         h('span', {}, '演示站的模块设置为只读体验，数据每小时重置。')) : null,
       groups);
     root.replaceChildren(
-      card('模块管理', '关闭模块后，后台菜单、前台导航与相关 API 会同时下线；站点监测的调度 goroutine 会立即停止，重新开启后恢复。', body,
+      card('模块管理', '关闭模块后，后台菜单、前台导航与相关 API 会同时下线；相关后台任务会立即停止，重新开启后恢复。Webhook 通知、IndexNow 与邮件订阅默认关闭，可按需开启。', body,
         save),
       builtinThemeHint());
   } catch (err) {
@@ -794,7 +794,7 @@ export async function modulesPage() {
 function builtinThemeHint() {
   return h('div', { class: 'notice' },
     h('strong', {}, '单二进制兜底'),
-    h('p', {}, '所有模块默认开启。配置与文件均保存在数据目录，关闭模块不会删除已有数据，随时可以重新开启。'));
+    h('p', {}, '基础功能默认开启；Webhook 通知、IndexNow 与邮件订阅默认关闭。配置与文件均保存在数据目录，关闭模块不会删除已有数据，随时可以重新开启。'));
 }
 
 /* ------------------------------------------------------------------ */

@@ -12,9 +12,11 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/usxs/mote/internal/config"
+	"github.com/usxs/mote/internal/mediapath"
 	"github.com/usxs/mote/internal/store"
 )
 
@@ -47,10 +49,13 @@ func TestProcessMediaUploadBuildsResponsiveWebP(t *testing.T) {
 		if v.Width != want[i] {
 			t.Fatalf("variant %d width = %d, want %d", i, v.Width, want[i])
 		}
-		name := filepath.Base(v.Path)
-		info, err := os.Stat(filepath.Join(dir, name))
+		dest, ok := mediapath.Resolve(dir, v.Path)
+		if !ok {
+			t.Fatalf("invalid variant path %q", v.Path)
+		}
+		info, err := os.Stat(dest)
 		if err != nil || info.Size() == 0 {
-			t.Fatalf("variant file %s: %v", name, err)
+			t.Fatalf("variant file %s: %v", v.Path, err)
 		}
 	}
 	if media.Thumbnail != media.Variants[0].Path || media.Path != media.Variants[2].Path {
@@ -105,6 +110,9 @@ func TestHandleAdminUploadMediaConvertsAndStores(t *testing.T) {
 	if len(items[0].Variants) == 0 || items[0].MIME != "image/webp" {
 		t.Fatalf("media = %#v", items[0])
 	}
+	if !strings.HasPrefix(items[0].Path, "/media/") || strings.HasPrefix(items[0].Path, "/media/default/") {
+		t.Fatalf("flat media path = %q", items[0].Path)
+	}
 	entries, _ := os.ReadDir(s.uploads)
 	for _, entry := range entries {
 		if filepath.Ext(entry.Name()) == ".png" {
@@ -133,7 +141,11 @@ func TestProcessMediaUploadKeepsAnimatedGIF(t *testing.T) {
 	if media.MIME != "image/gif" || len(media.Variants) != 0 {
 		t.Fatalf("animated gif should be kept as-is: %#v", media)
 	}
-	if _, err := os.Stat(filepath.Join(dir, filepath.Base(media.Path))); err != nil {
+	dest, ok := mediapath.Resolve(dir, media.Path)
+	if !ok {
+		t.Fatalf("invalid gif path %q", media.Path)
+	}
+	if _, err := os.Stat(dest); err != nil {
 		t.Fatalf("gif file: %v", err)
 	}
 }

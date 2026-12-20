@@ -156,7 +156,11 @@ func (s *Server) writeErrorPage(w http.ResponseWriter, r *http.Request, sc SiteC
 		Section:     "error",
 	}
 	data := injectSEO(s.errorPageHTML(), sc.Language, s.seoHead(view, sc))
-	data = injectBranding(data, sc)
+	branding := sc
+	if !s.moduleEnabled("newsletter") {
+		branding.NewsletterFormEnabled = false
+	}
+	data = injectBranding(data, branding)
 	replacements := map[string]string{
 		"{{MOTE_ERROR_CODE}}":    strconv.Itoa(status),
 		"{{MOTE_ERROR_TITLE}}":   title,

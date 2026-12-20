@@ -293,6 +293,20 @@ func (s *Server) handleAdminDeleteAutoBackup(w http.ResponseWriter, r *http.Requ
 }
 
 func (s *Server) autoBackupNotifier(ctx context.Context, info autobackup.FailureInfo) error {
+	errTextForEvent := ""
+	if info.Err != nil {
+		errTextForEvent = info.Err.Error()
+	}
+	failedData := map[string]any{
+		"file":        info.File,
+		"phase":       info.Phase,
+		"remote_type": info.RemoteType,
+		"error":       errTextForEvent,
+	}
+	if !info.OccurredAt.IsZero() {
+		failedData["occurred_at"] = info.OccurredAt.Unix()
+	}
+	s.dispatchBackupFailed(failedData)
 	cfg := s.notifyConfig()
 	if !cfg.Enabled {
 		return nil

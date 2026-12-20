@@ -41,13 +41,23 @@ type SiteConfig struct {
 	CommentsCaptchaType    string      `json:"comments_captcha_type"`
 	OwnerNickname          string      `json:"owner_nickname"`
 	BlockedNicknames       string      `json:"blocked_nicknames"`
+	CommentMinSeconds      int         `json:"comment_min_seconds"`
+	CommentKeywords        string      `json:"comment_keywords"`
+	CommentMaxLinks        int         `json:"comment_max_links"`
+	CommentRateLimit       int         `json:"comment_rate_limit"`
+	CommentRateBurst       int         `json:"comment_rate_burst"`
+	LinkCheckEnabled       bool        `json:"link_check_enabled"`
+	LinkCheckExternal      bool        `json:"link_check_external"`
+	LinkCheckIntervalHours int         `json:"link_check_interval_hours"`
 	PostsPerPage           int         `json:"posts_per_page"`
 	ArchivePerPage         int         `json:"archive_per_page"`
 	CategoryPerPage        int         `json:"category_per_page"`
 	TagPerPage             int         `json:"tag_per_page"`
+	RecycleRetentionDays   int         `json:"recycle_retention_days"`
 	SlugStrategy           string      `json:"slug_strategy"`
 	DefaultCover           bool        `json:"default_cover"`
 	HeroEnabled            bool        `json:"hero_enabled"`
+	NewsletterFormEnabled  bool        `json:"newsletter_form_enabled"`
 	Timezone               string      `json:"timezone"`
 	BlockedIPs             string      `json:"blocked_ips"`
 	Probe                  ProbeConfig `json:"probe"`
@@ -111,10 +121,17 @@ func defaultSiteConfig() SiteConfig {
 		CommentsCaptcha:        false,
 		CommentsCaptchaType:    "math",
 		OwnerNickname:          "站长",
+		CommentMinSeconds:      2,
+		CommentMaxLinks:        2,
+		CommentRateLimit:       20,
+		CommentRateBurst:       5,
+		LinkCheckEnabled:       true,
+		LinkCheckIntervalHours: 24,
 		PostsPerPage:           10,
 		ArchivePerPage:         30,
 		CategoryPerPage:        10,
 		TagPerPage:             10,
+		RecycleRetentionDays:   30,
 		SlugStrategy:           "title",
 		HeroEnabled:            true,
 		Language:               "zh-CN",
@@ -172,9 +189,24 @@ func (s *Server) siteSettings() (SiteConfig, error) {
 	sc.CommentsCaptchaType = st.Setting("site.comments_captcha_type", sc.CommentsCaptchaType)
 	sc.OwnerNickname = st.Setting("site.owner_nickname", sc.OwnerNickname)
 	sc.BlockedNicknames = st.Setting("site.blocked_nicknames", sc.BlockedNicknames)
+	sc.CommentKeywords = st.Setting("site.comment_keywords", sc.CommentKeywords)
+	sc.LinkCheckEnabled = boolSetting(st, "site.link_check_enabled", sc.LinkCheckEnabled)
+	sc.LinkCheckExternal = boolSetting(st, "site.link_check_external", sc.LinkCheckExternal)
+	for key, dst := range map[string]*int{
+		"site.comment_min_seconds":       &sc.CommentMinSeconds,
+		"site.comment_max_links":         &sc.CommentMaxLinks,
+		"site.comment_rate_limit":        &sc.CommentRateLimit,
+		"site.comment_rate_burst":        &sc.CommentRateBurst,
+		"site.link_check_interval_hours": &sc.LinkCheckIntervalHours,
+	} {
+		if n, err := strconv.Atoi(st.Setting(key, "")); err == nil {
+			*dst = n
+		}
+	}
 	sc.SlugStrategy = st.Setting("site.slug_strategy", sc.SlugStrategy)
 	sc.DefaultCover = boolSetting(st, "site.default_cover", sc.DefaultCover)
 	sc.HeroEnabled = boolSetting(st, "site.hero_enabled", sc.HeroEnabled)
+	sc.NewsletterFormEnabled = boolSetting(st, "site.newsletter_form_enabled", sc.NewsletterFormEnabled)
 	sc.BlockedIPs = st.Setting("site.blocked_ips", sc.BlockedIPs)
 	for key, dst := range map[string]*int{
 		"site.posts_per_page":    &sc.PostsPerPage,
@@ -185,6 +217,9 @@ func (s *Server) siteSettings() (SiteConfig, error) {
 		if n, err := strconv.Atoi(st.Setting(key, "")); err == nil && n > 0 {
 			*dst = n
 		}
+	}
+	if n, err := strconv.Atoi(st.Setting("site.recycle_retention_days", "")); err == nil && n >= 0 {
+		sc.RecycleRetentionDays = n
 	}
 	sc.Timezone = st.Setting("site.timezone", sc.Timezone)
 	if raw := st.Setting("site.probe", ""); raw != "" {
@@ -227,6 +262,37 @@ func (sc SiteConfig) normalized() SiteConfig {
 		sc.OwnerNickname = "站长"
 	}
 	sc.BlockedNicknames = strings.TrimSpace(sc.BlockedNicknames)
+	sc.CommentKeywords = strings.TrimSpace(sc.CommentKeywords)
+	if sc.CommentMinSeconds < 0 {
+		sc.CommentMinSeconds = 0
+	}
+	if sc.CommentMinSeconds > 60 {
+		sc.CommentMinSeconds = 60
+	}
+	if sc.CommentMaxLinks < 0 {
+		sc.CommentMaxLinks = 0
+	}
+	if sc.CommentMaxLinks > 20 {
+		sc.CommentMaxLinks = 20
+	}
+	if sc.CommentRateLimit < 1 {
+		sc.CommentRateLimit = 20
+	}
+	if sc.CommentRateLimit > 600 {
+		sc.CommentRateLimit = 600
+	}
+	if sc.CommentRateBurst < 1 {
+		sc.CommentRateBurst = 5
+	}
+	if sc.CommentRateBurst > 100 {
+		sc.CommentRateBurst = 100
+	}
+	if sc.LinkCheckIntervalHours < 1 {
+		sc.LinkCheckIntervalHours = 24
+	}
+	if sc.LinkCheckIntervalHours > 168 {
+		sc.LinkCheckIntervalHours = 168
+	}
 	if sc.Language == "" {
 		sc.Language = "zh-CN"
 	}
@@ -243,6 +309,12 @@ func (sc SiteConfig) normalized() SiteConfig {
 	sc.Timezone = strings.TrimSpace(sc.Timezone)
 	if sc.Timezone == "" {
 		sc.Timezone = "Asia/Shanghai"
+	}
+	if sc.RecycleRetentionDays < 0 {
+		sc.RecycleRetentionDays = 30
+	}
+	if sc.RecycleRetentionDays > 3650 {
+		sc.RecycleRetentionDays = 3650
 	}
 	if sc.PostsPerPage < 1 {
 		sc.PostsPerPage = 10
@@ -364,6 +436,21 @@ func (sc SiteConfig) validateLegacy() error {
 	if len([]rune(sc.BlockedNicknames)) > 2000 {
 		return fmt.Errorf("额外屏蔽昵称不能超过 2000 个字符")
 	}
+	if sc.CommentMinSeconds < 0 || sc.CommentMinSeconds > 60 {
+		return fmt.Errorf("评论最短填写时间需在 0 到 60 秒之间")
+	}
+	if sc.CommentMaxLinks < 0 || sc.CommentMaxLinks > 20 {
+		return fmt.Errorf("评论最多链接数需在 0 到 20 之间")
+	}
+	if sc.CommentRateLimit < 1 || sc.CommentRateLimit > 600 || sc.CommentRateBurst < 1 || sc.CommentRateBurst > 100 {
+		return fmt.Errorf("评论频率限制超出允许范围")
+	}
+	if len([]rune(sc.CommentKeywords)) > 4000 {
+		return fmt.Errorf("评论敏感词不能超过 4000 个字符")
+	}
+	if sc.LinkCheckIntervalHours < 1 || sc.LinkCheckIntervalHours > 168 {
+		return fmt.Errorf("链接检查间隔需在 1 到 168 小时之间")
+	}
 	for _, dst := range []int{sc.ArchivePerPage, sc.CategoryPerPage, sc.TagPerPage} {
 		if dst < 1 || dst > 100 {
 			return fmt.Errorf("列表每页条数必须在 1 到 100 之间")
@@ -390,37 +477,47 @@ func (sc SiteConfig) validateLegacy() error {
 func siteSettingsMap(sc SiteConfig) map[string]string {
 	sc = sc.normalized()
 	return map[string]string{
-		"site.title":                    sc.Title,
-		"site.description":              sc.Description,
-		"site.logo":                     sc.Logo,
-		"site.favicon":                  sc.Favicon,
-		"site.language":                 sc.Language,
-		"site.private":                  boolString(sc.Private),
-		"site.url":                      sc.SiteURL,
-		"site.footer":                   sc.Footer,
-		"site.copyright":                sc.Copyright,
-		"site.icp":                      sc.ICP,
-		"site.analytics":                sc.Analytics,
-		"site.cors_origins":             sc.CORSOrigins,
-		"site.comments_enabled":         boolString(sc.CommentsEnabled),
-		"site.moments_comments_enabled": boolString(sc.MomentsCommentsEnabled),
-		"site.comments_moderation":      boolString(sc.CommentsModeration),
-		"site.comments_captcha":         boolString(sc.CommentsCaptcha),
-		"site.comments_captcha_type":    sc.CommentsCaptchaType,
-		"site.owner_nickname":           sc.OwnerNickname,
-		"site.blocked_nicknames":        sc.BlockedNicknames,
-		"site.posts_per_page":           strconv.Itoa(sc.PostsPerPage),
-		"site.archive_per_page":         strconv.Itoa(sc.ArchivePerPage),
-		"site.category_per_page":        strconv.Itoa(sc.CategoryPerPage),
-		"site.tag_per_page":             strconv.Itoa(sc.TagPerPage),
-		"site.slug_strategy":            sc.SlugStrategy,
-		"site.default_cover":            boolString(sc.DefaultCover),
-		"site.hero_enabled":             boolString(sc.HeroEnabled),
-		"site.blocked_ips":              sc.BlockedIPs,
-		"site.timezone":                 sc.Timezone,
-		"site.probe":                    probeSettingsJSON(sc.Probe),
-		"site.seo":                      seoSettingsJSON(sc.SEO),
-		"site.stats":                    statsSettingsJSON(sc.Stats),
+		"site.title":                     sc.Title,
+		"site.description":               sc.Description,
+		"site.logo":                      sc.Logo,
+		"site.favicon":                   sc.Favicon,
+		"site.language":                  sc.Language,
+		"site.private":                   boolString(sc.Private),
+		"site.url":                       sc.SiteURL,
+		"site.footer":                    sc.Footer,
+		"site.copyright":                 sc.Copyright,
+		"site.icp":                       sc.ICP,
+		"site.analytics":                 sc.Analytics,
+		"site.cors_origins":              sc.CORSOrigins,
+		"site.comments_enabled":          boolString(sc.CommentsEnabled),
+		"site.moments_comments_enabled":  boolString(sc.MomentsCommentsEnabled),
+		"site.comments_moderation":       boolString(sc.CommentsModeration),
+		"site.comments_captcha":          boolString(sc.CommentsCaptcha),
+		"site.comments_captcha_type":     sc.CommentsCaptchaType,
+		"site.owner_nickname":            sc.OwnerNickname,
+		"site.blocked_nicknames":         sc.BlockedNicknames,
+		"site.comment_keywords":          sc.CommentKeywords,
+		"site.comment_min_seconds":       strconv.Itoa(sc.CommentMinSeconds),
+		"site.comment_max_links":         strconv.Itoa(sc.CommentMaxLinks),
+		"site.comment_rate_limit":        strconv.Itoa(sc.CommentRateLimit),
+		"site.comment_rate_burst":        strconv.Itoa(sc.CommentRateBurst),
+		"site.link_check_enabled":        boolString(sc.LinkCheckEnabled),
+		"site.link_check_external":       boolString(sc.LinkCheckExternal),
+		"site.link_check_interval_hours": strconv.Itoa(sc.LinkCheckIntervalHours),
+		"site.posts_per_page":            strconv.Itoa(sc.PostsPerPage),
+		"site.archive_per_page":          strconv.Itoa(sc.ArchivePerPage),
+		"site.category_per_page":         strconv.Itoa(sc.CategoryPerPage),
+		"site.tag_per_page":              strconv.Itoa(sc.TagPerPage),
+		"site.recycle_retention_days":    strconv.Itoa(sc.RecycleRetentionDays),
+		"site.slug_strategy":             sc.SlugStrategy,
+		"site.default_cover":             boolString(sc.DefaultCover),
+		"site.hero_enabled":              boolString(sc.HeroEnabled),
+		"site.newsletter_form_enabled":   boolString(sc.NewsletterFormEnabled),
+		"site.blocked_ips":               sc.BlockedIPs,
+		"site.timezone":                  sc.Timezone,
+		"site.probe":                     probeSettingsJSON(sc.Probe),
+		"site.seo":                       seoSettingsJSON(sc.SEO),
+		"site.stats":                     statsSettingsJSON(sc.Stats),
 	}
 }
 
@@ -628,4 +725,14 @@ func (s *Server) handleAdminSaveSettings(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	writeOK(w, settingsPayload{Site: sc, System: s.systemInfo()}, nil)
+}
+
+// recycleRetentionDays returns the configured recycle-bin retention period in
+// days; zero disables automatic purging.
+func (s *Server) recycleRetentionDays() int {
+	sc, err := s.siteSettings()
+	if err != nil || sc.RecycleRetentionDays < 0 {
+		return 30
+	}
+	return sc.RecycleRetentionDays
 }

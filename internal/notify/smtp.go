@@ -24,6 +24,9 @@ type Message struct {
 	Subject string
 	HTML    string
 	Text    string
+	// Headers carries optional extra headers such as List-Unsubscribe. Header
+	// names and values are sanitized against CRLF injection.
+	Headers map[string]string
 }
 
 // SendMail delivers one message using implicit TLS (usually 465) or STARTTLS
@@ -128,6 +131,18 @@ func buildMessage(from, to string, msg Message) []byte {
 	fmt.Fprintf(&b, "From: %s\r\n", from)
 	fmt.Fprintf(&b, "To: %s\r\n", to)
 	fmt.Fprintf(&b, "Subject: %s\r\n", subject)
+	for name, value := range msg.Headers {
+		name = sanitizeHeader(name)
+		value = sanitizeHeader(value)
+		if name == "" || value == "" {
+			continue
+		}
+		switch strings.ToLower(name) {
+		case "from", "to", "subject", "mime-version", "content-type", "content-transfer-encoding":
+			continue
+		}
+		fmt.Fprintf(&b, "%s: %s\r\n", name, value)
+	}
 	b.WriteString("MIME-Version: 1.0\r\n")
 	b.WriteString("Content-Type: text/html; charset=UTF-8\r\n")
 	b.WriteString("Content-Transfer-Encoding: base64\r\n")
@@ -141,6 +156,19 @@ func buildMessage(from, to string, msg Message) []byte {
 	b.WriteString(body)
 	b.WriteString("\r\n")
 	return b.Bytes()
+}
+
+func sanitizeHeader(s string) string {
+	s = strings.TrimSpace(s)
+	return strings.NewReplacer("\r", "", "\n", "", "\x00", "").Replace(s)
+}
+
+// SMTPReady reports whether outgoing mail has enough configuration to be
+// delivered. Callers such as the newsletter sender must check this instead of
+// relying on SendMail's no-op behavior when disabled.
+func SMTPReady(cfg Config) bool {
+	cfg = cfg.Normalized()
+	return cfg.Enabled && cfg.SMTPHost != "" && cfg.SMTPFrom != ""
 }
 
 func mailAddress(s string) (string, error) {

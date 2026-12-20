@@ -155,7 +155,29 @@ func (s *Server) checkMonitor(ctx context.Context, m store.Monitor) (*store.Moni
 	// scheduler generation was canceled mid-flight.
 	recordCtx, cancelRecord := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancelRecord()
-	return st.RecordMonitorResult(recordCtx, m.ID, statusCode, isUp, latency, errMsg)
+	updated, err := st.RecordMonitorResult(recordCtx, m.ID, statusCode, isUp, latency, errMsg)
+	if err == nil && m.LastCheckedAt > 0 {
+		event := ""
+		switch {
+		case m.IsUp && !isUp:
+			event = "monitor.down"
+		case !m.IsUp && isUp:
+			event = "monitor.up"
+		}
+		if event != "" {
+			s.dispatchWebhook(event, map[string]any{
+				"id":          m.ID,
+				"name":        m.Name,
+				"url":         sanitizeWebhookText(m.URL, 500),
+				"status_code": statusCode,
+				"is_up":       isUp,
+				"latency_ms":  latency,
+				"error":       sanitizeWebhookText(errMsg, 500),
+				"checked_at":  time.Now().Unix(),
+			})
+		}
+	}
+	return updated, err
 }
 
 // ---------------- Admin API ----------------

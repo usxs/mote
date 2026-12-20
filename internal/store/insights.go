@@ -26,14 +26,14 @@ func (s *Store) Insights(ctx context.Context) (Insights, error) {
 		query string
 		dst   *int64
 	}{
-		{`SELECT COUNT(*) FROM posts WHERE status = 'published'`, &out.Totals.Posts},
-		{`SELECT COUNT(*) FROM posts WHERE status = 'draft'`, &out.Totals.Drafts},
-		{`SELECT ` + wordExpr + ` FROM posts WHERE status = 'published'`, &out.Totals.Words},
+		{`SELECT COUNT(*) FROM posts WHERE deleted_at = 0 AND status = 'published'`, &out.Totals.Posts},
+		{`SELECT COUNT(*) FROM posts WHERE deleted_at = 0 AND status = 'draft'`, &out.Totals.Drafts},
+		{`SELECT ` + wordExpr + ` FROM posts WHERE deleted_at = 0 AND status = 'published'`, &out.Totals.Words},
 		{`SELECT COUNT(*) FROM categories`, &out.Totals.Categories},
 		{`SELECT COUNT(*) FROM tags`, &out.Totals.Tags},
 		{`SELECT COUNT(*) FROM comments`, &out.Totals.Comments},
 		{`SELECT COUNT(*) FROM links WHERE status = 'approved'`, &out.Totals.Links},
-		{`SELECT COALESCE(SUM(views), 0) FROM posts WHERE status = 'published'`, &out.Totals.Views},
+		{`SELECT COALESCE(SUM(views), 0) FROM posts WHERE deleted_at = 0 AND status = 'published'`, &out.Totals.Views},
 		{`SELECT COUNT(*) FROM media`, &out.Totals.Media},
 		{`SELECT COUNT(*) FROM monitors WHERE enabled = 1 AND is_up = 1`, &out.Totals.MonitorUp},
 		{`SELECT COUNT(*) FROM monitors WHERE enabled = 1 AND is_up = 0 AND last_checked_at > 0`, &out.Totals.MonitorDown},
@@ -46,7 +46,7 @@ func (s *Store) Insights(ctx context.Context) (Insights, error) {
 
 	// Publication trend: read timestamps and bucket them in Go so SQLite and
 	// MySQL produce identical buckets without timezone-specific SQL functions.
-	rows, err := s.db.QueryContext(ctx, `SELECT published_at FROM posts WHERE status = 'published' AND published_at > 0`)
+	rows, err := s.db.QueryContext(ctx, `SELECT published_at FROM posts WHERE deleted_at = 0 AND status = 'published' AND published_at > 0`)
 	if err != nil {
 		return out, err
 	}
@@ -77,14 +77,14 @@ func (s *Store) Insights(ctx context.Context) (Insights, error) {
 
 	if out.Categories, err = s.nameCounts(ctx, `
 		SELECT c.name, COUNT(*) AS total FROM categories c
-		JOIN posts p ON p.category_id = c.id AND p.status = 'published'
+		JOIN posts p ON p.category_id = c.id AND p.deleted_at = 0 AND p.status = 'published'
 		GROUP BY c.id, c.name ORDER BY total DESC LIMIT 12`); err != nil {
 		return out, err
 	}
 	if out.Tags, err = s.nameCounts(ctx, `
 		SELECT t.name, COUNT(*) AS total FROM tags t
 		JOIN post_tags pt ON pt.tag_id = t.id
-		JOIN posts p ON p.id = pt.post_id AND p.status = 'published'
+		JOIN posts p ON p.id = pt.post_id AND p.deleted_at = 0 AND p.status = 'published'
 		GROUP BY t.id, t.name ORDER BY total DESC LIMIT 12`); err != nil {
 		return out, err
 	}
@@ -92,7 +92,7 @@ func (s *Store) Insights(ctx context.Context) (Insights, error) {
 	rows, err = s.db.QueryContext(ctx, `
 		SELECT p.id, p.title, p.slug, p.views,
 			(SELECT COUNT(*) FROM comments c WHERE c.post_id = p.id AND c.status = 'approved') AS comments
-		FROM posts p WHERE p.status = 'published'
+		FROM posts p WHERE p.deleted_at = 0 AND p.status = 'published'
 		ORDER BY p.views DESC, p.id ASC LIMIT 10`)
 	if err != nil {
 		return out, err
@@ -113,7 +113,7 @@ func (s *Store) Insights(ctx context.Context) (Insights, error) {
 	rows, err = s.db.QueryContext(ctx, `
 		SELECT p.id, p.title, p.slug, p.views, COUNT(c.id) AS comments
 		FROM posts p JOIN comments c ON c.post_id = p.id AND c.status = 'approved'
-		WHERE p.status = 'published'
+		WHERE p.deleted_at = 0 AND p.status = 'published'
 		GROUP BY p.id, p.title, p.slug, p.views
 		ORDER BY comments DESC, p.views DESC LIMIT 10`)
 	if err != nil {

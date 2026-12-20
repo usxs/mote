@@ -18,6 +18,18 @@ var moduleCatalog = []struct {
 	{"probe", "探针", "服务器状态探针页面与数据代理。", "detect"},
 	{"monitor", "站点监测", "HTTP 200 可用性定时检测、日志与可用率统计。", "detect"},
 	{"stats", "数据统计", "Umami 流量、站点可用性与站内数据看板。", "insight"},
+	{"webhooks", "Webhook 通知", "将文章、评论、友链、备份与监测事件异步推送到群机器人或自定义 HTTP 接口；默认关闭。", "integration"},
+	{"indexnow", "IndexNow", "向 Bing、Yandex 等支持 IndexNow 的搜索引擎即时通知公开内容变更；默认关闭。", "integration"},
+	{"newsletter", "邮件订阅", "读者双重确认订阅、邮件群发与投递记录；默认关闭。", "integration"},
+}
+
+var defaultOffModules = map[string]bool{"webhooks": true, "indexnow": true, "newsletter": true}
+
+func defaultModuleEnabled(id string) bool {
+	if _, ok := moduleIDs[id]; !ok {
+		return true
+	}
+	return !defaultOffModules[id]
 }
 
 var moduleIDs = func() map[string]bool {
@@ -31,21 +43,21 @@ var moduleIDs = func() map[string]bool {
 func defaultModules() map[string]bool {
 	out := map[string]bool{}
 	for id := range moduleIDs {
-		out[id] = true
+		out[id] = defaultModuleEnabled(id)
 	}
 	return out
 }
 
-// modulesPayload returns the current switch state. Missing settings mean the
-// module is enabled, matching the out-of-the-box experience.
+// modulesPayload returns the current switch state. Missing settings fall back to
+// each module's catalog default (existing modules on; integration modules off).
 func (s *Server) modulesPayload() map[string]bool {
 	out := defaultModules()
 	st := s.db()
 	if st == nil {
 		return out
 	}
-	for id := range out {
-		out[id] = st.Setting(settingModulePrefix+id, "1") != "0"
+	for id, fallback := range out {
+		out[id] = st.Setting(settingModulePrefix+id, boolString(fallback)) != "0"
 	}
 	return out
 }
@@ -54,11 +66,12 @@ func (s *Server) moduleEnabled(id string) bool {
 	if !moduleIDs[id] {
 		return true
 	}
+	fallback := defaultModuleEnabled(id)
 	st := s.db()
 	if st == nil {
-		return true
+		return fallback
 	}
-	return st.Setting(settingModulePrefix+id, "1") != "0"
+	return st.Setting(settingModulePrefix+id, boolString(fallback)) != "0"
 }
 
 func (s *Server) requireModule(id string, next http.HandlerFunc) http.HandlerFunc {
@@ -100,6 +113,7 @@ func (s *Server) handleAdminModules(w http.ResponseWriter, r *http.Request) {
 		}
 		values := map[string]string{}
 		monitorChanged := false
+		batch2Changed := false
 		for rawID, enabled := range req.Modules {
 			id := strings.TrimSpace(rawID)
 			if !moduleIDs[id] {
@@ -107,8 +121,11 @@ func (s *Server) handleAdminModules(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			values[settingModulePrefix+id] = boolString(enabled)
-			if id == "monitor" {
+			switch id {
+			case "monitor":
 				monitorChanged = true
+			case "webhooks", "indexnow", "newsletter":
+				batch2Changed = true
 			}
 		}
 		if err := st.SetSettings(r.Context(), values); err != nil {
@@ -119,6 +136,9 @@ func (s *Server) handleAdminModules(w http.ResponseWriter, r *http.Request) {
 		// and resume without a restart when it is switched back on.
 		if monitorChanged {
 			s.syncMonitorScheduler()
+		}
+		if batch2Changed {
+			s.restartBatch2Workers()
 		}
 		writeOK(w, map[string]any{"modules": s.modulesSnapshot()}, nil)
 	default:

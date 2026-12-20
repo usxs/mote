@@ -242,6 +242,142 @@ func (s *Store) Migrate(ctx context.Context) error {
 			return fmt.Errorf("record schema version 9: %w", err)
 		}
 	}
+	if current < 10 {
+		if err := s.migrateV10(ctx); err != nil {
+			return err
+		}
+		if _, err := s.db.ExecContext(ctx, `INSERT INTO schema_migrations (version, applied_at) VALUES (10, ?)`, time.Now().Unix()); err != nil {
+			return fmt.Errorf("record schema version 10: %w", err)
+		}
+	}
+	if current < 11 {
+		if err := s.migrateV11(ctx); err != nil {
+			return err
+		}
+		if _, err := s.db.ExecContext(ctx, `INSERT INTO schema_migrations (version, applied_at) VALUES (11, ?)`, time.Now().Unix()); err != nil {
+			return fmt.Errorf("record schema version 11: %w", err)
+		}
+		current = 11
+	}
+	if current < 12 {
+		if err := s.migrateV12(ctx); err != nil {
+			return err
+		}
+		if _, err := s.db.ExecContext(ctx, `INSERT INTO schema_migrations (version, applied_at) VALUES (12, ?)`, time.Now().Unix()); err != nil {
+			return fmt.Errorf("record schema version 12: %w", err)
+		}
+		current = 12
+	}
+	if current < 13 {
+		if err := s.migrateV13(ctx); err != nil {
+			return err
+		}
+		if _, err := s.db.ExecContext(ctx, `INSERT INTO schema_migrations (version, applied_at) VALUES (13, ?)`, time.Now().Unix()); err != nil {
+			return fmt.Errorf("record schema version 13: %w", err)
+		}
+		current = 13
+	}
+	if current < 14 {
+		if err := s.migrateV14(ctx); err != nil {
+			return err
+		}
+		if _, err := s.db.ExecContext(ctx, `INSERT INTO schema_migrations (version, applied_at) VALUES (14, ?)`, time.Now().Unix()); err != nil {
+			return fmt.Errorf("record schema version 14: %w", err)
+		}
+	}
+	return nil
+}
+
+// migrateV12 adds recycle-bin columns, page/moment visibility and redirects.
+func (s *Store) migrateV12(ctx context.Context) error {
+	columns := []struct {
+		table string
+		name  string
+		typ   string
+	}{
+		{"posts", "deleted_at", "BIGINT NOT NULL DEFAULT 0"},
+		{"pages", "pinned", "TINYINT NOT NULL DEFAULT 0"},
+		{"pages", "hidden", "TINYINT NOT NULL DEFAULT 0"},
+		{"pages", "deleted_at", "BIGINT NOT NULL DEFAULT 0"},
+		{"moments", "pinned", "TINYINT NOT NULL DEFAULT 0"},
+		{"moments", "hidden", "TINYINT NOT NULL DEFAULT 0"},
+		{"moments", "deleted_at", "BIGINT NOT NULL DEFAULT 0"},
+	}
+	for _, col := range columns {
+		_, err := s.db.ExecContext(ctx, `ALTER TABLE `+col.table+` ADD COLUMN `+col.name+` `+col.typ)
+		if err != nil && !strings.Contains(strings.ToLower(err.Error()), "duplicate column") {
+			return fmt.Errorf("add %s.%s: %w", col.table, col.name, err)
+		}
+	}
+	table := `CREATE TABLE IF NOT EXISTS redirects (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		source TEXT NOT NULL UNIQUE,
+		target TEXT NOT NULL,
+		auto INTEGER NOT NULL DEFAULT 0,
+		hits INTEGER NOT NULL DEFAULT 0,
+		last_hit_at INTEGER NOT NULL DEFAULT 0,
+		created_at INTEGER NOT NULL DEFAULT 0,
+		updated_at INTEGER NOT NULL DEFAULT 0
+	)`
+	if s.dialect == "mysql" {
+		table = `CREATE TABLE IF NOT EXISTS redirects (
+			id BIGINT PRIMARY KEY AUTO_INCREMENT,
+			source VARCHAR(500) NOT NULL,
+			target VARCHAR(500) NOT NULL,
+			auto TINYINT NOT NULL DEFAULT 0,
+			hits BIGINT NOT NULL DEFAULT 0,
+			last_hit_at BIGINT NOT NULL DEFAULT 0,
+			created_at BIGINT NOT NULL DEFAULT 0,
+			updated_at BIGINT NOT NULL DEFAULT 0,
+			UNIQUE KEY uk_redirects_source (source)
+		) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`
+	}
+	if _, err := s.db.ExecContext(ctx, table); err != nil {
+		return fmt.Errorf("create redirects: %w", err)
+	}
+	return nil
+}
+
+// migrateV11 adds triggers that keep the external-content FTS index in sync
+// whenever a single search_docs row is inserted, updated or deleted.
+func (s *Store) migrateV11(ctx context.Context) error {
+	if s.dialect != "sqlite" {
+		return nil
+	}
+	var tables int
+	if err := s.db.QueryRowContext(ctx, `
+		SELECT COUNT(*) FROM sqlite_master
+		WHERE type = 'table' AND name IN ('search_docs', 'search_fts')`).Scan(&tables); err != nil {
+		return fmt.Errorf("check search tables: %w", err)
+	}
+	if tables < 2 {
+		return nil
+	}
+	statements := []string{
+		`DROP TRIGGER IF EXISTS search_docs_ai`,
+		`DROP TRIGGER IF EXISTS search_docs_ad`,
+		`DROP TRIGGER IF EXISTS search_docs_au`,
+		`CREATE TRIGGER search_docs_ai AFTER INSERT ON search_docs BEGIN
+			INSERT INTO search_fts(rowid, title, body) VALUES (new.id, new.title, new.body);
+		END`,
+		`CREATE TRIGGER search_docs_ad AFTER DELETE ON search_docs BEGIN
+			INSERT INTO search_fts(search_fts, rowid, title, body)
+			VALUES ('delete', old.id, old.title, old.body);
+		END`,
+		`CREATE TRIGGER search_docs_au AFTER UPDATE ON search_docs BEGIN
+			INSERT INTO search_fts(search_fts, rowid, title, body)
+			VALUES ('delete', old.id, old.title, old.body);
+			INSERT INTO search_fts(rowid, title, body) VALUES (new.id, new.title, new.body);
+		END`,
+		// Existing databases may have a stale index; rebuild once when the
+		// triggers are first installed.
+		`INSERT INTO search_fts(search_fts) VALUES ('rebuild')`,
+	}
+	for _, stmt := range statements {
+		if _, err := s.db.ExecContext(ctx, stmt); err != nil {
+			return fmt.Errorf("migrate search triggers: %w", err)
+		}
+	}
 	return nil
 }
 

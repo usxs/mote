@@ -235,6 +235,9 @@ func (s *Server) handleAdminLink(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.notifyLinkReview(link, previous.Status, link.Status, req.Reason)
+		if link.Status != previous.Status && (link.Status == "approved" || link.Status == "rejected") {
+			s.dispatchLinkReviewEvent(link, link.Status)
+		}
 		writeOK(w, link, nil)
 	case http.MethodDelete:
 		if err := st.DeleteLink(r.Context(), id); err != nil {

@@ -4,7 +4,67 @@ All notable changes to Mote are documented here. This file mirrors
 [CHANGELOG.md](CHANGELOG.md); release notes are generated from both files so
 every GitHub Release is bilingual.
 
-The latest release is **v0.9.15**.
+The latest release is **v1.0.0**.
+
+## [1.0.0] - 2026-12-21
+
+> 🎉 **Congratulations to Mote on the official V1.0.0 release!** Thank you for every use, piece of feedback, and moment of support along the way — Mote has officially entered 1.0.
+
+### 1.0.0 Highlights
+
+- **Confident content management**: media groups, encrypted backups, recycle bin and 301 redirects, post/page revision history with local drafts, and content export/import (Mote packages and WordPress WXR).
+- **More complete publishing tools**: topics and related posts, media ALT text and broken-link checks, stronger comment anti-spam, Webhook notifications, IndexNow, and double opt-in Newsletter subscriptions with campaign delivery.
+- **Experience polish**: independently toggleable modules, a unified branded email shell, fixed admin/login/email logos, a public back-to-top button, multi-select tag filters with deselect, and "您的网站名" / "Your Site Name" placeholders.
+
+### Added
+
+- Added custom media groups: UUIDs can be generated automatically or entered as a standard UUID (immutable after creation); the default group UUID is fixed as `default` and can be renamed but not deleted. Public media URLs remain stable flat paths `/media/<filename>`, while groups are used only for admin-side organization.
+- Added a group sidebar to the admin media library with create/rename/delete, per-group upload/filter/search/pagination, and multi-select batch moving to a target group.
+- Added group selection to all admin upload entry points (defaulting to the default group): media library uploads go to the active group, while editor image upload panels can choose a target group.
+- Added `GET/POST /api/admin/media/groups`, `PUT/DELETE /api/admin/media/groups/{id}`, and `POST /api/admin/media/move`; uploads accept `group_id` and media listing filters by `group_id` while omitting it keeps returning all media for older clients.
+- Added optional password-encrypted backup downloads using `scrypt` key derivation and chunked AES-256-GCM streaming with integrity checks; legacy unencrypted zips remain importable. Passwords are sent only in request bodies and never written to disk, the database, or logs. Restore now supports uploaded zips, local/auto backup files, and remote HTTPS URLs with per-hop redirect validation and blocks on private, loopback, link-local, metadata, and other non-public addresses; a successful pre-restore snapshot is required first.
+- Added a recycle bin for posts, pages, and moments: soft-deleted content keeps its slug and can be restored or permanently deleted, and is excluded from public pages, search, RSS, Sitemap, counts, and previous/next navigation. Default retention is 30 days (`site.recycle_retention_days`, `0` disables automatic cleanup), with batch restore/purge/pin/hide/show for up to 100 items and a clear-all action.
+- Added internal 301 redirect management and the `redirects` table: slug changes automatically record and chain redirects with cycle prevention; public `GET/HEAD` requests return 301 while preserving query strings, and the admin UI supports search, pagination, editing, deletion, and hit statistics.
+- Added content export/import: exports produce a zip with manifest, original Markdown, reversible frontmatter, and referenced media (encrypted posts skipped and reported by default); imports accept Mote export zips and WordPress WXR (HTML to Markdown, category/tag mapping, optional remote media download with SSRF protection), skip conflicts by default, and report per-item results without rebuilding the full search index.
+- Added generic Webhook notifications with delivery history, supporting generic JSON POST, WeCom, DingTalk (signing/keyword), Feishu (signing), and Telegram. Generic requests include an HMAC-SHA256 `X-Mote-Signature`; events cover content publish/update/delete, comments, link review, backup failure/recovery, monitor down/up, and manual tests. Delivery jobs persist across restarts with bounded retries, and public HTTPS is required by default unless private/HTTP access is explicitly enabled in advanced settings.
+- Added IndexNow integration (disabled by default): enables a random key served at `/<key>.txt`, asynchronously submits newly public or updated posts and pages, deduplicates queued URLs, retries failures, keeps logs, and supports manually resubmitting all public URLs.
+- Added double opt-in Newsletter subscriptions with confirmation and unsubscribe landing pages, one-click unsubscribe, SMTP campaign delivery, retry of failed deliveries without resending sent ones, `List-Unsubscribe` headers, subscriber search/CSV export, campaign preview/test/send, and delivery history. The built-in footer subscription form is off by default and can be enabled with `site.newsletter_form_enabled`.
+- Added English admin translations and management UI for the recycle bin, redirects, content import/export, Webhook, IndexNow, and Newsletter, plus public subscription form styles.
+- Added post/page revision history: each save records a content snapshot (latest 30 distinct revisions per item), with history browsing and one-click restore; encrypted posts refuse revision restore. Editors also autosave unsaved content to a browser local draft every 60 seconds, which can be restored or discarded after reload or revisit.
+- Added topics (curated post collections) and related posts: admins can create, edit, and delete topics, and posts can select multiple topics and manual related posts. Public additions include `/topic/{slug}` collection pages, topic links and related-post sections on post pages, plus `GET /api/v1/topics`, `/api/v1/topics/{slug}`, and `/api/v1/posts/{slug}/related`; related posts fall back to shared tags/categories when none are chosen manually.
+- Added media alt text: media lists and upload panels can edit and save image ALT text (up to 200 characters), used automatically for media thumbnails, lightboxes, and post images; added `PATCH /api/admin/media/{id}/alt`.
+- Added broken-link checking: Settings → Link checks can toggle scheduled scans, external-link checks, and the interval, run checks immediately, and review results; internal links in public posts and pages are checked every 24 hours by default, while external links are off by default (up to 80 external links per run when enabled). Added `GET /api/admin/link-checks` and `POST /api/admin/link-checks/run`.
+- Strengthened comment anti-spam: comment settings now include minimum fill time, rate limit, burst allowance, max links per comment, blocked keywords, and `re:` regular expressions. Comment submissions accept `started_at`; too-fast or over-limit submissions return `429 rate_limited`, keyword hits return `400 blocked_content`, excess links return `400 too_many_links`, and honeypot hits are still silently discarded.
+- Added the admin Topics navigation and management page, the Link checks settings tab, and English translations for all new UI strings.
+
+### Changed
+
+- The database upgrade only adds the `media_groups` table and a `media.group_id` reference column, creates the default group, and backfills the group of existing media; it never moves files, changes media URLs, or rewrites references in posts, pages, moments, settings, or navigation.
+- Media files for all groups are stored flat in `uploads/` and served at `/media/<filename>`; moving images updates only `media.group_id` in batches, without migrating files or rewriting references, so URLs and file contents stay unchanged before and after a move.
+- Simplified the admin media library upload UI: removed the separate drop-zone card and duplicate button, keeping only the single "Upload files" button in the toolbar; drag-and-drop now covers the whole media content area with a temporary group and limits hint, taking no space at rest.
+- Deleting media now removes the original and all variant files from disk as well; media serving continues to forbid directory listing and path traversal, returns uncached 404 for unknown or missing files, and keeps same-origin Referer hotlink protection plus `Cross-Origin-Resource-Policy: same-origin`.
+- Site favicon, feed image URLs, private-mode protection, and backup/restore all work with flat media storage; admin placeholders plus API and configuration docs were updated.
+- Creating, updating, or deleting content now refreshes only the affected search documents, with SQLite FTS triggers keeping the index in sync instead of rebuilding the whole search index on every write; navigation reordering no longer rebuilds search either.
+- Bumped frontend and admin static asset versions to `1.0.0` so browsers do not keep using cached assets.
+- Added database migrations v12 (recycle bin and 301 redirect columns/tables), v13 (Webhook, IndexNow, and Newsletter tables), and v14 (content revisions, topics, related posts, link checks, and media `alt` column), and updated `API_SPEC.md`, `docs/api.md`, `api/openapi.yaml`, `docs/configuration.md`, and both changelogs.
+- Added `site.comment_min_seconds` (default 2, range 0–60), `site.comment_keywords`, `site.comment_max_links` (default 2, 0–20), `site.comment_rate_limit` (default 20, 1–600), `site.comment_rate_burst` (default 5, 1–100), `site.link_check_enabled` (default on), `site.link_check_external` (default off), and `site.link_check_interval_hours` (default 24, 1–168); comment submission and editor forms were extended accordingly.
+- Added `site.recycle_retention_days` (default 30, range 0–3650) and `site.newsletter_form_enabled` (default off); Webhook advanced switches `webhook.allow_private` / `webhook.allow_http` default off; IndexNow settings `indexnow.enabled` / `indexnow.key` default off.
+- MySQL uses `MEDIUMTEXT` for `newsletter_campaigns.content_md` to match the 256KB campaign body limit.
+
+### Fixed
+
+- Fixed admin upload panel image thumbnails being blocked by the console CSP by allowing same-origin `blob:` sources for images only.
+- Fixed tag creation failing under SQLite because it wrote to a non-existent `tags.updated_at` column.
+- Fixed the Newsletter campaign delete endpoint allowing non-draft campaigns to be deleted; only drafts can now be deleted.
+- Fixed the IndexNow submission payload `host` including a port and the key file possibly being cached, and removed the DNS lookup dependency when saving IndexNow settings.
+- Extended demo restrictions to the new recycle-bin bulk/clear writes, redirect writes, backup restore, content import, Webhook writes/tests, IndexNow writes, and Newsletter admin writes.
+- Removed a duplicate legacy restore route registration and added automated tests for encrypted backups and restore channels, recycle bin/301 redirects, content export/import/WXR, persistent Webhook retries, IndexNow, and Newsletter.
+- Added module management for Webhook notifications, IndexNow, and email subscriptions: all three default to off and can be enabled manually from Modules. Disabling a module hides related navigation/settings, stops its backend jobs, returns 404 for its endpoints, and keeps existing data.
+- Removed the standalone "Integrations" admin nav group: Webhook notification settings now live in Settings → Notification settings, and IndexNow lives in Settings → SEO; fixed the IndexNow page rendering blank.
+- Switched Newsletter confirmation, unsubscribe, test, and campaign emails to the shared branded email shell with the site logo, site name, description, and copyright footer; campaign bodies embed automatically, so preview, test, and real sends match without hand-written HTML shells.
+- Added multi-select tag filters to public list sidebars: click to select, click again to deselect, combine with AND, and persist in the URL across pagination and returning from a post; leaving a list page clears the selection, and empty filtered results provide a clear-filter action.
+- Refined admin settings panels and module management: themed segmented controls with active states, cleaned up duplicate backup/restore borders and copy, merged the upload restore flow, improved Newsletter subscriber stats layout/wording, and added missing English translations for new UI strings.
+- Fixed the comment anti-spam error code/copy mismatch so keyword/regex hits consistently return `blocked_content`, and fixed media ALT saving and display so thumbnails, lightboxes, and the editor all use the saved ALT text.
 
 ## [0.9.15] - 2026-12-19
 

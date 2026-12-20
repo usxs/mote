@@ -431,7 +431,7 @@ themes/
 data/
 ├── config.json     # 初始化状态、数据库、管理员入口与退役入口
 ├── mote.db         # SQLite（MySQL 模式下不存在）
-├── uploads/        # 媒体文件，映射到 /media/
+├── uploads/        # 媒体文件（所有分组平铺保存），映射到 /media/<文件名>
 └── themes/         # 外部主题回退目录（未使用 MOTE_THEMES_DIR 或程序同级目录时）
 ```
 

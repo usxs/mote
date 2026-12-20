@@ -21,6 +21,26 @@
   var CJK = /[\u3400-\u9fff]/;
 
   var patterns = [
+    [/^没有可复制的(.+)$/, function (m, label) { return 'No ' + translateText(label) + ' to copy'; }],
+    [/^(.+?)已复制$/, function (m, label) { return translateText(label) + ' copied'; }],
+    [/^投递记录 · (.+)$/, 'Deliveries · $1'],
+    [/^主题：(.+)$/, 'Subject: $1'],
+    [/^测试发送成功（HTTP (\d+)，(\d+) ms）$/, 'Test sent successfully (HTTP $1, $2 ms)'],
+    [/^Chat ID: 未填写 · Token 已设置$/, 'Chat ID: not set · Token set'],
+    [/^Chat ID: 未填写 · 未设置 Token$/, 'Chat ID: not set · Token not set'],
+    [/^Chat ID: (.+?) · Token 已设置$/, 'Chat ID: $1 · Token set'],
+    [/^Chat ID: (.+?) · 未设置 Token$/, 'Chat ID: $1 · Token not set'],
+    [/^已加入队列 (\d+) 个 URL（共收集 (\d+) 个）$/, 'Queued $1 URLs ($2 collected)'],
+    [/^确定删除订阅者「(.+)」吗？.*$/, 'Delete subscriber "$1"? This cannot be undone and they will no longer receive campaigns.'],
+    [/^将向全部 (.+) 位订阅者发送「(.+?)」。.*$/, function (m, count, subject) {
+      if (count === '已确认') count = 'confirmed';
+      return 'Send "' + subject + '" to all ' + count + ' subscribers. Once started the content cannot be edited, sending is rate-limited, and failed deliveries can be retried individually.';
+    }],
+    [/^已重新入队 (\d+) 条失败记录$/, '$1 failed deliveries re-queued'],
+    [/^待发 (\d+) · 成功 (\d+) · 失败 (\d+) \/ 共 (\d+)$/, 'Pending $1 · Sent $2 · Failed $3 / Total $4'],
+    [/^导出失败（HTTP (\d+)）$/, 'Export failed (HTTP $1)'],
+    [/^导出完成，已跳过 (\d+) 篇加密文章$/, 'Export complete; skipped $1 encrypted posts'],
+    [/^确定删除「(.+?)」吗？$/, 'Delete "$1"?'],
     [/^预设封面\s*(\d+)$/, 'Preset cover $1'],
     [/^共\s*([\d,.]+)\s*个分类$/, '$1 categories'],
     [/^共\s*([\d,.]+)\s*个标签$/, '$1 tags'],
@@ -147,7 +167,7 @@
 
   function loadDictionary() {
     if (dictionaryPromise) return dictionaryPromise;
-    dictionaryPromise = fetch('/api/v1/i18n/en?v=0.5.1', { credentials: 'same-origin' })
+    dictionaryPromise = fetch('/api/v1/i18n/en?v=1.0.0', { credentials: 'same-origin' })
       .then(function (res) {
         if (!res.ok) throw new Error('i18n ' + res.status);
         return res.json();

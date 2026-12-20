@@ -5,6 +5,7 @@ import (
 	"html"
 	"net/http"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -50,6 +51,10 @@ func injectBranding(data []byte, sc SiteConfig) []byte {
 	logo := strings.TrimSpace(sc.Logo)
 	logoAttr := " hidden"
 	markAttr := ""
+	newsletterAttr := " hidden"
+	if sc.NewsletterFormEnabled {
+		newsletterAttr = ""
+	}
 	logoURL := ""
 	if logo != "" {
 		logoAttr = ""
@@ -63,6 +68,7 @@ func injectBranding(data []byte, sc SiteConfig) []byte {
 		"{{MOTE_BRAND_LOGO_ATTR}}", logoAttr,
 		"{{MOTE_BRAND_LOGO_URL}}", html.EscapeString(logoURL),
 		"{{MOTE_BRAND_MARK_ATTR}}", markAttr,
+		"{{MOTE_NEWSLETTER_FORM_ATTR}}", newsletterAttr,
 	)
 	return []byte(replacer.Replace(string(data)))
 }
@@ -94,7 +100,7 @@ func (s *Server) renderMain(r *http.Request, view seoView, sc SiteConfig) (strin
 		return s.renderLinksApply(r, sc)
 	case "detection":
 		return ssrContainer(`<section class="state-page" data-page="detection"><p class="eyebrow">检测</p><h1 class="page-title">检测</h1><p class="page-lead">服务器运行状况与站点 HTTP 200 可用性一览，数据每 30 秒刷新。</p></section>`), nil
-	case "category", "tag":
+	case "category", "tag", "topic":
 		return s.renderPostListPage(r, view, sc)
 	default:
 		return s.renderHome(r, sc)
@@ -146,9 +152,11 @@ func ssrHomeHero(sc SiteConfig) string {
 
 func (s *Server) renderHome(r *http.Request, sc SiteConfig) (string, error) {
 	body := ssrPageHead("最新文章", sc.Title, sc.Description, "")
+	selectedTags := parseTagQuery(r.URL.Query().Get("tags"))
 	posts, meta, err := s.listPosts(r, store.ListOptions{
 		Page:  ssrPageNumber(r),
 		Limit: sc.PostsPerPage,
+		Tags:  selectedTags,
 	})
 	if err != nil {
 		return "", pageErrorFrom(err)
@@ -159,8 +167,12 @@ func (s *Server) renderHome(r *http.Request, sc SiteConfig) (string, error) {
 	if meta.Total > 0 {
 		body += fmt.Sprintf(`<p class="page-count">共 %d 篇文章</p>`, meta.Total)
 	}
-	body += s.renderPostList(posts, sc)
-	body += ssrPagination(meta, r.URL.Path)
+	if len(posts) == 0 && len(selectedTags) > 0 {
+		body += ssrFilteredEmpty("/", "没有同时包含所选标签的文章。")
+	} else {
+		body += s.renderPostList(posts, sc)
+	}
+	body += ssrPagination(meta, r.URL.Path, selectedTags)
 	st := s.db()
 	var categories []store.Category
 	var tags []store.Tag
@@ -168,7 +180,7 @@ func (s *Server) renderHome(r *http.Request, sc SiteConfig) (string, error) {
 		categories, _ = st.ListCategories(r.Context(), true)
 		tags, _ = st.ListTags(r.Context(), true)
 	}
-	layout := `<div class="home-layout"><section class="post-column" aria-label="文章列表">` + body + `</section>` + s.renderSidebar(categories, tags, "home", "", sc) + `</div>`
+	layout := `<div class="home-layout"><section class="post-column" aria-label="文章列表">` + body + `</section>` + s.renderSidebar(categories, tags, "home", "", sc, selectedTags, "/") + `</div>`
 	if s.showHomeHero(r, sc) {
 		return ssrHomeHero(sc) + `<div class="container" id="home-posts">` + layout + `</div>`, nil
 	}
@@ -179,26 +191,44 @@ func (s *Server) renderPostListPage(r *http.Request, view seoView, sc SiteConfig
 	opt := store.ListOptions{Page: ssrPageNumber(r), Limit: sc.CategoryPerPage}
 	eyebrow := "分类"
 	title := view.ListName
+	queryTags := parseTagQuery(r.URL.Query().Get("tags"))
+	selectedTags := queryTags
+	tagBasePath := r.URL.Path
+	clearHref := r.URL.Path
 	if view.Section == "tag" {
 		opt.Limit = sc.TagPerPage
 		opt.Tag = view.ListSlug
 		eyebrow = "标签"
+		queryTags = removeTagSlug(queryTags, view.ListSlug)
+		selectedTags = append([]string{view.ListSlug}, queryTags...)
+		tagBasePath = "/"
+		clearHref = "/tag/" + url.PathEscape(view.ListSlug)
+	} else if view.Section == "topic" {
+		opt.Limit = sc.CategoryPerPage
+		opt.Topic = view.ListSlug
+		eyebrow = "专题"
+		clearHref = r.URL.Path
 	} else {
 		opt.Category = view.ListSlug
 	}
+	opt.Tags = queryTags
 	body := ssrPageHead(eyebrow, title, view.Description, "")
 	posts, meta, err := s.listPosts(r, opt)
 	if err != nil {
 		return "", pageErrorFrom(err)
 	}
-	if len(posts) == 0 {
+	if len(posts) == 0 && len(queryTags) == 0 {
 		return "", errPageNotFound()
 	}
 	if meta.Total > 0 {
 		body += fmt.Sprintf(`<p class="page-count">共 %d 篇文章</p>`, meta.Total)
 	}
-	body += s.renderPostList(posts, sc)
-	body += ssrPagination(meta, r.URL.Path)
+	if len(posts) == 0 {
+		body += ssrFilteredEmpty(clearHref, "没有同时包含所选标签的文章。")
+	} else {
+		body += s.renderPostList(posts, sc)
+	}
+	body += ssrPagination(meta, r.URL.Path, queryTags)
 	st := s.db()
 	var categories []store.Category
 	var tags []store.Tag
@@ -207,7 +237,85 @@ func (s *Server) renderPostListPage(r *http.Request, view seoView, sc SiteConfig
 		tags, _ = st.ListTags(r.Context(), true)
 	}
 	activeMode := view.Section
-	return ssrContainer(`<div class="home-layout"><section class="post-column" aria-label="文章列表">` + body + `</section>` + s.renderSidebar(categories, tags, activeMode, view.ListSlug, sc) + `</div>`), nil
+	return ssrContainer(`<div class="home-layout"><section class="post-column" aria-label="文章列表">` + body + `</section>` + s.renderSidebar(categories, tags, activeMode, view.ListSlug, sc, selectedTags, tagBasePath) + `</div>`), nil
+}
+
+func ssrFilteredEmpty(clearHref, message string) string {
+	return `<div class="empty-state"><p>` + ssrEscape(message) + `</p><p><a class="button" href="` + ssrEscape(clearHref) + `">清除标签筛选</a></p></div>`
+}
+
+const maxTagFilterSlugs = 20
+
+// parseTagQuery decodes the comma-separated, AND-combined tags filter used by
+// public list pages and the public posts API.
+func parseTagQuery(raw string) []string {
+	if strings.TrimSpace(raw) == "" {
+		return nil
+	}
+	var out []string
+	seen := map[string]bool{}
+	for _, part := range strings.Split(raw, ",") {
+		slug := strings.TrimSpace(part)
+		if slug == "" || len([]rune(slug)) > 80 || seen[slug] {
+			continue
+		}
+		seen[slug] = true
+		out = append(out, slug)
+		if len(out) >= maxTagFilterSlugs {
+			break
+		}
+	}
+	return out
+}
+
+func removeTagSlug(list []string, slug string) []string {
+	out := make([]string, 0, len(list))
+	for _, item := range list {
+		if item != slug {
+			out = append(out, item)
+		}
+	}
+	return out
+}
+
+func tagSlugSelected(list []string, slug string) bool {
+	for _, item := range list {
+		if item == slug {
+			return true
+		}
+	}
+	return false
+}
+
+func tagQueryString(tags []string) string {
+	parts := make([]string, 0, len(tags))
+	for _, tag := range tags {
+		parts = append(parts, url.QueryEscape(tag))
+	}
+	return strings.Join(parts, ",")
+}
+
+func tagToggleHref(basePath string, selected []string, slug string) string {
+	if basePath == "" {
+		basePath = "/"
+	}
+	next := make([]string, 0, len(selected)+1)
+	found := false
+	for _, item := range selected {
+		if item == slug {
+			found = true
+			continue
+		}
+		next = append(next, item)
+	}
+	if !found {
+		next = append(next, slug)
+	}
+	sort.Strings(next)
+	if len(next) == 0 {
+		return basePath
+	}
+	return basePath + "?tags=" + tagQueryString(next)
 }
 
 func (s *Server) renderPost(r *http.Request, view seoView, sc SiteConfig) (string, error) {
@@ -243,6 +351,13 @@ func (s *Server) renderPost(r *http.Request, view seoView, sc SiteConfig) (strin
 		}
 		b.WriteString(`</div>`)
 	}
+	if len(post.Topics) > 0 {
+		b.WriteString(`<div class="article-topics">`)
+		for _, topic := range post.Topics {
+			b.WriteString(`<a class="topic-link" href="/topic/` + ssrEscape(url.PathEscape(topic.Slug)) + `">专题 · ` + ssrEscape(topic.Name) + `</a>`)
+		}
+		b.WriteString(`</div>`)
+	}
 	b.WriteString(`</header>`)
 	if post.Encrypted || post.Locked {
 		hint := "请输入口令后在页面中阅读全文。"
@@ -257,6 +372,13 @@ func (s *Server) renderPost(r *http.Request, view seoView, sc SiteConfig) (strin
 		b.WriteString(`<div class="prose rich-content">` + post.ContentHTML + `</div>`)
 	}
 	b.WriteString(`</article>`)
+	if related, err := s.db().RelatedPosts(r.Context(), post.Slug, 4); err == nil && len(related) > 0 {
+		b.WriteString(`<section class="related-posts" aria-label="相关文章"><h2 class="related-title">相关文章</h2><div class="related-list">`)
+		for _, item := range related {
+			b.WriteString(`<a class="related-card" href="/post/` + ssrEscape(url.PathEscape(item.Slug)) + `"><span class="related-card-title">` + ssrEscape(item.Title) + `</span><span class="related-card-meta">` + ssrEscape(item.Excerpt) + `</span></a>`)
+		}
+		b.WriteString(`</div></section>`)
+	}
 	return ssrContainer(b.String()), nil
 }
 
@@ -694,7 +816,7 @@ func (s *Server) renderSearch(r *http.Request, sc SiteConfig, view seoView) (str
 	return ssrContainer(body), nil
 }
 
-func (s *Server) renderSidebar(categories []store.Category, tags []store.Tag, mode, slug string, sc SiteConfig) string {
+func (s *Server) renderSidebar(categories []store.Category, tags []store.Tag, mode, slug string, sc SiteConfig, selectedTags []string, tagBasePath string) string {
 	var b strings.Builder
 	b.WriteString(`<aside class="sidebar" aria-label="文章筛选">`)
 	b.WriteString(`<section class="sidebar-card"><h2 class="sidebar-title">分类<small>按主题浏览</small></h2>`)
@@ -734,11 +856,15 @@ func (s *Server) renderSidebar(categories []store.Category, tags []store.Tag, mo
 	default:
 		b.WriteString(`<div class="tag-cloud">`)
 		for _, tag := range tags {
-			active := ""
-			if mode == "tag" && tag.Slug == slug {
-				active = " is-active"
+			active := tagSlugSelected(selectedTags, tag.Slug)
+			class := "tag-cloud-link"
+			pressed := "false"
+			if active {
+				class += " is-active"
+				pressed = "true"
 			}
-			b.WriteString(`<a class="tag-cloud-link` + active + `" href="/tag/` + ssrEscape(url.PathEscape(tag.Slug)) + `"><span>` + ssrEscape(tag.Name) + `</span>`)
+			href := tagToggleHref(tagBasePath, selectedTags, tag.Slug)
+			b.WriteString(`<a class="` + class + `" href="` + ssrEscape(href) + `" role="button" aria-pressed="` + pressed + `" data-tag-toggle="` + ssrEscape(tag.Slug) + `"><span>` + ssrEscape(tag.Name) + `</span>`)
 			if tag.PostCount > 0 {
 				b.WriteString(`<span class="count">` + strconv.Itoa(tag.PostCount) + `</span>`)
 			}
@@ -836,7 +962,7 @@ func ssrStatePage(eyebrow, title, message, href, label string) string {
 	return ssrContainer(`<section class="state-page"><p class="eyebrow">` + ssrEscape(eyebrow) + `</p><h1 class="page-title">` + ssrEscape(title) + `</h1><p class="page-lead">` + ssrEscape(message) + `</p><p><a class="button" href="` + ssrEscape(href) + `">` + ssrEscape(label) + `</a></p></section>`)
 }
 
-func ssrPagination(meta store.PageMeta, path string) string {
+func ssrPagination(meta store.PageMeta, path string, tags []string) string {
 	if meta.TotalPages <= 1 {
 		return ""
 	}
@@ -844,11 +970,21 @@ func ssrPagination(meta store.PageMeta, path string) string {
 	if page < 1 {
 		page = 1
 	}
+	tagQuery := ""
+	if len(tags) > 0 {
+		tagQuery = "tags=" + tagQueryString(tags)
+	}
 	pageURL := func(n int) string {
 		if n <= 1 {
-			return path
+			if tagQuery == "" {
+				return path
+			}
+			return path + "?" + tagQuery
 		}
-		return fmt.Sprintf("%s?page=%d", path, n)
+		if tagQuery == "" {
+			return fmt.Sprintf("%s?page=%d", path, n)
+		}
+		return fmt.Sprintf("%s?%s&page=%d", path, tagQuery, n)
 	}
 	var b strings.Builder
 	b.WriteString(`<div class="pagination-wrap"><nav class="pagination" aria-label="分页">`)

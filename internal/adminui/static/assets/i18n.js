@@ -21,6 +21,33 @@
   var CJK = /[\u3400-\u9fff]/;
 
   var patterns = [
+    [/^没有可复制的(.+)$/, function (m, label) { return 'No ' + translateText(label) + ' to copy'; }],
+    [/^(.+?)已复制$/, function (m, label) { return translateText(label) + ' copied'; }],
+    [/^投递记录 · (.+)$/, 'Deliveries · $1'],
+    [/^邮件预览 · (.+)$/, 'Email preview · $1'],
+    [/^主题：(.+)$/, 'Subject: $1'],
+    [/^测试发送成功（HTTP (\d+)，(\d+) ms）$/, 'Test sent successfully (HTTP $1, $2 ms)'],
+    [/^Chat ID: 未填写 · Token 已设置$/, 'Chat ID: not set · Token set'],
+    [/^Chat ID: 未填写 · 未设置 Token$/, 'Chat ID: not set · Token not set'],
+    [/^Chat ID: (.+?) · Token 已设置$/, 'Chat ID: $1 · Token set'],
+    [/^Chat ID: (.+?) · 未设置 Token$/, 'Chat ID: $1 · Token not set'],
+    [/^已加入队列 (\d+) 个 URL（共收集 (\d+) 个）$/, 'Queued $1 URLs ($2 collected)'],
+    [/^将发送活动「(.+)」的测试邮件，仅发送一封，不会影响订阅者与发送进度。$/, 'A test email for "$1" will be sent once; subscribers and campaign progress are not affected.'],
+    [/^测试邮件已发送至 (.+)$/, 'Test email sent to $1'],
+    [/^确定删除订阅者「(.+)」吗？.*$/, 'Delete subscriber "$1"? This cannot be undone and they will no longer receive campaigns.'],
+    [/^将向全部 (.+) 位订阅者发送「(.+?)」。.*$/, function (m, count, subject) {
+      if (count === '已确认') count = 'confirmed';
+      return 'Send "' + subject + '" to all ' + count + ' subscribers. Once started the content cannot be edited, sending is rate-limited, and failed deliveries can be retried individually.';
+    }],
+    [/^已重新入队 (\d+) 条失败记录$/, '$1 failed deliveries re-queued'],
+    [/^待发 (\d+) · 成功 (\d+) · 失败 (\d+) \/ 共 (\d+)$/, 'Pending $1 · Sent $2 · Failed $3 / Total $4'],
+    [/^导出失败（HTTP (\d+)）$/, 'Export failed (HTTP $1)'],
+    [/^导出完成，已跳过 (\d+) 篇加密文章$/, 'Export complete; skipped $1 encrypted posts'],
+    [/^确定删除「(.+?)」吗？删除后不会再推送到该地址，历史投递记录也会清理。$/, 'Delete "$1"? No further events will be sent to this endpoint and delivery history will be removed.'],
+    [/^确定删除「(.+?)」吗？$/, 'Delete "$1"?'],
+    [/^将导入「(.+)」。.*$/, 'Import "$1". Items with conflicting slugs are skipped by default and existing content is not overwritten; imported media gets new filenames. Continue?'],
+    [/^导入完成：成功 (\d+) 项，跳过 (\d+) 项，失败 (\d+) 项$/, 'Import complete: $1 imported, $2 skipped, $3 failed'],
+    [/^成功导入 (\d+) 项，跳过 (\d+) 项，失败 (\d+) 项，导入媒体 (\d+) 个。$/, '$1 imported, $2 skipped, $3 failed, $4 media imported.'],
     [/^预设封面\s*(\d+)$/, 'Preset cover $1'],
     [/^共\s*([\d,.]+)\s*个分类$/, '$1 categories'],
     [/^共\s*([\d,.]+)\s*个标签$/, '$1 tags'],
@@ -58,6 +85,24 @@
     [/^第\s*([\d,.]+)\s*页$/, 'Page $1'],
     [/^([\d,.]+)\s*篇文章\s*·\s*([\d,.]+)\s*个年份$/, '$1 posts · $2 years'],
     [/^共\s*([\d,.]+)\s*篇文章，按发布时间归档。$/, '$1 posts, archived by publish date.'],
+    [/^共\s*([\d,.]+)\s*条回收站内容$/, '$1 recycle bin items'],
+    [/^回收站内容会保留\s*([\d,.]+)\s*天，到期后自动永久删除。$/, 'Recycle bin items are kept for $1 days and then permanently deleted.'],
+    [/^确定将《(.+?)》移入回收站吗？$/, 'Move “$1” to the recycle bin?'],
+    [/^确定将页面「(.+?)」移入回收站吗？$/, 'Move page “$1” to the recycle bin?'],
+    [/^已选\s*([\d,.]+)\s*张$/, '$1 selected'],
+    [/^共\s*([\d,.]+)\s*条规则$/, '$1 rules'],
+    [/^已选择\s*([\d,.]+)\s*项$/, '$1 selected'],
+    [/^永久删除所选\s*([\d,.]+)\s*项内容？$/, 'Permanently delete $1 selected items?'],
+    [/^已处理\s*([\d,.]+)\s*项，跳过\s*([\d,.]+)\s*项$/, '$1 processed, $2 skipped'],
+    [/^已跳过\s*([\d,.]+)\s*项$/, '$1 skipped'],
+    [/^已处理\s*([\d,.]+)\s*项$/, '$1 processed'],
+    [/^已清空\s*([\d,.]+)\s*项，跳过\s*([\d,.]+)\s*项$/, '$1 cleared, $2 skipped'],
+    [/^已清空\s*([\d,.]+)\s*项$/, '$1 cleared'],
+    [/^找到\s*([\d,.]+)\s*个本地备份文件。$/, '$1 local backup files found.'],
+    [/^下载备份失败（HTTP (.+)）$/, 'Failed to download backup (HTTP $1)'],
+    [/^已上传备份（(.+)），重启 Mote 后自动恢复。$/, 'Backup uploaded ($1); it will be restored automatically after restarting Mote.'],
+    [/^备份创建时间：\s*(.+)$/, 'Backup created: $1'],
+    [/^来源：\s*(.+)$/, 'Source: $1'],
     [/^(\d+)\s*分钟前$/, '$1 min ago'],
     [/^(\d+)\s*小时前$/, '$1 hr ago'],
     [/^(\d+)\s*天前$/, '$1 d ago'],
@@ -82,6 +127,23 @@
     [/^有人回复了你的评论 · (.+)$/, 'Someone replied to your comment · $1'],
     [/^主题目录：\s*(.+)$/, 'Theme directory: $1'],
     [/^数据目录：\s*(.+)$/, 'Data directory: $1'],
+    [/^发现 (.+) 自动保存的本地草稿，是否恢复？$/, 'Unsaved local draft from $1 found. Restore it?'],
+    [/^确定恢复到 (.+) 的版本吗？当前内容会被覆盖。$/, 'Restore the version from $1? Current content will be overwritten.'],
+    [/^本地草稿已暂存 (.+)$/, 'Local draft saved $1'],
+    [/^(.+) · 已发布$/, '$1 · Published'],
+    [/^(.+) · 草稿$/, '$1 · Draft'],
+    [/^ALT：(.+)$/, 'ALT: $1'],
+    [/^共\s*([\d,.]+)\s*个专题$/, '$1 topics'],
+    [/^确定删除专题「(.+?)」吗？专题内的文章不会被删除，仅解除关联。$/, 'Delete topic “$1”? Posts in this topic will not be deleted; only the association is removed.'],
+    [/^(.+?)需为 (\d+)–(\d+) 的整数。$/, function (m, label, min, max) {
+      return translateText(label) + ' must be a whole number from ' + min + ' to ' + max + '.';
+    }],
+    [/^(.+?)格式不正确。$/, function (m, label) { return translateText(label) + ' is invalid.'; }],
+    [/^定时检查：(.+?) · 外链检查：(.+?) · 检查间隔：([\d,.]+) 小时 · 上次检查：(.+)$/, function (m, enabled, external, interval, last) {
+      return 'Scheduled checks: ' + translateText(enabled) + ' · External links: ' + translateText(external) + ' · Interval: ' + interval + ' hours · Last checked: ' + translateText(last);
+    }],
+    [/^检查完成：共 ([\d,.]+) 个链接，其中 ([\d,.]+) 个失效。$/, 'Check complete: $1 links checked, $2 broken.'],
+    [/^最后更新于 (.+)$/, 'Last updated $1'],
     [/^上次检查：\s*刚刚$/, 'Last checked: just now'],
     [/^最近活动\s*(.+?)\s*·\s*登录于\s*(.+)$/, function (m, active, signed) {
       return 'Last active ' + translateText(active) + ' · signed in ' + signed;
@@ -147,7 +209,7 @@
 
   function loadDictionary() {
     if (dictionaryPromise) return dictionaryPromise;
-    dictionaryPromise = fetch('/api/v1/i18n/en?v=0.6.3', { credentials: 'same-origin' })
+    dictionaryPromise = fetch('/api/v1/i18n/en?v=1.0.0', { credentials: 'same-origin' })
       .then(function (res) {
         if (!res.ok) throw new Error('i18n ' + res.status);
         return res.json();

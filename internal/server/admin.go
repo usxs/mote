@@ -88,6 +88,7 @@ func (s *Server) handleAdminCreatePost(w http.ResponseWriter, r *http.Request) {
 		writeStoreError(w, err)
 		return
 	}
+	s.notifyPostChange(nil, post)
 	writeCreated(w, post)
 }
 
@@ -166,11 +167,13 @@ func (s *Server) handleAdminUpdatePost(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	previous, _ := st.GetPostByID(r.Context(), id)
 	post, err := st.UpdatePost(r.Context(), id, in)
 	if err != nil {
 		writeStoreError(w, err)
 		return
 	}
+	s.notifyPostChange(previous, post)
 	writeOK(w, post, nil)
 }
 
@@ -184,10 +187,12 @@ func (s *Server) handleAdminDeletePost(w http.ResponseWriter, r *http.Request) {
 		s.badRequest(w, "文章 ID 无效")
 		return
 	}
+	previous, _ := st.GetPostByID(r.Context(), id)
 	if err := st.DeletePost(r.Context(), id); err != nil {
 		writeStoreError(w, err)
 		return
 	}
+	s.notifyPostDeleted(previous)
 	writeOK(w, map[string]any{"deleted": true}, nil)
 }
 
@@ -508,6 +513,7 @@ func (s *Server) handleAdminCreateMoment(w http.ResponseWriter, r *http.Request)
 		writeStoreError(w, err)
 		return
 	}
+	s.notifyMomentChange(nil, item)
 	writeCreated(w, item)
 }
 
@@ -525,11 +531,13 @@ func (s *Server) handleAdminUpdateMoment(w http.ResponseWriter, r *http.Request)
 	if !ok {
 		return
 	}
+	previous, _ := st.GetMoment(r.Context(), id)
 	item, err := st.UpdateMoment(r.Context(), id, in)
 	if err != nil {
 		writeStoreError(w, err)
 		return
 	}
+	s.notifyMomentChange(previous, item)
 	writeOK(w, item, nil)
 }
 
@@ -543,10 +551,12 @@ func (s *Server) handleAdminDeleteMoment(w http.ResponseWriter, r *http.Request)
 		s.badRequest(w, "瞬间 ID 无效")
 		return
 	}
+	previous, _ := st.GetMoment(r.Context(), id)
 	if err := st.DeleteMoment(r.Context(), id); err != nil {
 		writeStoreError(w, err)
 		return
 	}
+	s.notifyMomentDeleted(previous)
 	writeOK(w, map[string]any{"deleted": true}, nil)
 }
 
@@ -619,6 +629,7 @@ func (s *Server) handleAdminCreatePage(w http.ResponseWriter, r *http.Request) {
 		writeStoreError(w, err)
 		return
 	}
+	s.notifyPageChange(nil, item)
 	writeCreated(w, item)
 }
 
@@ -636,11 +647,13 @@ func (s *Server) handleAdminUpdatePage(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	previous, _ := st.GetPageByID(r.Context(), id)
 	item, err := st.UpdatePage(r.Context(), id, in)
 	if err != nil {
 		writeStoreError(w, err)
 		return
 	}
+	s.notifyPageChange(previous, item)
 	writeOK(w, item, nil)
 }
 
@@ -654,10 +667,12 @@ func (s *Server) handleAdminDeletePage(w http.ResponseWriter, r *http.Request) {
 		s.badRequest(w, "页面 ID 无效")
 		return
 	}
+	previous, _ := st.GetPageByID(r.Context(), id)
 	if err := st.DeletePage(r.Context(), id); err != nil {
 		writeStoreError(w, err)
 		return
 	}
+	s.notifyPageDeleted(previous)
 	writeOK(w, map[string]any{"deleted": true}, nil)
 }
 
@@ -924,6 +939,7 @@ func (s *Server) handleAdminCommentReply(w http.ResponseWriter, r *http.Request)
 	}
 	if target, err := s.commentNotifyTargetFor(r.Context(), comment); err == nil {
 		s.notifyCommentApproved(reply, target)
+		s.dispatchCommentEvent("comment.replied", reply, target)
 	}
 	writeCreated(w, reply)
 }
@@ -985,6 +1001,7 @@ func (s *Server) handleAdminMomentReply(w http.ResponseWriter, r *http.Request) 
 	}
 	target := commentNotifyTarget{Kind: "moment", Title: momentNotificationTitle(moment), URL: s.momentURL(moment.ID)}
 	s.notifyCommentApproved(reply, target)
+	s.dispatchCommentEvent("comment.replied", reply, target)
 	writeCreated(w, reply)
 }
 
@@ -1021,6 +1038,8 @@ func (s *Server) handleAdminUpdateComment(w http.ResponseWriter, r *http.Request
 	if req.Status == "approved" && before != nil && before.Status != "approved" {
 		if target, err := s.commentNotifyTargetFor(r.Context(), before); err == nil {
 			s.notifyCommentApproved(before, target)
+			before.Status = "approved"
+			s.dispatchCommentEvent("comment.approved", before, target)
 		}
 	}
 	writeOK(w, map[string]any{"updated": true, "status": req.Status}, nil)

@@ -106,7 +106,6 @@ func (s *Store) CreateNavGroup(ctx context.Context, name, slug, description stri
 		return nil, err
 	}
 	id, _ := res.LastInsertId()
-	s.RebuildSearchBestEffort(ctx)
 	return &NavGroup{ID: id, Name: name, Slug: slug, Description: description, Sort: next, Collapsed: collapsed, CreatedAt: now, UpdatedAt: now, Items: []NavItem{}}, nil
 }
 
@@ -147,12 +146,13 @@ func (s *Store) UpdateNavGroup(ctx context.Context, id int64, name, slug, descri
 	if err != nil {
 		return nil, err
 	}
-	s.RebuildSearchBestEffort(ctx)
+	s.syncNavGroupSearchBestEffort(ctx, id)
 	return s.GetNavGroupBySlug(ctx, current.Slug)
 }
 
 // DeleteNavGroup removes a group; items are removed by the foreign key.
 func (s *Store) DeleteNavGroup(ctx context.Context, id int64) error {
+	itemIDs := s.navItemIDsForSearch(ctx, id)
 	res, err := s.db.ExecContext(ctx, `DELETE FROM nav_groups WHERE id = ?`, id)
 	if err != nil {
 		return err
@@ -161,7 +161,9 @@ func (s *Store) DeleteNavGroup(ctx context.Context, id int64) error {
 	if n == 0 {
 		return ErrNotFound
 	}
-	s.RebuildSearchBestEffort(ctx)
+	for _, itemID := range itemIDs {
+		s.syncSearchDocumentBestEffort(ctx, "nav", itemID)
+	}
 	return nil
 }
 
@@ -194,7 +196,7 @@ func (s *Store) CreateNavItem(ctx context.Context, in NavItemInput) (*NavItem, e
 		return nil, err
 	}
 	id, _ := res.LastInsertId()
-	s.RebuildSearchBestEffort(ctx)
+	s.syncSearchDocumentBestEffort(ctx, "nav", id)
 	return s.GetNavItem(ctx, id)
 }
 
@@ -220,7 +222,7 @@ func (s *Store) UpdateNavItem(ctx context.Context, id int64, in NavItemInput) (*
 	if err != nil {
 		return nil, err
 	}
-	s.RebuildSearchBestEffort(ctx)
+	s.syncSearchDocumentBestEffort(ctx, "nav", id)
 	return s.GetNavItem(ctx, id)
 }
 
@@ -234,7 +236,7 @@ func (s *Store) DeleteNavItem(ctx context.Context, id int64) error {
 	if n == 0 {
 		return ErrNotFound
 	}
-	s.RebuildSearchBestEffort(ctx)
+	s.syncSearchDocumentBestEffort(ctx, "nav", id)
 	return nil
 }
 
@@ -259,7 +261,6 @@ func (s *Store) ReorderNav(ctx context.Context, in NavReorder) error {
 	if err := tx.Commit(); err != nil {
 		return err
 	}
-	s.RebuildSearchBestEffort(ctx)
 	return nil
 }
 

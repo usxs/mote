@@ -9,9 +9,9 @@
   <title>博客</title>
   <meta name="description" content="">
   <!--seo:end-->
-  <link rel="stylesheet" href="/assets/style.css?v=0.9.15">
+  <link rel="stylesheet" href="/assets/style.css?v=1.0.0">
   <link rel="stylesheet" href="/assets/mote/mote-markdown.css">
-  <script src="/assets/config.js?v=0.9.15"></script>
+  <script src="/assets/config.js?v=1.0.0"></script>
   <script>
     // Apply stored theme and site branding before first paint to avoid a
     // colour flash and a flash of the default product name.
@@ -183,6 +183,24 @@
           <a id="footer-rss" href="/feed.xml">RSS 订阅</a>
         </nav>
       </div>
+      <section class="footer-newsletter" id="footer-newsletter" aria-labelledby="footer-newsletter-title"{{MOTE_NEWSLETTER_FORM_ATTR}}>
+        <div class="footer-newsletter-copy">
+          <h2 class="footer-newsletter-title" id="footer-newsletter-title">订阅更新</h2>
+          <p class="footer-newsletter-desc">新文章发布时，通过邮件收到通知。</p>
+        </div>
+        <form class="newsletter-form" id="newsletter-form" novalidate>
+          <div class="newsletter-form-row">
+            <label class="visually-hidden" for="newsletter-email">邮箱地址</label>
+            <input class="newsletter-input" id="newsletter-email" name="email" type="email" inputmode="email" autocomplete="email" placeholder="你的邮箱" required maxlength="254">
+            <div class="newsletter-honeypot" aria-hidden="true">
+              <label for="newsletter-website">网站</label>
+              <input id="newsletter-website" name="website" type="text" tabindex="-1" autocomplete="off">
+            </div>
+            <button class="button newsletter-submit" id="newsletter-submit" type="submit">订阅</button>
+          </div>
+          <p class="newsletter-status" id="newsletter-status" role="status" aria-live="polite"></p>
+        </form>
+      </section>
       <div class="footer-bottom">
         <p class="footer-meta">
           <span id="footer-icp-wrap" hidden>备案：<a id="footer-icp" href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer"></a></span>
@@ -201,8 +219,8 @@
     <p class="noscript">JavaScript 未启用：文章正文仍可阅读，搜索、主题切换等交互不可用。</p>
   </noscript>
 
-  <script src="/assets/i18n.js?v=0.9.15"></script>
+  <script src="/assets/i18n.js?v=1.0.0"></script>
   <script src="/assets/mote/mote-markdown.js"></script>
-  <script src="/assets/app.js?v=0.9.15" defer></script>
+  <script src="/assets/app.js?v=1.0.0" defer></script>
 </body>
 </html>

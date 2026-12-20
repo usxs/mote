@@ -8,8 +8,10 @@ import {
   safeHref, setButtonBusy, flashButtonSuccess, textInput, truncate,
   passkeySupported, passkeyErrorMessage, createPasskey, credentialToJSON, labelTable,
   identifyDevice, deviceGlyph, collapsibleList,
-} from './core.js?v=0.9.15';
-import { autoBackupPanel } from './auto_backup.js?v=0.9.15';
+} from './core.js?v=1.0.0';
+import { autoBackupPanel } from './auto_backup.js?v=1.0.0';
+import { createRedirectsPanel } from './redirects.js?v=1.0.0';
+import { transferPanel, webhookSettingsPanel, indexNowSettingsPanel } from './batch2.js?v=1.0.0';
 
 /* ------------------------------------------------------------------ */
 /* Shared bits                                                         */
@@ -247,8 +249,9 @@ export async function commentsPage({ query, ctx }) {
 /* Media                                                               */
 /* ------------------------------------------------------------------ */
 
-function mediaHash({ page = 1, q = '' } = {}) {
+function mediaHash({ page = 1, q = '', group = '' } = {}) {
   const params = new URLSearchParams();
+  if (group) params.set('group', String(group));
   if (q) params.set('q', q);
   if (page > 1) params.set('page', String(page));
   const query = params.toString();
@@ -372,14 +375,164 @@ export function openMediaLightbox(items, index = 0) {
 export async function mediaPage({ query, ctx }) {
   const page = Math.max(1, parseInt(query.get('page') || '1', 10) || 1);
   const q = (query.get('q') || '').trim();
+  const groupParam = (query.get('group') || '').trim();
+
+  const groupsRes = await api('/api/admin/media/groups');
+  const groups = Array.isArray(groupsRes.data) ? groupsRes.data : [];
+  const selectedGroup = groups.find((group) => String(group.id) === groupParam)
+    || groups.find((group) => group.is_default)
+    || groups[0]
+    || null;
+  const groupId = selectedGroup ? selectedGroup.id : 0;
+  const groupValue = groupId ? String(groupId) : '';
+  const selectedGroupName = selectedGroup ? selectedGroup.name : '默认分组';
+
   const params = new URLSearchParams({ page: String(page), limit: '24' });
   if (q) params.set('q', q);
+  if (groupId) params.set('group_id', String(groupId));
 
   const res = await api(`/api/admin/media?${params.toString()}`);
   const items = Array.isArray(res.data) ? res.data : [];
   const meta = res.meta && res.meta.pagination ? res.meta.pagination : {};
 
   const root = h('div', { class: 'page-stack' });
+  const selectedIds = new Set();
+  let moving = false;
+
+  function goToGroup(group) {
+    const next = mediaHash({ group: String(group.id) });
+    if (location.hash === next) ctx.reload();
+    else location.hash = next;
+  }
+
+  function openGroupForm(editing = null) {
+    const nameInput = textInput(editing ? editing.name : '', {
+      maxlength: '80',
+      required: true,
+      placeholder: '例如：文章配图',
+      autocomplete: 'off',
+    });
+    const nameField = field('分组名称', nameInput, { required: true, hint: '最多 80 个字符' });
+    const uuidInput = editing ? null : textInput('', {
+      placeholder: '留空自动生成 UUID',
+      autocomplete: 'off',
+      spellcheck: 'false',
+    });
+    const uuidField = editing ? null : field('UUID（可选）', uuidInput, {
+      hint: '留空自动生成；手动填写需为标准 8-4-4-4-12 UUID，创建后不可修改',
+    });
+    const content = editing
+      ? [
+        nameField,
+        h('p', { class: 'media-group-uuid-note' }, 'UUID：', h('code', {}, editing.uuid || ''),
+          '（创建后不可修改）'),
+      ]
+      : [nameField, uuidField];
+
+    return formModal({
+      title: editing ? '重命名分组' : '新建分组',
+      content,
+      submitLabel: editing ? '保存' : '创建',
+      onSubmit: async () => {
+        const name = nameInput.value.trim();
+        if (!name) {
+          setFieldError(nameField, '请输入分组名称。');
+          nameInput.focus();
+          throw new Error('请输入分组名称。');
+        }
+        if (Array.from(name).length > 80) {
+          setFieldError(nameField, '分组名称不能超过 80 个字符。');
+          nameInput.focus();
+          throw new Error('分组名称不能超过 80 个字符。');
+        }
+        try {
+          if (editing) {
+            await api(`/api/admin/media/groups/${encodeURIComponent(editing.id)}`, {
+              method: 'PUT',
+              body: { name },
+            });
+            toast('分组已重命名', 'success');
+            ctx.reload();
+          } else {
+            const payload = { name };
+            const uuid = uuidInput.value.trim();
+            if (uuid) payload.uuid = uuid;
+            const createdRes = await api('/api/admin/media/groups', { method: 'POST', body: payload });
+            const created = createdRes.data || {};
+            toast(`已创建分组「${created.name || name}」`, 'success');
+            const next = mediaHash({ group: String(created.id || '') });
+            if (location.hash === next) ctx.reload();
+            else location.hash = next;
+          }
+        } catch (err) {
+          toast(err.message, 'error');
+          throw err;
+        }
+      },
+    });
+  }
+
+  async function removeGroup(group, btn) {
+    const ok = await confirmDialog({
+      title: '删除分组',
+      message: `确定删除分组「${group.name}」吗？只有空分组可以删除，分组内仍有图片时请先移动图片。`,
+      confirmText: '删除',
+    });
+    if (!ok) return;
+    setButtonBusy(btn, true, '删除中…');
+    try {
+      await api(`/api/admin/media/groups/${encodeURIComponent(group.id)}`, { method: 'DELETE' });
+      toast('分组已删除', 'success');
+      if (selectedGroup && selectedGroup.id === group.id) {
+        const fallback = groups.find((item) => item.is_default);
+        const next = mediaHash({ group: fallback ? String(fallback.id) : '' });
+        if (location.hash === next) ctx.reload();
+        else location.hash = next;
+      } else {
+        ctx.reload();
+      }
+    } catch (err) {
+      toast(err.message, 'error');
+      setButtonBusy(btn, false);
+    }
+  }
+
+  const groupRows = groups.map((group) => {
+    const active = Boolean(selectedGroup && selectedGroup.id === group.id);
+    const selectBtn = h('button', {
+      type: 'button',
+      class: 'media-group-select',
+      title: group.uuid ? `UUID: ${group.uuid}` : group.name,
+      'aria-current': active ? 'true' : null,
+      onClick: () => goToGroup(group),
+    },
+    h('span', { class: 'media-group-name-wrap' },
+      h('span', { class: 'media-group-name' }, group.name),
+      group.is_default ? h('span', { class: 'media-group-tag' }, '默认') : null),
+    h('span', { class: 'media-group-count' }, formatNumber(group.count || 0)));
+
+    const actions = h('div', { class: 'media-group-actions' },
+      rowAction('edit', '重命名分组', () => openGroupForm(group)),
+      group.is_default ? null : rowAction('trash', '删除分组', (event) => {
+        removeGroup(group, event.currentTarget);
+      }, { variant: 'danger' }));
+
+    return h('div', { class: `media-group-row${active ? ' is-active' : ''}` }, selectBtn, actions);
+  });
+
+  const sidebar = h('aside', { class: 'card media-sidebar', 'aria-label': '媒体分组' },
+    h('div', { class: 'media-sidebar-head' },
+      h('h2', { class: 'media-sidebar-title' }, '分组'),
+      button('新建分组', {
+        icon: 'plus',
+        variant: 'secondary',
+        size: 'sm',
+        onClick: () => openGroupForm(),
+      })),
+    h('div', { class: 'media-group-list' }, groupRows));
+
+  const main = h('div', { class: 'media-main' });
+  root.append(h('div', { class: 'media-layout' }, sidebar, main));
 
   const fileInput = h('input', {
     type: 'file',
@@ -388,7 +541,15 @@ export async function mediaPage({ query, ctx }) {
     'aria-hidden': 'true',
     tabindex: '-1',
   });
-  const uploadBtn = button('上传文件', { variant: 'primary', icon: 'upload', onClick: () => fileInput.click() });
+  const uploadRules = mediaLimitBytes() === 10 * 1024 * 1024
+    ? '支持 JPG / PNG / GIF / WebP / AVIF 图片，单文件最大 10MB；图片会自动转为多尺寸 WebP'
+    : '支持 JPG / PNG / GIF / WebP / AVIF 图片，单文件最大 25MB；图片会自动转为多尺寸 WebP';
+  const uploadBtn = button('上传文件', {
+    variant: 'primary',
+    icon: 'upload',
+    title: `上传到「${selectedGroupName}」 · ${uploadRules}`,
+    onClick: () => fileInput.click(),
+  });
 
   const searchInput = h('input', {
     class: 'input input-sm',
@@ -402,14 +563,15 @@ export async function mediaPage({ query, ctx }) {
     button('搜索', { size: 'sm', icon: 'search', type: 'submit' }));
   form.addEventListener('submit', (event) => {
     event.preventDefault();
-    location.hash = mediaHash({ q: searchInput.value.trim() });
+    location.hash = mediaHash({ q: searchInput.value.trim(), group: groupValue });
   });
 
   const toolbar = h('div', { class: 'toolbar card' },
     h('div', { class: 'toolbar-filters' }, form,
-      h('span', { class: 'toolbar-count' }, meta.total ? `共 ${formatNumber(meta.total)} 个文件` : '')),
+      h('span', { class: 'toolbar-count' }, meta.total
+        ? `${selectedGroupName} · 共 ${formatNumber(meta.total)} 个文件`
+        : selectedGroupName)),
     h('div', { class: 'toolbar-actions' }, uploadBtn));
-  root.append(toolbar);
 
   async function uploadFile(file) {
     if (!file) return;
@@ -420,6 +582,7 @@ export async function mediaPage({ query, ctx }) {
     setButtonBusy(uploadBtn, true, '上传中…');
     const data = new FormData();
     data.append('file', file, file.name);
+    if (groupId) data.append('group_id', String(groupId));
     try {
       const uploaded = await api('/api/admin/media', { method: 'POST', body: data });
       const media = uploaded.data || {};
@@ -437,52 +600,160 @@ export async function mediaPage({ query, ctx }) {
     uploadFile(file);
   });
 
-  const dropZone = h('div', {
-    class: 'upload-zone',
-    tabindex: '0',
-    role: 'button',
-    'aria-label': '上传媒体文件',
-  },
-  h('span', { class: 'upload-zone-icon' }, svgIcon('upload')),
-  h('strong', {}, '拖拽文件到这里，或点击选择文件'),
-  h('span', { class: 'muted small' }, mediaLimitBytes() === 10 * 1024 * 1024
-    ? '支持 JPG / PNG / GIF / WebP / AVIF 图片，单文件最大 10MB；图片会自动转为多尺寸 WebP'
-    : '支持 JPG / PNG / GIF / WebP / AVIF 图片，单文件最大 25MB；图片会自动转为多尺寸 WebP'),
-  uploadBtn.cloneNode(true));
-  const zoneButton = dropZone.querySelector('button');
-  if (zoneButton) zoneButton.addEventListener('click', (event) => {
-    event.stopPropagation();
-    fileInput.click();
-  });
-  dropZone.addEventListener('click', () => fileInput.click());
-  dropZone.addEventListener('keydown', (event) => {
-    if (event.key === 'Enter' || event.key === ' ') {
-      event.preventDefault();
-      fileInput.click();
+  const dropOverlay = h('div', { class: 'media-drop-overlay', 'aria-hidden': 'true' },
+    h('span', { class: 'media-drop-icon' }, svgIcon('upload')),
+    h('strong', {}, `松开上传到「${selectedGroupName}」`),
+    h('span', { class: 'muted small' }, uploadRules));
+  let dragDepth = 0;
+  function hasDraggedFiles(event) {
+    const types = event.dataTransfer ? event.dataTransfer.types : null;
+    return Boolean(types && Array.from(types).includes('Files'));
+  }
+  function setDragging(active) {
+    root.classList.toggle('is-dragover', active);
+    if (active) {
+      if (!dropOverlay.isConnected) document.body.append(dropOverlay);
+    } else {
+      dropOverlay.remove();
     }
-  });
-  dropZone.addEventListener('dragover', (event) => {
+  }
+  root.addEventListener('dragenter', (event) => {
+    if (!hasDraggedFiles(event)) return;
     event.preventDefault();
-    dropZone.classList.add('is-dragover');
+    dragDepth += 1;
+    setDragging(true);
   });
-  dropZone.addEventListener('dragleave', () => dropZone.classList.remove('is-dragover'));
-  dropZone.addEventListener('drop', (event) => {
+  root.addEventListener('dragover', (event) => {
+    if (!hasDraggedFiles(event)) return;
     event.preventDefault();
-    dropZone.classList.remove('is-dragover');
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+  });
+  root.addEventListener('dragleave', () => {
+    if (!dragDepth) return;
+    dragDepth = Math.max(0, dragDepth - 1);
+    if (!dragDepth) setDragging(false);
+  });
+  root.addEventListener('drop', (event) => {
+    if (!hasDraggedFiles(event)) return;
+    event.preventDefault();
+    dragDepth = 0;
+    setDragging(false);
     const [file] = event.dataTransfer ? event.dataTransfer.files : [];
     uploadFile(file);
   });
-  root.append(dropZone, fileInput);
+
+  const selectAll = h('input', {
+    type: 'checkbox',
+    class: 'media-select-all',
+    'aria-label': '全选当前页图片',
+  });
+  const selectionCount = h('span', { class: 'media-selection-count' }, '已选 0 张');
+  const targets = groups.filter((group) => !selectedGroup || group.id !== selectedGroup.id);
+  const targetSelect = h('select', {
+    class: 'input input-sm media-move-target',
+    'aria-label': '目标分组',
+    title: '目标分组',
+  },
+  h('option', { value: '' }, targets.length ? '选择目标分组' : '暂无其他分组'),
+  targets.map((group) => option(String(group.id), group.is_default ? `${group.name}（默认）` : group.name)));
+  targetSelect.disabled = !targets.length;
+  const moveBtn = button('移动到', {
+    variant: 'primary',
+    size: 'sm',
+    icon: 'swap',
+    onClick: () => moveSelected(),
+  });
+  const cancelBtn = button('取消选择', {
+    variant: 'ghost',
+    size: 'sm',
+    onClick: () => {
+      selectedIds.clear();
+      syncSelection();
+    },
+  });
+  cancelBtn.hidden = true;
+  const selectionBar = h('div', { class: 'card media-selection-bar' },
+    h('label', { class: 'media-select-all-wrap' }, selectAll, h('span', {}, '全选')),
+    selectionCount,
+    h('div', { class: 'media-move-controls' }, targetSelect, moveBtn, cancelBtn));
+
+  const checkboxes = new Map();
+  const cards = new Map();
+
+  function syncSelection() {
+    for (const item of items) {
+      const selected = selectedIds.has(item.id);
+      const checkbox = checkboxes.get(item.id);
+      if (checkbox) checkbox.checked = selected;
+      const card = cards.get(item.id);
+      if (card) card.classList.toggle('is-selected', selected);
+    }
+    const total = items.length;
+    const chosen = selectedIds.size;
+    selectAll.checked = total > 0 && chosen === total;
+    selectAll.indeterminate = chosen > 0 && chosen < total;
+    selectionCount.textContent = `已选 ${formatNumber(chosen)} 张`;
+    cancelBtn.hidden = chosen === 0;
+    moveBtn.disabled = moving || chosen === 0 || !targets.length;
+    if (chosen === 0) targetSelect.value = '';
+  }
+
+  selectAll.addEventListener('change', () => {
+    if (selectAll.checked) items.forEach((item) => selectedIds.add(item.id));
+    else selectedIds.clear();
+    syncSelection();
+  });
+
+  async function moveSelected() {
+    if (moving) return;
+    const ids = Array.from(selectedIds);
+    if (!ids.length) {
+      toast('请先选择要移动的图片', 'error');
+      return;
+    }
+    const targetGroupId = parseInt(targetSelect.value, 10) || 0;
+    if (!targetGroupId) {
+      toast('请选择目标分组', 'error');
+      targetSelect.focus();
+      return;
+    }
+    moving = true;
+    setButtonBusy(moveBtn, true, '移动中…');
+    try {
+      const moveRes = await api('/api/admin/media/move', {
+        method: 'POST',
+        body: { ids, group_id: targetGroupId },
+      });
+      const data = moveRes.data || {};
+      const moved = Number(data.moved) || 0;
+      const skipped = Number(data.skipped) || 0;
+      toast(skipped ? `已移动 ${moved} 张图片，跳过 ${skipped} 张` : `已移动 ${moved} 张图片`, 'success');
+      selectedIds.clear();
+      ctx.reload();
+    } catch (err) {
+      moving = false;
+      setButtonBusy(moveBtn, false);
+      syncSelection();
+      toast(err.message, 'error');
+    }
+  }
+
+  main.append(toolbar, fileInput);
 
   if (!items.length) {
-    root.append(emptyState({
+    const inCustomGroup = Boolean(selectedGroup && !selectedGroup.is_default);
+    main.append(emptyState({
       icon: 'image',
-      title: q ? '没有找到匹配的文件' : '还没有上传媒体',
-      description: q ? '换一个关键词试试。' : '上传图片后，可以在文章、页面和瞬间中引用它们。',
-      action: q ? button('清除搜索', { onClick: () => { location.hash = '#/media'; } }) : null,
+      title: q ? '没有找到匹配的文件' : (inCustomGroup ? '该分组还没有图片' : '还没有上传媒体'),
+      description: q
+        ? '换一个关键词试试。'
+        : (inCustomGroup ? '上传图片到当前分组，或从其他分组选择图片移动到这里。' : '上传图片后，可以在文章、页面和瞬间中引用它们。'),
+      action: q ? button('清除搜索', { onClick: () => { location.hash = mediaHash({ group: groupValue }); } }) : null,
     }));
     return root;
   }
+
+  main.append(selectionBar);
 
   async function removeMedia(item, btn) {
     const ok = await confirmDialog({
@@ -502,6 +773,44 @@ export async function mediaPage({ query, ctx }) {
     }
   }
 
+  function editMediaAlt(item) {
+    const altInput = h('textarea', {
+      class: 'input',
+      rows: 3,
+      maxlength: '200',
+      placeholder: '描述图片内容，供屏幕阅读器与搜索引擎使用',
+    }, item.alt || '');
+    const altField = field('替代文本（ALT）', altInput, {
+      hint: '最多 200 个字符；留空表示装饰性图片。',
+    });
+    return formModal({
+      title: '编辑替代文本',
+      content: h('div', { class: 'form-stack' },
+        altField,
+        h('p', { class: 'muted small media-alt-file' }, item.filename || item.path || '')),
+      submitLabel: '保存',
+      onSubmit: async () => {
+        const alt = altInput.value.trim();
+        if (Array.from(alt).length > 200) {
+          setFieldError(altField, '替代文本不能超过 200 个字符。');
+          altInput.focus();
+          throw new Error('替代文本不能超过 200 个字符。');
+        }
+        try {
+          await api(`/api/admin/media/${encodeURIComponent(item.id)}/alt`, {
+            method: 'PATCH',
+            body: { alt },
+          });
+          toast('替代文本已更新', 'success');
+        } catch (err) {
+          toast(err.message, 'error');
+          throw err;
+        }
+        ctx.reload();
+      },
+    });
+  }
+
   const imageItems = [];
   const imageIndexes = new Map();
   items.forEach((item) => {
@@ -509,7 +818,7 @@ export async function mediaPage({ query, ctx }) {
     const src = safeHref(item.path);
     if (!src) return;
     imageIndexes.set(item.id, imageItems.length);
-    imageItems.push({ src, alt: item.filename || '' });
+    imageItems.push({ src, alt: item.alt || item.filename || '' });
   });
 
   const grid = h('div', { class: 'media-grid' }, items.map((item) => {
@@ -523,7 +832,7 @@ export async function mediaPage({ query, ctx }) {
           src: item.thumbnail || item.path,
           srcset: srcset || null,
           sizes: '(max-width: 720px) 50vw, 240px',
-          alt: item.filename || '',
+          alt: item.alt || item.filename || '',
           loading: 'lazy',
           decoding: 'async',
         }))
@@ -540,9 +849,23 @@ export async function mediaPage({ query, ctx }) {
       });
     }
 
-    const copyBtn = button('复制路径', {
+    const checkbox = h('input', {
+      type: 'checkbox',
+      class: 'media-check',
+      'aria-label': `选择 ${item.filename || item.path}`,
+      onChange: () => {
+        if (checkbox.checked) selectedIds.add(item.id);
+        else selectedIds.delete(item.id);
+        syncSelection();
+      },
+    });
+    checkboxes.set(item.id, checkbox);
+
+    const copyBtn = button('', {
       size: 'sm',
       icon: 'copy',
+      title: '复制路径',
+      ariaLabel: '复制路径',
       onClick: async (event) => {
         const btn = event.currentTarget;
         const ok = await copyText(item.path);
@@ -554,27 +877,42 @@ export async function mediaPage({ query, ctx }) {
       removeMedia(item, event.currentTarget);
     }, { variant: 'danger' });
 
-    return h('article', { class: 'media-card card' },
-      preview,
+    const card = h('article', { class: 'media-card card' },
+      h('div', { class: 'media-preview-wrap' },
+        preview,
+        h('label', { class: 'media-select-box', title: '选择图片' }, checkbox)),
       h('div', { class: 'media-card-body' },
         h('div', { class: 'media-name', title: item.filename || item.path }, item.filename || item.path),
         h('div', { class: 'media-meta' },
           h('span', {}, formatBytes(item.size)),
           item.width && item.height ? h('span', {}, `${item.width} × ${item.height}`) : null,
           variants.length ? h('span', {}, `${variants.length} 个 WebP 尺寸`) : null,
-          h('span', {}, formatDate(item.created_at)))),
+          h('span', {}, formatDate(item.created_at))),
+        h('p', { class: 'media-alt-line muted small', title: item.alt || '' },
+          item.alt ? `ALT：${item.alt}` : 'ALT：未设置')),
       h('div', { class: 'media-card-actions' },
         h('code', { class: 'media-path', title: item.path }, item.path),
-        h('div', { class: 'media-buttons' }, copyBtn, deleteBtn)));
+        h('div', { class: 'media-buttons' },
+          button('ALT', {
+            size: 'sm', icon: 'edit', variant: 'secondary',
+            title: '编辑替代文本', ariaLabel: '编辑替代文本',
+            onClick: () => editMediaAlt(item),
+          }),
+          copyBtn, deleteBtn)));
+    cards.set(item.id, card);
+    return card;
   }));
 
-  root.append(grid);
+  main.append(grid);
+  syncSelection();
+
   const pager = pagination(meta, (nextPage) => {
-    location.hash = mediaHash({ page: nextPage, q });
+    location.hash = mediaHash({ page: nextPage, q, group: groupValue });
   });
-  if (pager) root.append(pager);
+  if (pager) main.append(pager);
   return root;
 }
+
 
 /* ------------------------------------------------------------------ */
 /* Update panel                                                        */
@@ -750,6 +1088,590 @@ function timezoneField(value) {
   return { wrap, input };
 }
 
+function buildBackupRestoreCard(system) {
+  function pendingLabel(pending) {
+    if (!pending || !pending.created_at) return '';
+    const ms = new Date(pending.created_at).getTime();
+    const seconds = Number.isFinite(ms) ? Math.floor(ms / 1000) : Number(pending.created_at) || 0;
+    return formatDateTime(seconds);
+  }
+
+  const pendingNotice = h('div', {
+    class: 'notice notice-warning',
+    hidden: !system.restore_pending,
+  }, svgIcon('clock'), h('span', {},
+    system.restore_pending
+      ? `已上传备份（${formatDateTime(system.restore_pending_at)}），重启 Mote 后自动恢复。`
+      : ''));
+
+  const updatePendingNotice = (pending) => {
+    const stamp = pendingLabel(pending);
+    if (!stamp) return;
+    system.restore_pending = true;
+    pendingNotice.hidden = false;
+    pendingNotice.replaceChildren(svgIcon('clock'), h('span', {},
+      `已上传备份（${stamp}），重启 Mote 后自动恢复。`));
+  };
+
+  function showRestoreReadyModal(label, pending) {
+    const systemdCommand = 'systemctl restart mote';
+    const dockerCommand = 'docker compose restart';
+    const systemdInput = h('input', {
+      class: 'input mono',
+      type: 'text',
+      readonly: true,
+      value: systemdCommand,
+    });
+    const dockerInput = h('input', {
+      class: 'input mono',
+      type: 'text',
+      readonly: true,
+      value: dockerCommand,
+    });
+    const copyButton = (input) => button('复制命令', {
+      size: 'sm',
+      icon: 'copy',
+      onClick: async () => {
+        const ok = await copyText(input.value);
+        toast(ok ? '命令已复制' : '复制失败，请手动选择', ok ? 'success' : 'error');
+      },
+    });
+    const created = pending && pending.created_at
+      ? pendingLabel(pending)
+      : '';
+    const content = h('div', { class: 'form-stack' },
+      h('div', { class: 'notice notice-success' }, svgIcon('check-circle'),
+        h('div', {},
+          h('p', {}, '备份已通过校验并暂存。重启服务后自动恢复数据库和媒体文件。'),
+          label ? h('p', { class: 'muted small' }, `来源：${label}`) : null)),
+      h('p', { class: 'muted' },
+        '恢复前会保留当前数据到数据目录下的 .pre-restore-* 目录。恢复完成前请勿再次上传备份。'),
+      field('systemd / 二进制安装', systemdInput, {
+        hint: 'SSH 执行后等待服务重新启动即可。',
+        status: copyButton(systemdInput),
+      }),
+      field('Docker Compose', dockerInput, {
+        hint: '在 docker-compose.yml 所在目录执行。',
+        status: copyButton(dockerInput),
+      }),
+      created
+        ? h('p', { class: 'muted' }, `备份创建时间：${created}`)
+        : null);
+    let modal = null;
+    modal = openModal({
+      title: '重启以完成恢复',
+      body: content,
+      size: 'lg',
+      footer: button('知道了', {
+        variant: 'primary',
+        onClick: () => { if (modal) modal.close(); },
+      }),
+    });
+  }
+
+  /* ---------------- Download backup ---------------- */
+  let downloading = false;
+  const backupPassword = h('input', {
+    type: 'password',
+    class: 'input',
+    autocomplete: 'new-password',
+    maxlength: '1024',
+    placeholder: '留空则导出未加密备份',
+  });
+  const backupPasswordConfirm = h('input', {
+    type: 'password',
+    class: 'input',
+    autocomplete: 'new-password',
+    maxlength: '1024',
+    placeholder: '再次输入备份密码',
+  });
+  const backupPasswordField = field('备份密码（可选）', backupPassword, {
+    hint: '留空导出未加密备份；设置密码后导出加密备份，密码只随本次请求提交且无法找回。',
+  });
+  const backupConfirmField = field('确认备份密码', backupPasswordConfirm, {
+    hint: '再次输入相同的密码。',
+  });
+  const downloadError = h('div', { class: 'form-error', role: 'alert', hidden: true });
+  const downloadBtn = button('下载备份', {
+    variant: 'primary',
+    icon: 'download',
+  });
+
+  function showDownloadError(message) {
+    downloadError.textContent = message || '';
+    downloadError.hidden = !message;
+  }
+
+  function backupFilename(response) {
+    const disposition = response.headers.get('Content-Disposition') || '';
+    const utfMatch = /filename\*=UTF-8''([^;]+)/i.exec(disposition);
+    if (utfMatch) {
+      try { return decodeURIComponent(utfMatch[1].trim().replace(/^"|"$/g, '')); } catch (err) { /* fall through */ }
+    }
+    const plainMatch = /filename="?([^";]+)"?/i.exec(disposition);
+    if (plainMatch) return plainMatch[1].trim();
+    const now = new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    return `mote-backup-${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}.zip`;
+  }
+
+  async function downloadBackup() {
+    if (downloading) return;
+    showDownloadError('');
+    setFieldError(backupConfirmField, '');
+    const password = backupPassword.value;
+    const confirm = backupPasswordConfirm.value;
+    if (password !== confirm) {
+      const message = '两次输入的备份密码不一致。';
+      setFieldError(backupConfirmField, message);
+      showDownloadError(message);
+      backupPasswordConfirm.focus();
+      return;
+    }
+    downloading = true;
+    const encrypted = password.length > 0;
+    setButtonBusy(downloadBtn, true, '正在生成备份…');
+    try {
+      const response = await fetch('/api/admin/backup', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/zip, application/json',
+        },
+        body: JSON.stringify({ password, confirm_password: confirm }),
+      });
+      if (!response.ok) {
+        let message = `下载备份失败（HTTP ${response.status}）`;
+        try {
+          const payload = await response.json();
+          if (payload && payload.error && payload.error.message) message = payload.error.message;
+        } catch (err) { /* keep default */ }
+        throw new Error(message);
+      }
+      const blob = await response.blob();
+      const filename = backupFilename(response);
+      const url = URL.createObjectURL(blob);
+      const anchor = h('a', { href: url, download: filename, hidden: true });
+      document.body.append(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+      backupPassword.value = '';
+      backupPasswordConfirm.value = '';
+      toast(encrypted ? '加密备份已开始下载' : '备份已开始下载', 'success');
+    } catch (err) {
+      const message = err && err.message ? err.message : '下载备份失败';
+      showDownloadError(message);
+      toast(message, 'error');
+    } finally {
+      downloading = false;
+      setButtonBusy(downloadBtn, false);
+    }
+  }
+  downloadBtn.addEventListener('click', downloadBackup);
+
+  /* ---------------- Restore backup ---------------- */
+  let restoring = false;
+  const resultBox = h('div', { class: 'backup-result', role: 'status', 'aria-live': 'polite', hidden: true });
+
+  function renderResultIdle(message) {
+    resultBox.hidden = false;
+    resultBox.replaceChildren(h('div', { class: 'notice notice-info' }, svgIcon('info'), h('span', {}, message)));
+  }
+  function renderResultError(message) {
+    resultBox.hidden = false;
+    resultBox.replaceChildren(h('div', { class: 'notice notice-danger' }, svgIcon('alert-circle'),
+      h('div', {}, h('strong', {}, '恢复失败'), h('p', {}, message || '恢复备份失败，请检查文件或密码后重试。'))));
+  }
+  function renderResultSuccess(label, pending) {
+    resultBox.hidden = false;
+    resultBox.replaceChildren(h('div', { class: 'notice notice-success' }, svgIcon('check-circle'),
+      h('div', { class: 'backup-result-content' },
+        h('strong', {}, '恢复已就绪'),
+        h('p', {}, '备份已通过校验并暂存，重启 Mote 后自动恢复数据库和媒体文件。'),
+        label ? h('p', { class: 'muted small' }, `来源：${label}`) : null,
+        h('div', { class: 'form-actions' },
+          button('查看重启步骤', {
+            variant: 'primary',
+            size: 'sm',
+            icon: 'refresh',
+            onClick: () => showRestoreReadyModal(label, pending),
+          })))));
+  }
+
+  const uploadFileInput = h('input', {
+    id: 'restore-upload-file',
+    type: 'file',
+    accept: '.zip,application/zip,application/x-zip-compressed',
+    hidden: true,
+  });
+  const uploadFileName = h('span', { class: 'backup-file-name' }, '选择备份文件');
+  const uploadPickHint = h('span', { class: 'backup-pick-hint small', hidden: true }, '更换');
+  const uploadPicker = h('label', {
+    class: 'backup-file-picker backup-file-drop',
+    for: 'restore-upload-file',
+    tabindex: '0',
+  }, svgIcon('upload'), uploadFileName, uploadPickHint);
+  const uploadPassword = h('input', {
+    type: 'password',
+    class: 'input',
+    autocomplete: 'new-password',
+    maxlength: '1024',
+    placeholder: '未加密时留空',
+  });
+  const uploadPasswordField = field('备份密码（可选）', uploadPassword, {
+    hint: '仅加密备份需要填写；密码只用于本次恢复，不会保存。',
+  });
+  const uploadError = h('div', { class: 'form-error', role: 'alert', hidden: true });
+  const uploadRestoreBtn = button('上传并准备恢复', {
+    variant: 'primary',
+    icon: 'upload',
+    disabled: true,
+  });
+  let selectedFile = null;
+
+  function setUploadError(message) {
+    uploadError.textContent = message || '';
+    uploadError.hidden = !message;
+  }
+
+  uploadPicker.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    if (restoring) return;
+    event.preventDefault();
+    uploadFileInput.click();
+  });
+  uploadFileInput.addEventListener('change', () => {
+    setUploadError('');
+    const file = uploadFileInput.files && uploadFileInput.files[0];
+    if (!file) {
+      selectedFile = null;
+      uploadFileName.textContent = '选择备份文件';
+      uploadPickHint.hidden = true;
+      syncRestoreButtons();
+      return;
+    }
+    if (file.size > 8 * 1024 ** 3) {
+      selectedFile = null;
+      uploadFileInput.value = '';
+      uploadFileName.textContent = '选择备份文件';
+      uploadPickHint.hidden = true;
+      setUploadError('备份文件不能超过 8 GB。');
+      syncRestoreButtons();
+      return;
+    }
+    selectedFile = file;
+    uploadFileName.textContent = `${file.name}（${formatBytes(file.size)}）`;
+    uploadPickHint.hidden = false;
+    syncRestoreButtons();
+  });
+
+  const localSelect = h('select', { class: 'input' },
+    h('option', { value: '' }, '请选择本地备份'));
+  const localStatus = h('p', { class: 'muted small backup-local-status' }, '');
+  const localRefreshBtn = button('刷新本地备份', {
+    size: 'sm',
+    icon: 'refresh',
+    onClick: () => loadLocalBackups(true),
+  });
+  const localPassword = h('input', {
+    type: 'password',
+    class: 'input',
+    autocomplete: 'new-password',
+    maxlength: '1024',
+    placeholder: '未加密时留空',
+  });
+  const localPasswordField = field('备份密码（可选）', localPassword, {
+    hint: '仅加密的本地备份需要填写。',
+  });
+  const localError = h('div', { class: 'form-error', role: 'alert', hidden: true });
+  const localRestoreBtn = button('从本地备份恢复', {
+    variant: 'secondary',
+    icon: 'refresh',
+    disabled: true,
+  });
+  let localFiles = [];
+  let localLoaded = false;
+  let localLoading = false;
+
+  function setLocalError(message) {
+    localError.textContent = message || '';
+    localError.hidden = !message;
+  }
+
+  async function loadLocalBackups(force = false) {
+    if (localLoading || (localLoaded && !force)) return;
+    localLoading = true;
+    setLocalError('');
+    localStatus.textContent = '正在读取本地备份列表…';
+    localRefreshBtn.disabled = true;
+    try {
+      const res = await api('/api/admin/auto-backup');
+      localFiles = res && res.data && Array.isArray(res.data.files) ? res.data.files : [];
+      localSelect.replaceChildren(h('option', { value: '' },
+        localFiles.length ? '请选择本地备份' : '没有可用的本地备份'));
+      for (const file of localFiles) {
+        localSelect.append(h('option', { value: file.name },
+          `${file.name} · ${formatBytes(file.size)} · ${formatDateTime(file.created_at)}`));
+      }
+      localLoaded = true;
+      localStatus.textContent = localFiles.length
+        ? `找到 ${localFiles.length} 个本地备份文件。`
+        : '还没有本地自动备份，可在下方「自动备份」中查看计划任务状态。';
+      syncRestoreButtons();
+    } catch (err) {
+      localStatus.textContent = '';
+      setLocalError((err && err.message) || '读取本地备份列表失败');
+    } finally {
+      localLoading = false;
+      localRefreshBtn.disabled = restoring;
+    }
+  }
+  localSelect.addEventListener('change', () => {
+    setLocalError('');
+    syncRestoreButtons();
+  });
+
+  const urlInput = textInput('', {
+    placeholder: 'https://example.com/mote-backup.zip',
+    autocomplete: 'off',
+    spellcheck: 'false',
+  });
+  const urlField = field('远程备份 URL', urlInput, {
+    hint: '仅支持公网 HTTPS 地址；服务器会下载并校验，文件上限 8 GB。',
+  });
+  const urlPassword = h('input', {
+    type: 'password',
+    class: 'input',
+    autocomplete: 'new-password',
+    maxlength: '1024',
+    placeholder: '未加密时留空',
+  });
+  const urlPasswordField = field('备份密码（可选）', urlPassword, {
+    hint: '仅加密备份需要填写。',
+  });
+  const urlError = h('div', { class: 'form-error', role: 'alert', hidden: true });
+  const urlRestoreBtn = button('从远程 URL 恢复', {
+    variant: 'secondary',
+    icon: 'download',
+  });
+
+  function setUrlError(message) {
+    urlError.textContent = message || '';
+    urlError.hidden = !message;
+  }
+  urlInput.addEventListener('input', () => setUrlError(''));
+
+  const uploadPanel = h('div', { class: 'form-stack backup-source-panel' },
+    uploadPicker,
+    uploadFileInput,
+    uploadPasswordField,
+    uploadError,
+    h('div', { class: 'form-actions' }, uploadRestoreBtn));
+
+  const localPanel = h('div', { class: 'form-stack backup-source-panel', hidden: true },
+    h('div', { class: 'backup-local-row' }, localSelect, localRefreshBtn),
+    localStatus,
+    localPasswordField,
+    localError,
+    h('div', { class: 'form-actions' }, localRestoreBtn));
+
+  const urlPanel = h('div', { class: 'form-stack backup-source-panel', hidden: true },
+    urlField,
+    urlPasswordField,
+    urlError,
+    h('div', { class: 'form-actions' }, urlRestoreBtn));
+
+  const restoreButtons = new Map();
+  const restorePanels = new Map();
+  const restoreSwitch = h('div', { class: 'segmented', role: 'tablist', 'aria-label': '恢复来源' });
+  const restoreSources = [
+    ['upload', '上传备份文件', uploadPanel],
+    ['local', '本地自动备份', localPanel],
+    ['url', '远程 URL', urlPanel],
+  ];
+  function switchRestoreSource(key) {
+    for (const [k, btn] of restoreButtons) {
+      const active = k === key;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-selected', active ? 'true' : 'false');
+    }
+    for (const [k, panel] of restorePanels) panel.hidden = k !== key;
+    if (key === 'local' && !localLoaded && !localLoading) loadLocalBackups(false);
+  }
+  for (const [key, label, panel] of restoreSources) {
+    const btn = h('button', {
+      type: 'button',
+      class: 'segmented-item',
+      role: 'tab',
+      'aria-selected': key === 'upload' ? 'true' : 'false',
+      onClick: () => switchRestoreSource(key),
+    }, label);
+    restoreButtons.set(key, btn);
+    restorePanels.set(key, panel);
+    restoreSwitch.append(btn);
+  }
+
+  const restoreControls = [
+    uploadPicker, uploadFileInput, uploadPassword,
+    localSelect, localPassword, localRefreshBtn,
+    urlInput, urlPassword,
+  ];
+
+  function syncRestoreButtons() {
+    for (const control of restoreControls) {
+      if ('disabled' in control) control.disabled = restoring;
+    }
+    uploadPicker.setAttribute('aria-disabled', restoring ? 'true' : 'false');
+    uploadPicker.tabIndex = restoring ? -1 : 0;
+    localRefreshBtn.disabled = restoring || localLoading;
+    uploadRestoreBtn.disabled = restoring || !selectedFile;
+    localRestoreBtn.disabled = restoring || !localSelect.value;
+    urlRestoreBtn.disabled = restoring;
+    restoreSwitch.querySelectorAll('button').forEach((btn) => { btn.disabled = restoring; });
+  }
+
+  function resetRestorePasswords() {
+    uploadPassword.value = '';
+    localPassword.value = '';
+    urlPassword.value = '';
+  }
+
+  function validHttpsURL(raw) {
+    try {
+      const parsed = new URL(raw);
+      return parsed.protocol === 'https:' && Boolean(parsed.hostname);
+    } catch (err) {
+      return false;
+    }
+  }
+
+  async function runRestore({ label, confirmMessage, progressMessage, request }) {
+    if (restoring) return;
+    const ok = await confirmDialog({
+      title: '确认恢复备份？',
+      message: confirmMessage,
+      confirmText: '开始恢复',
+      danger: true,
+    });
+    if (!ok) return;
+    restoring = true;
+    syncRestoreButtons();
+    renderResultIdle(progressMessage);
+    try {
+      const result = await request();
+      const data = result && result.data ? result.data : {};
+      const pending = data.pending || null;
+      updatePendingNotice(pending);
+      resetRestorePasswords();
+      renderResultSuccess(label, pending);
+      toast('备份已上传，重启服务后生效', 'success');
+      showRestoreReadyModal(label, pending);
+    } catch (err) {
+      const message = (err && err.message) || '恢复备份失败，请稍后重试';
+      renderResultError(message);
+      toast(message, 'error');
+    } finally {
+      restoring = false;
+      syncRestoreButtons();
+    }
+  }
+
+  uploadRestoreBtn.addEventListener('click', async () => {
+    setUploadError('');
+    const file = selectedFile;
+    if (!file) {
+      setUploadError('请先选择备份文件。');
+      return;
+    }
+    const password = uploadPassword.value;
+    await runRestore({
+      label: file.name,
+      confirmMessage: '将上传所选备份文件并覆盖当前数据库和媒体文件（当前数据会保留在数据目录下的 .pre-restore-* 目录）。重启 Mote 后生效。',
+      progressMessage: '正在上传备份并校验，请勿关闭页面…',
+      request: () => {
+        const form = new FormData();
+        form.append('file', file);
+        if (password) form.append('password', password);
+        return api('/api/admin/restore', { method: 'POST', body: form });
+      },
+    });
+  });
+
+  localRestoreBtn.addEventListener('click', async () => {
+    setLocalError('');
+    const name = localSelect.value;
+    if (!name) {
+      setLocalError('请先选择本地备份。');
+      return;
+    }
+    const password = localPassword.value;
+    await runRestore({
+      label: name,
+      confirmMessage: '将使用所选本地备份覆盖当前数据库和媒体文件（当前数据会保留在数据目录下的 .pre-restore-* 目录）。重启 Mote 后生效。',
+      progressMessage: '正在读取本地备份并校验…',
+      request: () => {
+        const body = { name };
+        if (password) body.password = password;
+        return api('/api/admin/restore/local', { method: 'POST', body });
+      },
+    });
+  });
+
+  urlRestoreBtn.addEventListener('click', async () => {
+    setUrlError('');
+    const raw = urlInput.value.trim();
+    if (!raw) {
+      setUrlError('请输入远程备份 URL。');
+      urlInput.focus();
+      return;
+    }
+    if (!validHttpsURL(raw)) {
+      setUrlError('远程备份 URL 必须是有效的 HTTPS 地址（以 https:// 开头）。');
+      setFieldError(urlField, '仅支持公网 HTTPS 地址。');
+      urlInput.focus();
+      return;
+    }
+    setFieldError(urlField, '');
+    const password = urlPassword.value;
+    await runRestore({
+      label: raw,
+      confirmMessage: '服务器将从填写的远程 URL 下载备份，并覆盖当前数据库和媒体文件（当前数据会保留在数据目录下的 .pre-restore-* 目录）。重启 Mote 后生效。',
+      progressMessage: '服务器正在下载远程备份并校验，可能需要较长时间，请勿关闭页面…',
+      request: () => {
+        const body = { url: raw };
+        if (password) body.password = password;
+        return api('/api/admin/restore/url', { method: 'POST', body });
+      },
+    });
+  });
+
+  syncRestoreButtons();
+
+  const card = sectionCard('备份与恢复', {
+    description: '导出数据库与媒体文件，或从备份压缩包恢复。',
+    className: 'card-span-2',
+    body: h('div', { class: 'form-stack backup-card' },
+      pendingNotice,
+      h('section', { class: 'backup-section' },
+        h('h3', { class: 'form-section-title' }, '下载备份'),
+        h('p', { class: 'muted backup-note' },
+          '包含数据库和 uploads 媒体文件，不包含配置文件、主题目录和可执行文件。'),
+        h('div', { class: 'form-grid' }, backupPasswordField, backupConfirmField),
+        downloadError,
+        h('div', { class: 'form-actions' }, downloadBtn)),
+      h('section', { class: 'backup-section' },
+        h('h3', { class: 'form-section-title' }, '恢复备份'),
+        h('div', { class: 'notice notice-warning' }, svgIcon('info'),
+          h('span', {}, '恢复会覆盖当前数据库和媒体文件，重启 Mote 后生效；当前数据会先保留在数据目录下的 .pre-restore-*。压缩包上限 8 GB。')),
+        restoreSwitch,
+        h('div', { class: 'backup-source-panels' }, uploadPanel, localPanel, urlPanel),
+        resultBox)),
+  });
+  return card;
+}
+
 export async function settingsPage({ ctx, query }) {
   const demo = demoExperience();
   const res = await api('/api/admin/settings');
@@ -759,10 +1681,10 @@ export async function settingsPage({ ctx, query }) {
 
   const titleInput = textInput(site.title || '', { maxlength: '80', required: true });
   const descInput = h('textarea', { class: 'input', rows: 3, maxlength: '500' }, site.description || '');
-  const logoInput = textInput(site.logo || '', { placeholder: 'https://example.com/logo.png 或 /logo.svg' });
-  const logoField = field('Logo URL', logoInput, { hint: '必须是以 http(s) 开头的地址或站内 / 路径；留空则使用站点名首字符。' });
+  const logoInput = textInput(site.logo || '', { placeholder: 'https://example.com/logo.png 或 /media/logo.png' });
+  const logoField = field('Logo URL', logoInput, { hint: '必须是以 http(s) 开头的地址或站内 / 路径（媒体库路径如 /media/logo.png）；留空则使用站点名首字符。' });
   const faviconInput = textInput(site.favicon || '', { placeholder: '留空使用默认图标，或 /media/icon.webp' });
-  const faviconField = field('Favicon URL', faviconInput, { hint: '方形图片地址（支持 JPG/PNG/GIF/WebP，会自动生成 PNG/ICO）；留空使用默认图标。' });
+  const faviconField = field('Favicon URL', faviconInput, { hint: '方形图片地址（支持 JPG/PNG/GIF/WebP，会自动生成 PNG/ICO）；支持媒体库图片地址（如 /media/icon.webp）；留空使用默认图标。' });
   const languageSelect = h('select', { class: 'input' },
     option('zh-CN', '简体中文', (site.language || 'zh-CN') === 'zh-CN'),
     option('en', 'English', site.language === 'en'));
@@ -791,6 +1713,9 @@ export async function settingsPage({ ctx, query }) {
   const momentsCommentsEnabled = checkboxField('启用瞬间评论', Boolean(site.moments_comments_enabled), {
     hint: '独立于「启用文章评论」。关闭后瞬间下方不显示评论按钮，访客无法提交瞬间评论。',
   });
+  const newsletterFormEnabled = checkboxField('启用页脚邮件订阅表单', Boolean(site.newsletter_form_enabled), {
+    hint: '在公开站点页脚显示邮件订阅表单（double opt-in）。需先配置 SMTP 与站点域名；默认关闭。外部主题也可直接调用公开订阅 API。',
+  });
   const commentsModeration = checkboxField('新评论需要审核', Boolean(site.comments_moderation), {
     hint: '开启后新评论默认为待审核状态。',
   });
@@ -812,6 +1737,44 @@ export async function settingsPage({ ctx, query }) {
     spellcheck: 'false',
     placeholder: 'admin\nwebmaster\n管理员',
   }, site.blocked_nicknames || '');
+  const intSetting = (value, fallback) => {
+    const raw = String(value ?? '').trim();
+    return /^\d+$/.test(raw) ? Number(raw) : fallback;
+  };
+  const readIntegerInput = (input) => {
+    const raw = String(input.value ?? '').trim();
+    return /^\d+$/.test(raw) ? Number(raw) : NaN;
+  };
+  const commentMinSecondsInput = h('input', {
+    class: 'input', type: 'number', min: '0', max: '60', step: '1', inputmode: 'numeric',
+    value: String(intSetting(site.comment_min_seconds, 2)),
+  });
+  const commentRateLimitInput = h('input', {
+    class: 'input', type: 'number', min: '1', max: '600', step: '1', inputmode: 'numeric',
+    value: String(intSetting(site.comment_rate_limit, 20)),
+  });
+  const commentRateBurstInput = h('input', {
+    class: 'input', type: 'number', min: '1', max: '100', step: '1', inputmode: 'numeric',
+    value: String(intSetting(site.comment_rate_burst, 5)),
+  });
+  const commentMaxLinksInput = h('input', {
+    class: 'input', type: 'number', min: '0', max: '20', step: '1', inputmode: 'numeric',
+    value: String(intSetting(site.comment_max_links, 2)),
+  });
+  const commentKeywordsInput = h('textarea', {
+    class: 'input', rows: 4, spellcheck: 'false',
+    placeholder: '每行一个关键词；正则请以 re: 开头，例如：\nre:https?://spam\\.example',
+  }, site.comment_keywords || '');
+  const linkCheckEnabled = checkboxField('启用定时链接检查', site.link_check_enabled !== false, {
+    hint: '定时扫描公开文章与页面中的站内链接；默认开启。',
+  });
+  const linkCheckExternal = checkboxField('检查外部链接', Boolean(site.link_check_external), {
+    hint: '开启后会检测 http(s) 外链（最多 80 个）；默认关闭，避免对第三方站点产生额外请求。',
+  });
+  const linkCheckIntervalInput = h('input', {
+    class: 'input', type: 'number', min: '1', max: '168', step: '1', inputmode: 'numeric',
+    value: String(intSetting(site.link_check_interval_hours, 24)),
+  });
   const slugStrategy = h('select', { class: 'input' },
     option('title', '标题别名（默认）', (site.slug_strategy || 'title') === 'title'),
     option('date', '日期 + 标题', site.slug_strategy === 'date'),
@@ -821,6 +1784,22 @@ export async function settingsPage({ ctx, query }) {
     placeholder: '每行一个 IP，例如：\n203.0.113.7\n198.51.100.0/24',
   }, site.blocked_ips || '');
   const timezone = timezoneField(site.timezone);
+  const retentionRaw = site.recycle_retention_days;
+  const retentionValue = Number.isInteger(Number(retentionRaw)) && retentionRaw !== '' && retentionRaw !== null && retentionRaw !== undefined
+    ? Number(retentionRaw)
+    : 30;
+  const recycleRetentionInput = h('input', {
+    class: 'input',
+    type: 'number',
+    min: '0',
+    max: '3650',
+    step: '1',
+    inputmode: 'numeric',
+    value: String(retentionValue),
+  });
+  const recycleRetentionField = field('回收站保留天数', recycleRetentionInput, {
+    hint: '已删除内容在回收站中保留的天数；0 表示不自动清理。默认 30 天，最长 3650 天。',
+  });
 
   /* SEO and indexing. Empty values fall back to the site title/description so
      an existing instance keeps working without configuring anything. */
@@ -936,9 +1915,18 @@ export async function settingsPage({ ctx, query }) {
       cors_origins: corsInput.value.trim(),
       comments_enabled: commentsEnabled.control.checked,
       moments_comments_enabled: momentsCommentsEnabled.control.checked,
+      newsletter_form_enabled: newsletterFormEnabled.control.checked,
       comments_moderation: commentsModeration.control.checked,
       comments_captcha: captchaEnabled.control.checked,
       comments_captcha_type: captchaType.value,
+      comment_min_seconds: Number(commentMinSecondsInput.value),
+      comment_keywords: commentKeywordsInput.value.trim(),
+      comment_max_links: Number(commentMaxLinksInput.value),
+      comment_rate_limit: Number(commentRateLimitInput.value),
+      comment_rate_burst: Number(commentRateBurstInput.value),
+      link_check_enabled: linkCheckEnabled.control.checked,
+      link_check_external: linkCheckExternal.control.checked,
+      link_check_interval_hours: Number(linkCheckIntervalInput.value),
       owner_nickname: ownerNicknameInput.value.trim(),
       blocked_nicknames: blockedNicknamesInput.value,
       posts_per_page: Number(site.posts_per_page) || 10,
@@ -946,6 +1934,7 @@ export async function settingsPage({ ctx, query }) {
       category_per_page: Number(site.category_per_page) || 10,
       tag_per_page: Number(site.tag_per_page) || 10,
       slug_strategy: slugStrategy.value,
+      recycle_retention_days: Number(recycleRetentionInput.value),
       default_cover: Boolean(site.default_cover),
       hero_enabled: Boolean(site.hero_enabled),
       timezone: timezone.input.value.trim(),
@@ -1026,6 +2015,31 @@ export async function settingsPage({ ctx, query }) {
     if (!timezone.input.value.trim()) {
       timezone.input.focus();
       return '请填写时区，例如 Asia/Shanghai。';
+    }
+    const retentionRaw = recycleRetentionInput.value.trim();
+    const retentionNumber = Number(retentionRaw);
+    if (retentionRaw === '' || !/^\d+$/.test(retentionRaw) || !Number.isInteger(retentionNumber)
+      || retentionNumber < 0 || retentionNumber > 3650) {
+      setFieldError(recycleRetentionField, '请输入 0 到 3650 之间的整数天；0 表示不自动清理。');
+      recycleRetentionInput.focus();
+      return '回收站保留天数必须是 0 到 3650 之间的整数。';
+    }
+    setFieldError(recycleRetentionField, '');
+    const integerRules = [
+      [commentMinSecondsInput, '评论最短填写时间', 0, 60],
+      [commentRateLimitInput, '评论频率上限', 1, 600],
+      [commentRateBurstInput, '评论突发额度', 1, 100],
+      [commentMaxLinksInput, '单条评论最多链接数', 0, 20],
+      [linkCheckIntervalInput, '链接检查间隔', 1, 168],
+    ];
+    for (const [input, label, min, max] of integerRules) {
+      const value = readIntegerInput(input);
+      if (!Number.isInteger(value) || value < min || value > max) {
+        setFieldError(fieldFor(input), `${label}需为 ${min}–${max} 的整数。`);
+        input.focus();
+        return `${label}格式不正确。`;
+      }
+      setFieldError(fieldFor(input), '');
     }
     if (seoCanonicalInput.value.trim() && !isHttpUrl(seoCanonicalInput.value.trim())) {
       setFieldError(seoCanonicalField, '请输入完整的 http(s) 地址。');
@@ -1115,8 +2129,10 @@ export async function settingsPage({ ctx, query }) {
     h('div', { class: 'form-grid' }, logoField, faviconField),
     field('首选语言', languageSelect, { hint: '用于公开界面的默认语言。' }),
     privateField,
+    newsletterFormEnabled,
     siteURLField,
     timezone.wrap,
+    recycleRetentionField,
     field('CORS 允许来源', corsInput, { hint: '多个来源用逗号分隔；同源部署通常留空，仅跨域调用 API 时需要。' }),
     field('统计代码', analyticsInput, { hint: '原样注入到公开页面，请只粘贴可信代码。' }),
   ], '基本设置已保存');
@@ -1144,7 +2160,7 @@ export async function settingsPage({ ctx, query }) {
     }),
   ], '数据统计设置已保存');
 
-  const commentsForm = siteFormCard('评论设置', '审核策略、站长身份与访客验证。', [
+  const commentsForm = siteFormCard('评论设置', '审核策略、站长身份、访客验证与反垃圾规则。', [
     commentsEnabled,
     commentsModeration,
     momentsCommentsEnabled,
@@ -1158,7 +2174,125 @@ export async function settingsPage({ ctx, query }) {
     field('屏蔽昵称', blockedNicknamesInput, {
       hint: '每行一个，不区分大小写；访客使用这些昵称留言会被拒绝。',
     }),
+    h('h3', { class: 'form-section-title' }, '反垃圾与频率限制'),
+    field('评论最短填写时间（秒）', commentMinSecondsInput, {
+      hint: '0–60 秒，默认 2 秒；访客打开表单后过快提交会被拒绝，0 表示关闭。',
+    }),
+    h('div', { class: 'form-grid' },
+      field('评论频率上限（条/分钟/IP）', commentRateLimitInput, {
+        hint: '1–600，默认 20；同一 IP 每分钟最多提交的评论数。',
+      }),
+      field('评论突发额度', commentRateBurstInput, {
+        hint: '1–100，默认 5；短时间连续提交允许的突发次数。',
+      })),
+    field('单条评论最多链接数', commentMaxLinksInput, {
+      hint: '0–20，默认 2；超过将拒绝提交，0 表示不限制链接数量。',
+    }),
+    field('屏蔽关键词与正则', commentKeywordsInput, {
+      hint: '每行一个关键词（不区分大小写）；以 re: 开头按正则匹配，例如 re:https?://spam\\.example。',
+    }),
   ], '评论设置已保存');
+
+  const linkCheckForm = siteFormCard('链接检查设置', '定时扫描公开文章与页面中的失效链接。外链检查默认关闭。', [
+    linkCheckEnabled,
+    linkCheckExternal,
+    field('检查间隔（小时）', linkCheckIntervalInput, {
+      hint: '1–168 小时，默认 24 小时；保存设置后下一次定时检查按新间隔执行。',
+    }),
+  ], '链接检查设置已保存');
+
+  const linkCheckSummary = h('p', { class: 'muted small linkcheck-summary' }, '打开「链接检查」标签时读取检查状态。');
+  const linkCheckNotice = h('div', { class: 'notice', hidden: true, role: 'status' });
+  const linkCheckError = h('div', { class: 'form-error', role: 'alert', hidden: true });
+  const linkCheckBody = h('div', { class: 'linkcheck-results' }, loadingState('正在准备链接检查…'));
+  const linkCheckRunBtn = button('立即检查', {
+    variant: 'primary', icon: 'refresh', type: 'button', disabled: true,
+  });
+  let linkCheckLoading = false;
+  let linkCheckHasData = false;
+
+  function renderLinkChecks(items, meta = {}) {
+    const lastRun = Number(meta.last_run) > 0 ? formatDateTime(Number(meta.last_run)) : '尚未运行';
+    linkCheckSummary.textContent = `定时检查：${meta.enabled ? '已开启' : '已关闭'} · 外链检查：${meta.external ? '已开启' : '已关闭（仅检查站内链接）'} · 检查间隔：${formatNumber(meta.interval_hours || 24)} 小时 · 上次检查：${lastRun}`;
+    if (!items.length) {
+      linkCheckBody.replaceChildren(emptyState({
+        icon: 'link',
+        title: '暂无检查结果',
+        description: meta.enabled ? '可点击右上角「立即检查」，或等待下一次定时检查。' : '启用定时检查后会自动运行，也可以手动立即检查。',
+      }));
+      return;
+    }
+    const table = h('table', { class: 'data-table linkcheck-table' },
+      h('thead', {}, h('tr', {},
+        h('th', { scope: 'col' }, '类型'),
+        h('th', { scope: 'col' }, '链接'),
+        h('th', { scope: 'col' }, '结果'),
+        h('th', { scope: 'col', class: 'num' }, '状态码'),
+        h('th', { scope: 'col' }, '说明'),
+        h('th', { scope: 'col' }, '检查时间'))),
+      h('tbody', {}, items.map((item) => h('tr', {},
+        h('td', {}, item.target_type === 'external' ? '外链' : '站内'),
+        h('td', {}, h('code', { class: 'mono linkcheck-url', title: item.url || '' }, item.url || '—')),
+        h('td', {}, h('span', { class: `badge ${item.status === 'broken' ? 'badge-spam' : 'badge-approved'}` }, item.status === 'broken' ? '失效' : '正常')),
+        h('td', { class: 'num' }, item.status_code ? String(item.status_code) : '—'),
+        h('td', {}, item.error || '—'),
+        h('td', { class: 'nowrap muted' }, formatDateTime(item.checked_at))))));
+    labelTable(table);
+    linkCheckBody.replaceChildren(h('div', { class: 'table-wrap' }, table));
+  }
+
+  async function loadLinkChecks() {
+    if (linkCheckLoading) return;
+    linkCheckLoading = true;
+    linkCheckRunBtn.disabled = true;
+    linkCheckError.hidden = true;
+    try {
+      const res = await api('/api/admin/link-checks');
+      linkCheckHasData = true;
+      renderLinkChecks(Array.isArray(res.data) ? res.data : [], res.meta || {});
+    } catch (err) {
+      linkCheckHasData = false;
+      linkCheckError.textContent = err.message;
+      linkCheckError.hidden = false;
+      linkCheckBody.replaceChildren(errorState(err, loadLinkChecks));
+    } finally {
+      linkCheckLoading = false;
+      linkCheckRunBtn.disabled = demo || !linkCheckHasData;
+    }
+  }
+
+  linkCheckRunBtn.addEventListener('click', async () => {
+    if (demo) return;
+    linkCheckError.hidden = true;
+    linkCheckNotice.hidden = true;
+    setButtonBusy(linkCheckRunBtn, true, '检查中…');
+    try {
+      const res = await api('/api/admin/link-checks/run', { method: 'POST' });
+      linkCheckHasData = true;
+      renderLinkChecks(Array.isArray(res.data) ? res.data : [], res.meta || {});
+      const meta = res.meta || {};
+      const broken = Number(meta.broken) || 0;
+      linkCheckNotice.textContent = `检查完成：共 ${formatNumber(Number(meta.total) || 0)} 个链接，其中 ${formatNumber(broken)} 个失效。`;
+      linkCheckNotice.classList.toggle('notice-warning', broken > 0);
+      linkCheckNotice.hidden = false;
+      toast('链接检查完成', 'success');
+    } catch (err) {
+      linkCheckError.textContent = err.message;
+      linkCheckError.hidden = false;
+      toast(err.message, 'error');
+    } finally {
+      setButtonBusy(linkCheckRunBtn, false);
+      linkCheckRunBtn.disabled = demo || !linkCheckHasData;
+    }
+  });
+
+  const linkChecksPanel = h('div', { class: 'settings-tab-panel', hidden: true },
+    linkCheckForm,
+    sectionCard('链接检查结果', {
+      description: '检查文章和页面中的站内链接；开启外链检查后会额外检测被引用的外部地址。',
+      actions: linkCheckRunBtn,
+      body: h('div', { class: 'form-stack' }, linkCheckSummary, linkCheckNotice, linkCheckError, linkCheckBody),
+    }));
 
   const seoForm = siteFormCard('SEO 与索引', '搜索引擎、社交分享和站点验证。未填写的项目会自动回退到站点标题、描述和 Logo。', [
     h('h3', { class: 'form-section-title' }, '基础 SEO'),
@@ -1185,8 +2319,17 @@ export async function settingsPage({ ctx, query }) {
   const generalPanel = h('div', { class: 'settings-tab-panel' }, basicForm);
   const postsPanel = h('div', { class: 'settings-tab-panel', hidden: true }, postsForm);
   const commentsPanel = h('div', { class: 'settings-tab-panel', hidden: true }, commentsForm);
-  const seoPanel = h('div', { class: 'settings-tab-panel', hidden: true }, seoForm);
+  const moduleOn = (id) => {
+    const modules = state.me && state.me.modules;
+    return !modules || modules[id] !== false;
+  };
+  const seoChildren = [seoForm];
+  if (!demo && moduleOn('indexnow')) seoChildren.push(indexNowSettingsPanel());
+  const seoPanel = h('div', { class: 'settings-tab-panel', hidden: true }, ...seoChildren);
   const statsPanel = h('div', { class: 'settings-tab-panel', hidden: true }, statsForm);
+  const redirectsApi = createRedirectsPanel({ readOnly: demo });
+  const redirectsPanel = h('div', { class: 'settings-tab-panel', hidden: true }, redirectsApi.el);
+  const transferPanelEl = h('div', { class: 'settings-tab-panel', hidden: true }, transferPanel());
 
   /* Comment notifications */
   let notification = {};
@@ -1355,7 +2498,7 @@ export async function settingsPage({ ctx, query }) {
   const templateStateText = h('span', { class: 'muted small' }, '');
   const templateError = h('div', { class: 'form-error', role: 'alert', hidden: true });
   const templateEmailFrame = h('iframe', {
-    class: 'template-email-preview', title: '邮件实时预览', sandbox: '',
+    class: 'template-email-preview', title: '邮件实时预览', sandbox: 'allow-same-origin',
   });
   const barkPreviewTitle = h('strong', {}, '推送标题');
   const barkPreviewBody = h('p', {}, '推送正文');
@@ -1566,6 +2709,7 @@ export async function settingsPage({ ctx, query }) {
     className: 'notification-template-card',
   });
   notifyPanel.append(templateCard);
+  if (!demo && moduleOn('webhooks')) notifyPanel.append(webhookSettingsPanel());
 
   if (templateScenes.length) {
     const activeScene = templateScenes.find((item) => item.scene === currentScene);
@@ -2492,120 +3636,6 @@ export async function settingsPage({ ctx, query }) {
     body: h('div', { class: 'system-info' }, info, links),
   }));
 
-  const pendingNotice = h('div', {
-    class: 'notice notice-warning',
-    hidden: !system.restore_pending,
-  }, svgIcon('clock'), h('span', {},
-    system.restore_pending
-      ? `已上传备份（${formatDateTime(system.restore_pending_at)}），重启 Mote 后自动恢复。`
-      : ''));
-
-  const backupFileInput = h('input', {
-    type: 'file',
-    accept: '.zip,application/zip,application/x-zip-compressed',
-    hidden: true,
-  });
-
-  const downloadBackupLink = linkButton('下载备份', '/api/admin/backup', {
-    variant: 'primary',
-    icon: 'download',
-  });
-  downloadBackupLink.addEventListener('click', () => {
-    toast('正在生成备份，文件较大时请耐心等待。', 'info');
-  });
-
-  const restoreButton = button('上传备份并恢复', {
-    icon: 'upload',
-    onClick: () => backupFileInput.click(),
-  });
-
-  function showRestoreReadyModal(file, pending) {
-    const systemdCommand = 'systemctl restart mote';
-    const dockerCommand = 'docker compose restart';
-    const systemdInput = h('input', {
-      class: 'input mono',
-      type: 'text',
-      readonly: true,
-      value: systemdCommand,
-    });
-    const dockerInput = h('input', {
-      class: 'input mono',
-      type: 'text',
-      readonly: true,
-      value: dockerCommand,
-    });
-    const copyButton = (input, label) => button(label, {
-      size: 'sm',
-      icon: 'copy',
-      onClick: async () => {
-        const ok = await copyText(input.value);
-        toast(ok ? '命令已复制' : '复制失败，请手动选择', ok ? 'success' : 'error');
-      },
-    });
-    const content = h('div', { class: 'form-stack' },
-      h('div', { class: 'notice notice-success' }, svgIcon('check-circle'),
-        h('span', {}, `备份 ${file.name} 已通过校验并暂存。重启服务后自动恢复数据库和媒体文件。`)),
-      h('p', { class: 'muted' },
-        '恢复前会保留当前数据到数据目录下的 .pre-restore-* 目录。恢复完成前请勿再次上传备份。'),
-      field('systemd / 二进制安装', systemdInput, {
-        hint: 'SSH 执行后等待服务重新启动即可。',
-        status: copyButton(systemdInput, '复制命令'),
-      }),
-      field('Docker Compose', dockerInput, {
-        hint: '在 docker-compose.yml 所在目录执行。',
-        status: copyButton(dockerInput, '复制命令'),
-      }),
-      pending && pending.created_at
-        ? h('p', { class: 'muted' }, `备份创建时间：${formatDateTime(Math.floor(new Date(pending.created_at).getTime() / 1000))}`)
-        : null);
-    let modal = null;
-    modal = openModal({
-      title: '重启以完成恢复',
-      body: content,
-      size: 'lg',
-      footer: button('知道了', {
-        variant: 'primary',
-        onClick: () => { if (modal) modal.close(); },
-      }),
-    });
-  }
-
-  backupFileInput.addEventListener('change', async () => {
-    const file = backupFileInput.files && backupFileInput.files[0];
-    backupFileInput.value = '';
-    if (!file) return;
-    if (file.size > 8 * 1024 ** 3) {
-      toast('备份文件不能超过 8 GB', 'error');
-      return;
-    }
-    const ok = await confirmDialog({
-      title: '确认恢复备份？',
-      message: `将上传 ${file.name}。重启后它会覆盖当前数据库和媒体文件（当前数据会保留在数据目录下的 .pre-restore-*）。`,
-      confirmText: '上传并准备恢复',
-      danger: true,
-    });
-    if (!ok) return;
-    const form = new FormData();
-    form.append('file', file);
-    setButtonBusy(restoreButton, true, '正在上传…');
-    try {
-      const result = await api('/api/admin/restore', { method: 'POST', body: form });
-      const pending = result.data && result.data.pending;
-      if (pending && pending.created_at) {
-        const seconds = Math.floor(new Date(pending.created_at).getTime() / 1000);
-        pendingNotice.hidden = false;
-        pendingNotice.replaceChildren(svgIcon('clock'), h('span', {},
-          `已上传备份（${formatDateTime(seconds)}），重启 Mote 后自动恢复。`));
-      }
-      toast('备份已上传，重启服务后生效', 'success');
-      showRestoreReadyModal(file, pending);
-    } catch (err) {
-      toast(err.message, 'error');
-    } finally {
-      setButtonBusy(restoreButton, false);
-    }
-  });
-
   if (!demo) {
     if (system.update_enabled === false) {
       systemGrid.append(sectionCard('版本与更新', {
@@ -2617,17 +3647,7 @@ export async function settingsPage({ ctx, query }) {
       systemGrid.append(updatePanel(undefined));
     }
 
-    systemGrid.append(sectionCard('备份与恢复', {
-      description: '导出数据库与媒体文件，或从备份压缩包恢复。',
-      className: 'card-span-2',
-      body: h('div', { class: 'form-stack' },
-        pendingNotice,
-        h('p', { class: 'muted' },
-          '备份包含数据库和 uploads 媒体文件，不包含 config.json、主题目录和可执行文件。恢复使用上传的压缩包，重启后生效。'),
-        h('div', { class: 'form-actions' }, downloadBackupLink, restoreButton, backupFileInput),
-        h('p', { class: 'muted' },
-          '重启恢复时服务会短暂停止；上传后请尽快重启 Mote，不要重复上传。压缩包上限 8 GB。')),
-    }));
+    systemGrid.append(buildBackupRestoreCard(system));
   }
 
   systemGrid.append(autoBackupPanel({ demo }));
@@ -2643,11 +3663,16 @@ export async function settingsPage({ ctx, query }) {
     { key: 'posts', label: '文章设置', panel: postsPanel },
     { key: 'comments', label: '评论设置', panel: commentsPanel },
     { key: 'seo', label: 'SEO 设置', panel: seoPanel },
+    { key: 'redirects', label: '跳转管理', panel: redirectsPanel, onActivate: () => redirectsApi.load() },
+    { key: 'linkchecks', label: '链接检查', panel: linkChecksPanel, onActivate: () => loadLinkChecks() },
     { key: 'stats', label: '数据统计', panel: statsPanel },
     { key: 'security', label: '安全设置', panel: securityPanel },
     { key: 'notify', label: '通知设置', panel: notifyPanel },
     { key: 'system', label: '系统', panel: systemPanel },
   ];
+  if (!demo) {
+    allTabItems.push({ key: 'transfer', label: '导入导出', panel: transferPanelEl });
+  }
   const tabItems = demo ? allTabItems.filter((item) => item.key !== 'notify') : allTabItems;
   const tabBar = h('div', { class: 'settings-tabs', role: 'tablist', 'aria-label': '设置分类' });
   const tabPanels = h('div', { class: 'settings-tab-panels' });
@@ -2664,6 +3689,9 @@ export async function settingsPage({ ctx, query }) {
       btn.tabIndex = i === index ? 0 : -1;
     });
     tabItems.forEach((item, i) => { item.panel.hidden = i !== index; });
+    if (tabItems[index] && typeof tabItems[index].onActivate === 'function') {
+      tabItems[index].onActivate();
+    }
     if (syncHash) {
       const nextHash = settingsTabHash(tabItems[index].key);
       if (location.hash !== nextHash) history.replaceState(null, '', nextHash);

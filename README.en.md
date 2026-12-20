@@ -429,7 +429,7 @@ Default layout:
 data/
 ├── config.json     # setup state, database config, active/retired admin entries
 ├── mote.db         # SQLite (absent in MySQL mode)
-├── uploads/        # media files, served at /media/
+├── uploads/        # media files (all groups share the flat directory), served at /media/<filename>
 └── themes/         # fallback when MOTE_THEMES_DIR or binary themes/ is not used
 ```
 

@@ -311,7 +311,7 @@ func TestAPIKeyKindMigrationClearsLegacyCredentials(t *testing.T) {
 	if _, err := raw.ExecContext(ctx, `ALTER TABLE api_keys DROP COLUMN kind`); err != nil {
 		t.Fatalf("drop kind column: %v", err)
 	}
-	if _, err := raw.ExecContext(ctx, `DELETE FROM schema_migrations WHERE version = 9`); err != nil {
+	if _, err := raw.ExecContext(ctx, `DELETE FROM schema_migrations WHERE version >= 9`); err != nil {
 		t.Fatalf("unrecord migration 9: %v", err)
 	}
 	if err := raw.Close(); err != nil {

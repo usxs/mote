@@ -684,6 +684,9 @@ func TestAdminConsoleDefaultPath(t *testing.T) {
 	if strings.Contains(body, "__MOTE_ADMIN_PATH__") {
 		t.Error("admin index still contains the path placeholder")
 	}
+	if csp := getPath(t, srv, "/admin").Header().Get("Content-Security-Policy"); !strings.Contains(csp, "img-src 'self' data: blob: https:") {
+		t.Errorf("admin CSP must allow blob: previews, got %q", csp)
+	}
 	setup := getPath(t, srv, "/setup")
 	if setup.Code != http.StatusOK {
 		t.Fatalf("/setup = %d, want 200", setup.Code)

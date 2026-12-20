@@ -265,10 +265,10 @@ func (s *Store) Stats(ctx context.Context) (Stats, error) {
 		query string
 		dst   *int64
 	}{
-		{`SELECT COUNT(*) FROM posts WHERE status = 'published'`, &st.Posts},
-		{`SELECT COUNT(*) FROM posts WHERE status = 'draft'`, &st.Drafts},
-		{`SELECT COUNT(*) FROM moments`, &st.Moments},
-		{`SELECT COUNT(*) FROM pages`, &st.Pages},
+		{`SELECT COUNT(*) FROM posts WHERE deleted_at = 0 AND status = 'published'`, &st.Posts},
+		{`SELECT COUNT(*) FROM posts WHERE deleted_at = 0 AND status = 'draft'`, &st.Drafts},
+		{`SELECT COUNT(*) FROM moments WHERE deleted_at = 0`, &st.Moments},
+		{`SELECT COUNT(*) FROM pages WHERE deleted_at = 0`, &st.Pages},
 		{`SELECT COUNT(*) FROM categories`, &st.Categories},
 		{`SELECT COUNT(*) FROM tags`, &st.Tags},
 		{`SELECT COUNT(*) FROM nav_groups`, &st.NavGroups},

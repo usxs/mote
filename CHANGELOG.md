@@ -4,9 +4,69 @@ All notable changes to Mote are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project aims
 to use [Semantic Versioning](https://semver.org/).
 
-The latest release is **v0.9.15**. An English mirror is maintained in
+The latest release is **v1.0.0**. An English mirror is maintained in
 [CHANGELOG.en.md](CHANGELOG.en.md); both files are used to build bilingual
 GitHub Release notes.
+
+## [1.0.0] - 2026-12-21
+
+> 🎉 **恭喜 Mote 发布正式版 V1.0.0！** 感谢一路以来的使用、反馈与陪伴，Mote 正式迈入 1.0。
+
+### 1.0.0 亮点
+
+- **更踏实的内容管理**：媒体分组、加密备份、回收站与 301 跳转、文章/页面修订历史与本地草稿、内容导出/导入（支持 Mote 与 WordPress WXR）。
+- **更完整的站点能力**：专题与相关文章、媒体 ALT 与失效链接检查、评论反垃圾增强、Webhook 通知、IndexNow、Newsletter 双确认订阅与群发。
+- **更细致的体验打磨**：模块管理可独立开关、统一品牌化邮件外壳、后台上传/登录/邮件 Logo 修复、前台回到顶部按钮与标签多选反选、示例站点名统一为「您的网站名」。
+
+### Added
+
+- 媒体库新增自定义分组：支持自动生成或手动填写标准 UUID（创建后不可修改），默认分组 UUID 固定为 `default`，可重命名但不可删除；媒体公开路径保持稳定的平铺 `/media/<文件名>`，分组仅用于后台归类管理。
+- 后台媒体库新增分组侧栏、新建/重命名/删除分组、按分组筛选与上传、搜索与分页保持当前分组，以及多选图片批量移动到目标分组。
+- 所有后台上传入口增加分组选择（默认选中默认分组）：媒体库上传到当前分组，文章/瞬间编辑器图片上传面板可选择目标分组。
+- 新增 `GET/POST /api/admin/media/groups`、`PUT/DELETE /api/admin/media/groups/{id}`、`POST /api/admin/media/move`；上传接口支持 `group_id`，列表接口支持 `group_id` 筛选且省略时保持旧客户端查出全部媒体的兼容行为。
+- 备份下载支持可选密码加密：采用 `scrypt` 派生密钥与分块 AES-256-GCM 流式加密并校验完整性，旧版未加密 zip 保持兼容；密码仅在请求体中传输，不写入磁盘、数据库或日志。恢复支持上传 zip、已有本地/自动备份列表和远程 HTTPS URL；远程恢复拒绝内网、回环、链路本地、元数据地址并逐跳校验重定向，恢复前必须先成功创建快照。
+- 新增回收站：文章、页面、瞬间软删除后保留 slug 并可恢复或彻底删除；回收站内容从公开页面、搜索、RSS、Sitemap、计数和上下篇中排除。默认保留 30 天（`site.recycle_retention_days`，`0` 表示不自动清理），支持最多 100 项的批量恢复/彻底删除/置顶/隐藏/显示与清空回收站。
+- 新增站内 301 跳转管理及 `redirects` 表：文章/页面修改 slug 时自动记录并合并历史跳转、检测循环；公开端仅对 `GET/HEAD` 返回 301 并保留查询参数，后台支持规则搜索、分页、编辑、删除和命中统计。
+- 新增内容导出/导入：导出 zip 包含 manifest、Markdown 原文、可逆 frontmatter 与引用媒体（默认跳过加密文章并报告）；支持导入 Mote 导出包和 WordPress WXR（HTML 转 Markdown、分类标签映射、可选下载远程媒体并防 SSRF），冲突项默认跳过且逐项报告，不触发全量搜索重建。
+- 新增通用 Webhook 通知与投递记录：支持通用 JSON POST、企业微信、钉钉（加签/关键词）、飞书（签名）、Telegram；通用请求携带 `X-Mote-Signature` HMAC-SHA256 签名，覆盖内容发布/更新/删除、评论、友链审核、备份失败/恢复、监测异常和测试事件。投递任务持久化并有限重试，默认仅允许公网 HTTPS，内网/HTTP 仅可通过高级开关显式开启。
+- 新增 IndexNow 集成：默认关闭，开启后生成随机 Key 并提供 `/<key>.txt`，文章/页面首次公开或公开更新时异步提交，支持去重队列、失败重试、日志和手动重推全站。
+- 新增 Newsletter 双确认订阅：支持订阅确认、退订落地页与一键退订、SMTP 群发、失败重试且不重发已成功项、`List-Unsubscribe` 邮件头、订阅者搜索/CSV 导出、活动预览/测试/群发/投递记录；内置主题页脚订阅表单默认关闭，可通过 `site.newsletter_form_enabled` 开启。
+- 新增后台上传功能的国际化文案，以及回收站、跳转管理、内容导入导出、Webhook、IndexNow、Newsletter 管理界面与前台订阅表单样式。
+- 文章与页面编辑器新增修订历史：每次保存自动记录内容快照（每对象保留最近 30 个不同版本），支持查看历史正文并一键恢复；加密文章拒绝从历史版本恢复。编辑器同时每 60 秒将未保存内容暂存到浏览器本地草稿，刷新或重新进入后可恢复或丢弃；文章改为自动保留最近 30 个历史版本后，不再依赖手动备份。
+- 新增专题（系列合集）与相关文章：后台可创建/编辑/删除专题，文章可多选所属专题与手动相关文章；前台新增 `/topic/{slug}` 专题聚合页、文章页专题链接与相关文章区块，以及 `GET /api/v1/topics`、`/api/v1/topics/{slug}`、`/api/v1/posts/{slug}/related` 公开接口；未手动指定相关文章时按共享标签/分类自动推荐。
+- 新增媒体替代文本（ALT）：媒体列表与编辑器可编辑并保存图片 ALT（最多 200 字符），自动用于媒体缩略图、灯箱和文章图片的 `alt` 属性；新增 `PATCH /api/admin/media/{id}/alt`。
+- 新增失效链接检查：后台「设置 → 链接检查」可开关定时检查、外链检查与间隔，支持立即检查并展示结果列表与失效/正常状态；默认每 24 小时检查公开文章与页面中的站内链接，外链检查默认关闭（开启后最多检查 80 个外链）；新增 `GET /api/admin/link-checks`、`POST /api/admin/link-checks/run` 接口。
+- 评论反垃圾增强：后台评论设置新增最短填写时间、频率上限、突发额度、单条最多链接数、屏蔽关键词与 `re:` 正则；评论提交接口新增 `started_at`，快速提交/超频返回 `429 rate_limited`，关键词命中返回 `400 blocked_content`，链接超限返回 `400 too_many_links`，蜜罐命中继续静默丢弃。
+- 新增「专题」后台内容导航、专题管理页与「链接检查」设置标签页，并补齐上述新界面的英文翻译。
+
+### Changed
+
+- 数据库升级仅新增 `media_groups` 表与 `media.group_id` 关联列，创建默认分组并回填已有媒体的分组归属；不移动磁盘文件、不改变任何媒体 URL、也不重写文章、页面、瞬间、设置或导航中的引用。
+- 所有分组的媒体文件平铺保存在 `uploads/` 目录，通过 `/media/<文件名>` 访问；移动图片仅批量更新 `media.group_id`，不迁移文件、不改写引用，移动前后地址与文件内容不变。
+- 精简后台媒体库上传界面：移除独立的拖拽上传卡片与重复按钮，只保留工具栏的唯一「上传文件」按钮；拖拽上传覆盖整个媒体内容区，拖入时显示分组与限制提示，平时不占用空间。
+- 删除媒体会同时删除磁盘上的原图与全部变体文件；媒体访问继续禁止目录列表与路径穿越，未知或缺失文件返回 404 且禁止缓存，并启用同源 Referer 防盗链与 `Cross-Origin-Resource-Policy: same-origin`。
+- 站点 Favicon、Feed 图片路径、私有模式拦截、备份与恢复均兼容平铺媒体存储；后台设置页示例路径与相关 API、配置文档同步更新。
+- 内容新增、修改、删除仅增量维护对应搜索文档，由 SQLite FTS 触发器同步索引，不再在每次保存时全量重建搜索索引；导航排序同样不再触发检索重建。
+- 提升前台与后台静态资源版本号到 `1.0.0`，避免浏览器继续使用旧资源。
+- 数据库迁移新增回收站/301 相关列与表（v12）、Webhook、IndexNow、Newsletter 表（v13），以及内容修订、专题、相关文章、链接检查表与媒体 `alt` 列（v14）；同步补充 `API_SPEC.md`、`docs/api.md`、`api/openapi.yaml`、`docs/configuration.md` 与中英文更新日志。
+- 站点设置新增 `site.comment_min_seconds`（默认 2，0–60）、`site.comment_keywords`、`site.comment_max_links`（默认 2，0–20）、`site.comment_rate_limit`（默认 20，1–600）、`site.comment_rate_burst`（默认 5，1–100）、`site.link_check_enabled`（默认开启）、`site.link_check_external`（默认关闭）与 `site.link_check_interval_hours`（默认 24，1–168）；评论提交与编辑器表单相应扩展。
+- 站点设置新增 `site.recycle_retention_days`（默认 30，范围 0–3650）与 `site.newsletter_form_enabled`（默认关闭）；Webhook 高级开关 `webhook.allow_private` / `webhook.allow_http` 默认关闭；IndexNow 设置项 `indexnow.enabled` / `indexnow.key` 默认关闭。
+- MySQL 下 `newsletter_campaigns.content_md` 使用 `MEDIUMTEXT`，与 256KB 活动正文上限保持一致。
+
+### Fixed
+
+- 修复后台上传面板图片缩略图预览被控制台 CSP 拦截的问题，仅对图片放行同源 `blob:` 预览地址。
+- 修复标签创建写入不存在的 `tags.updated_at` 列导致 SQLite 下创建标签失败的问题。
+- 修复 Newsletter 活动删除接口允许删除非草稿活动的问题，现在仅允许删除草稿。
+- 修复 IndexNow 提交载荷中 `host` 包含端口及主题 Key 文件可能被缓存的问题，并移除保存 IndexNow 配置时对站点域名的 DNS 依赖。
+- 演示模式限制覆盖新增的回收站清空/批量写操作、跳转写操作、备份恢复、内容导入、Webhook 写操作与测试、IndexNow 写操作和 Newsletter 管理写操作。
+- 修复备份恢复旧入口重复注册导致的行为冲突，并补充备份加密/恢复渠道、回收站/301、内容导入导出/WXR、Webhook 持久化重试、IndexNow 与 Newsletter 的自动化测试。
+- 后台模块管理新增 Webhook 通知、IndexNow、邮件订阅三个可关闭模块，默认关闭并可在「模块管理」手动开启；关闭后隐藏相关导航/设置区、停止后台任务、接口返回 404 且保留已有数据。
+- 后台导航移除独立「集成」分组：Webhook 通知并入「设置 → 通知设置」，IndexNow 并入「设置 → SEO 设置」；修复 IndexNow 页面渲染空白的问题。
+- Newsletter 确认、退订、测试与群发邮件统一改用品牌化邮件外壳，自动带入站点 Logo、站点名、站点描述与页脚版权；活动正文自动嵌入，无需手写 HTML 外壳，预览/测试/群发一致。
+- 前台列表页侧栏标签支持多选：点击选中、再次点击反选，按 AND 组合筛选并写入 URL；分页、进入文章后返回保持当前选择，离开列表页清除；筛选无结果时展示空状态并支持一键清除标签。
+- 优化后台设置面板与模块管理界面：为分段切换按钮补齐主题化样式与选中态，修复备份恢复多重边框与重复说明、合并上传恢复操作、优化 Newsletter 订阅统计卡片布局与文案，并为新增界面与功能补齐英文翻译。
+- 修复评论反垃圾错误码与文案不一致的问题，统一关键词/正则命中返回 `blocked_content`；修复媒体 ALT 保存与图片替代文本展示，确保缩略图、灯箱与编辑器一致使用 ALT。
 
 ## [0.9.15] - 2026-12-19
 

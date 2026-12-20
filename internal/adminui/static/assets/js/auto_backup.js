@@ -4,7 +4,7 @@ import {
   api, h, svgIcon, button, linkButton, field, setFieldStatus, checkboxField,
   toast, confirmDialog, formatBytes, setButtonBusy, flashButtonSuccess, textInput,
   collapsibleList,
-} from './core.js?v=0.9.15';
+} from './core.js?v=1.0.0';
 
 const POLL_INTERVAL = 2000;
 const DEFAULT_TIMEZONE = 'Asia/Shanghai';
@@ -613,7 +613,7 @@ export function autoBackupPanel({ demo = false } = {}) {
 
   const notes = h('div', { class: 'auto-backup-notes' },
     h('p', { class: 'muted small' }, '自动备份包含数据库与 uploads 媒体文件，不包含 config.json、主题目录和可执行文件。'),
-    h('p', { class: 'muted small' }, '远程存储中的备份不会在此列出；如需恢复，请从远程存储下载压缩包后，使用上方「备份与恢复」中的「上传备份并恢复」。'),
+    h('p', { class: 'muted small' }, '远程存储中的备份不会在此列出；如需恢复，请从远程存储下载压缩包后，使用上方「备份与恢复」恢复。'),
     h('p', { class: 'muted small' }, '备份压缩包未加密，上传到远程存储前请确认存储服务可信并已启用 HTTPS。'));
 
   const demoNotice = readOnly

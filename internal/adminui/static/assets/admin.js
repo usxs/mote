@@ -6,13 +6,14 @@ import {
   formatNumber, formatDateTime, formatRelative, safeHref, isHttpUrl,
   setButtonBusy, statusBadge, initialOf, passkeySupported, passkeyErrorMessage,
   getPasskeyAssertion, credentialToJSON,
-} from './js/core.js?v=0.9.15';
-import { contentRoutes } from './js/content.js?v=0.9.15';
-import { navRoutes } from './js/nav.js?v=0.9.15';
-import { mobileRoutes } from './js/mobile.js?v=0.9.15';
-import { systemRoutes } from './js/system.js?v=0.9.15';
-import { insightRoutes } from './js/insight.js?v=0.9.15';
-import { menuRoutes } from './js/menu.js?v=0.9.15';
+} from './js/core.js?v=1.0.0';
+import { contentRoutes } from './js/content.js?v=1.0.0';
+import { navRoutes } from './js/nav.js?v=1.0.0';
+import { mobileRoutes } from './js/mobile.js?v=1.0.0';
+import { systemRoutes } from './js/system.js?v=1.0.0';
+import { insightRoutes } from './js/insight.js?v=1.0.0';
+import { menuRoutes } from './js/menu.js?v=1.0.0';
+import { batch2Routes } from './js/batch2.js?v=1.0.0';
 
 /* ------------------------------------------------------------------ */
 /* Helpers                                                             */
@@ -1033,9 +1034,11 @@ const NAV_SECTIONS = [
       { key: 'posts', label: '文章', icon: 'file', href: '#/posts' },
       { key: 'categories', label: '分类', icon: 'folder', href: '#/categories' },
       { key: 'tags', label: '标签', icon: 'tag', href: '#/tags' },
+      { key: 'topics', label: '专题', icon: 'folder', href: '#/topics' },
       { key: 'moments', label: '瞬间', icon: 'zap', href: '#/moments' },
       { key: 'pages', label: '页面', icon: 'page', href: '#/pages' },
       { key: 'nav', label: '导航', icon: 'compass', href: '#/nav' },
+      { key: 'recycle', label: '回收站', icon: 'trash', href: '#/recycle' },
     ],
   },
   {
@@ -1043,6 +1046,7 @@ const NAV_SECTIONS = [
     items: [
       { key: 'comments', label: '评论', icon: 'message', href: '#/comments' },
       { key: 'links', label: '友链', icon: 'link', href: '#/links', module: 'links' },
+      { key: 'newsletter', label: '邮件订阅', icon: 'inbox', href: '#/newsletter' },
     ],
   },
   {
@@ -1465,6 +1469,7 @@ const ROUTES = [
   ...systemRoutes,
   ...insightRoutes,
   ...menuRoutes,
+  ...batch2Routes,
 ];
 
 let booted = false;

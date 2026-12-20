@@ -67,9 +67,10 @@ func (s *Store) searchIndexed(ctx context.Context, query string, limit int) ([]S
 	return out, rows.Err()
 }
 
-// RebuildSearch rebuilds the derived search_docs table and the external-content
-// FTS index. It is intentionally a full rebuild: a personal site has few
-// documents, and this keeps every write path correct without fragile triggers.
+// RebuildSearch performs a full rebuild of the derived search_docs table and
+// the external-content FTS index. Normal writes update only the affected
+// search_docs rows (see search_sync.go), and the SQLite FTS triggers keep
+// search_fts in sync; this full path remains for startup repair and imports.
 func (s *Store) RebuildSearch(ctx context.Context) error {
 	if !s.fts {
 		return nil
@@ -93,7 +94,7 @@ func (s *Store) RebuildSearch(ctx context.Context) error {
 
 	postRows, err := tx.QueryContext(ctx, `
 		SELECT id, slug, title, excerpt, content, published_at
-		FROM posts WHERE status = 'published' AND hidden = 0 AND encrypted = 0`)
+		FROM posts WHERE deleted_at = 0 AND status = 'published' AND hidden = 0 AND encrypted = 0`)
 	if err != nil {
 		return err
 	}
@@ -119,7 +120,7 @@ func (s *Store) RebuildSearch(ctx context.Context) error {
 	postRows.Close()
 
 	pageRows, err := tx.QueryContext(ctx, `
-		SELECT id, slug, title, content, updated_at FROM pages WHERE status = 'published'`)
+		SELECT id, slug, title, content, updated_at FROM pages WHERE deleted_at = 0 AND status = 'published' AND hidden = 0`)
 	if err != nil {
 		return err
 	}
@@ -145,7 +146,7 @@ func (s *Store) RebuildSearch(ctx context.Context) error {
 	pageRows.Close()
 
 	momentRows, err := tx.QueryContext(ctx, `
-		SELECT id, content, created_at FROM moments WHERE status = 'published'`)
+		SELECT id, content, created_at FROM moments WHERE deleted_at = 0 AND status = 'published' AND hidden = 0`)
 	if err != nil {
 		return err
 	}
@@ -209,8 +210,8 @@ func (s *Store) RebuildSearch(ctx context.Context) error {
 	return tx.Commit()
 }
 
-// RebuildSearchBestEffort is called after content mutations. Search freshness
-// matters, but a failed index refresh must not reject a saved post.
+// RebuildSearchBestEffort is the startup/import repair entry point. Ordinary
+// content mutations refresh their own search_docs rows and do not call this.
 func (s *Store) RebuildSearchBestEffort(ctx context.Context) {
 	_ = s.RebuildSearch(ctx)
 }

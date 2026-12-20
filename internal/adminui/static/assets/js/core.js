@@ -825,6 +825,7 @@ export function formModal({
   size = 'md',
   danger = false,
   onSubmit,
+  onClose = null,
 }) {
   const formId = uid('modal-form');
   const errorBox = h('div', { class: 'form-error', role: 'alert', hidden: true });
@@ -847,6 +848,7 @@ export function formModal({
     size,
     body: form,
     footer: frag(cancelBtn, submitBtn),
+    onClose,
   });
 
   form.addEventListener('submit', async (event) => {
