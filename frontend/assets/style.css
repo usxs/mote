@@ -7,13 +7,11 @@
 
 :root {
   color-scheme: light;
-  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
-    "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC",
-    sans-serif;
-  --font-reading: "Songti SC", "Noto Serif CJK SC", "Source Han Serif SC", "STSong",
-    "SimSun", Georgia, serif;
-  --font-mono: "SFMono-Regular", ui-monospace, "Cascadia Code", "Roboto Mono", Menlo,
-    Consolas, monospace;
+  --font-sans: "Inter Variable", "Noto Sans SC Variable", sans-serif;
+  --font-display: "Montserrat Variable", "Smiley Sans", "Inter Variable",
+    "Noto Sans SC Variable", sans-serif;
+  --font-reading: "Playfair Display Variable", "Noto Serif SC Variable", serif;
+  --font-mono: ui-monospace, monospace;
 
   --bg: #f7f3ea;
   --surface: #fffdf8;
@@ -326,7 +324,7 @@ ol {
   border-radius: 12px;
   background: linear-gradient(145deg, var(--accent), var(--accent-strong));
   color: var(--accent-contrast);
-  font-family: var(--font-reading);
+  font-family: var(--font-display);
   font-size: 22px;
   font-weight: 700;
   line-height: 1;
@@ -341,8 +339,9 @@ ol {
 }
 
 .brand-name {
+  font-family: var(--font-display);
   font-size: 19px;
-  font-weight: 750;
+  font-weight: 700;
   letter-spacing: 0.01em;
   white-space: nowrap;
   overflow: hidden;
@@ -717,6 +716,7 @@ html:not([data-theme-mode]) .theme-icon-auto,
 .footer-newsletter-title {
   margin: 0;
   color: var(--text);
+  font-family: var(--font-display);
   font-size: 15px;
   font-weight: 650;
 }
@@ -869,8 +869,9 @@ html:not([data-theme-mode]) .theme-icon-auto,
 }
 
 .page-title {
+  font-family: var(--font-display);
   font-size: clamp(28px, 4.4vw, 42px);
-  font-weight: 780;
+  font-weight: 700;
   line-height: 1.2;
   letter-spacing: -0.022em;
 }
@@ -1217,8 +1218,9 @@ a.tag:hover {
 }
 
 .post-card-title {
+  font-family: var(--font-display);
   font-size: clamp(20px, 2.4vw, 25px);
-  font-weight: 760;
+  font-weight: 700;
   line-height: 1.35;
   letter-spacing: -0.014em;
   display: -webkit-box;
@@ -1385,8 +1387,9 @@ a.tag:hover {
 }
 
 .article-title {
+  font-family: var(--font-display);
   font-size: clamp(30px, 5vw, 45px);
-  font-weight: 800;
+  font-weight: 700;
   line-height: 1.22;
   letter-spacing: -0.026em;
   text-wrap: balance;
@@ -1447,9 +1450,9 @@ a.tag:hover {
 .post-lock-title {
   margin: 0 0 8px;
   color: var(--text);
-  font-family: var(--font-reading);
+  font-family: var(--font-display);
   font-size: clamp(23px, 3vw, 29px);
-  font-weight: 600;
+  font-weight: 650;
   letter-spacing: -0.02em;
 }
 
@@ -1583,8 +1586,8 @@ a.tag:hover {
 .prose h6 {
   margin: 1.9em 0 0.72em;
   color: var(--text);
-  font-family: var(--font-sans);
-  font-weight: 760;
+  font-family: var(--font-display);
+  font-weight: 650;
   line-height: 1.38;
   letter-spacing: -0.012em;
   scroll-margin-top: calc(var(--header-height) + 20px);
@@ -1763,8 +1766,9 @@ a.tag:hover {
 }
 
 .comments-title {
+  font-family: var(--font-display);
   font-size: 21px;
-  font-weight: 750;
+  font-weight: 700;
   letter-spacing: -0.01em;
 }
 
@@ -2385,8 +2389,9 @@ a.tag:hover {
 }
 
 .moment-comments-title {
+  font-family: var(--font-display);
   font-size: 14px;
-  font-weight: 750;
+  font-weight: 650;
 }
 
 .moment-comments-count {
@@ -2950,8 +2955,9 @@ a.tag:hover {
 .archive-year-title {
   flex: 1;
   color: var(--text);
+  font-family: var(--font-display);
   font-size: 22px;
-  font-weight: 780;
+  font-weight: 700;
   letter-spacing: -0.01em;
   font-variant-numeric: tabular-nums;
 }
@@ -3045,8 +3051,9 @@ a.tag:hover {
 }
 
 .state-title {
+  font-family: var(--font-display);
   font-size: 25px;
-  font-weight: 780;
+  font-weight: 700;
   letter-spacing: -0.02em;
 }
 
@@ -4454,9 +4461,9 @@ body.hero-done .home-hero-ring {
   background: var(--accent);
   box-shadow: 0 26px 60px -28px color-mix(in srgb, var(--accent) 72%, transparent);
   color: var(--accent-contrast);
-  font-family: var(--font-sans);
+  font-family: var(--font-display);
   font-size: clamp(46px, 6vw, 70px);
-  font-weight: 600;
+  font-weight: 650;
   line-height: 1;
   letter-spacing: -0.02em;
   overflow: hidden;
@@ -4477,9 +4484,9 @@ body.hero-done .home-hero-ring {
 .home-hero-title {
   margin: 0;
   color: var(--text);
-  font-family: var(--font-reading);
+  font-family: var(--font-display);
   font-size: clamp(42px, 7.4vw, 82px);
-  font-weight: 600;
+  font-weight: 650;
   letter-spacing: -0.03em;
   line-height: 1.08;
 }
@@ -4550,9 +4557,9 @@ body.hero-done .home-hero-scroll {
 /* Branded error / state pages */
 .state-brand { display: inline-flex; align-items: center; justify-content: center; gap: 10px; margin: 0 auto 18px; color: var(--text); text-decoration: none; }
 .state-brand:hover { color: var(--accent-strong, var(--accent)); }
-.state-brand-mark { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; background: var(--accent); color: #fff8ef; font-size: 18px; font-weight: 700; line-height: 1; }
+.state-brand-mark { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; background: var(--accent); color: #fff8ef; font-family: var(--font-display); font-size: 18px; font-weight: 700; line-height: 1; }
 .state-brand-logo { width: 34px; height: 34px; border-radius: 10px; object-fit: cover; }
-.state-brand-name { font-size: 15px; font-weight: 650; letter-spacing: -.01em; }
+.state-brand-name { font-family: var(--font-display); font-size: 15px; font-weight: 650; letter-spacing: -.01em; }
 
 
 /* Comment captcha */
@@ -4627,8 +4634,8 @@ body.hero-pending .home-hero-scroll {
 /* The morph clone inherits header brand typography; give it the same
    reading face and metrics as the static hero title. */
 .hero-morph .brand-name {
-  font-family: var(--font-reading);
-  font-weight: 600;
+  font-family: var(--font-display);
+  font-weight: 650;
   letter-spacing: -0.03em;
 }
 
@@ -4767,8 +4774,9 @@ a.friend-card:focus-visible {
 }
 
 .friend-apply-title {
+  font-family: var(--font-display);
   font-size: 22px;
-  font-weight: 720;
+  font-weight: 700;
   letter-spacing: -0.015em;
 }
 

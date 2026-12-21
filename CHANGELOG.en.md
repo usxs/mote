@@ -4,7 +4,20 @@ All notable changes to Mote are documented here. This file mirrors
 [CHANGELOG.md](CHANGELOG.md); release notes are generated from both files so
 every GitHub Release is bilingual.
 
-The latest release is **v1.0.0**.
+The latest release is **v1.0.1**.
+
+## [1.0.1] - 2026-12-21
+
+### Changed
+
+- Switched the entire project to self-hosted, free-for-commercial-use open-source fonts (all under the SIL Open Font License 1.1): Inter Variable and Noto Sans SC Variable for UI and Chinese body copy, Smiley Sans for Chinese headings, Montserrat Variable for English headings, and Playfair Display Variable plus Noto Serif SC Variable for reading serif text.
+- Removed reliance on proprietary system fonts (such as PingFang SC, Songti SC, Microsoft YaHei, and SFMono) across the public frontend, admin console, official website, error pages, subscription pages, and email templates; added bundled license files.
+- Added caching rules for bundled font assets and a font copy step in the website build, and bumped frontend/admin static asset queries to `1.0.1`.
+
+### Added
+
+- Added the self-hosted font bundle under `internal/renderassets/static/fonts/` with unicode-range split WOFF2 files, font-face CSS, and OFL license texts; added regression tests for font loading, cache headers, page references, and removal of proprietary font names.
+- Documented bundled fonts and theme reuse in `docs/frontend.md`.
 
 ## [1.0.0] - 2026-12-21
 

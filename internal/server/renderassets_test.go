@@ -23,6 +23,10 @@ func TestRenderAssetsAreServedAtStableRoot(t *testing.T) {
 		{"/assets/mote/vendor/katex/katex.min.js", "javascript", "immutable", "katex"},
 		{"/assets/mote/vendor/katex/katex.min.css", "text/css", "immutable", ".katex"},
 		{"/assets/mote/vendor/mermaid/mermaid.min.js", "javascript", "immutable", "mermaid"},
+		{"/assets/mote/fonts/fonts.css?v=1.0.1", "text/css", "immutable", "@font-face"},
+		{"/assets/mote/fonts/fonts.css", "text/css", "no-cache", "@font-face"},
+		{"/assets/mote/fonts/files/inter-latin-wght-normal.woff2", "font/woff2", "immutable", ""},
+		{"/assets/mote/fonts/licenses/OFL-Inter.txt", "text/plain", "no-cache", "SIL Open Font License"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.path, func(t *testing.T) {
@@ -39,7 +43,7 @@ func TestRenderAssetsAreServedAtStableRoot(t *testing.T) {
 				t.Fatalf("Cache-Control = %q, want %q", cc, tc.cache)
 			}
 			body, _ := io.ReadAll(rec.Body)
-			if !strings.Contains(string(body), tc.body) {
+			if tc.body != "" && !strings.Contains(string(body), tc.body) {
 				t.Fatalf("body does not contain %q", tc.body)
 			}
 		})

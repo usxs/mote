@@ -74,8 +74,9 @@ func emailShellFor(lang, content string) string {
 	}
 	return `<!doctype html>
 <html lang="` + lang + `">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{{subject}}</title></head>
-<body style="margin:0;padding:32px 14px;background:#f4efe6;color:#2b2520;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif;line-height:1.7;-webkit-text-size-adjust:100%">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{{subject}}</title>
+<link rel="stylesheet" href="{{site_url}}/assets/mote/fonts/fonts.css?v=1.0.1"></head>
+<body style="margin:0;padding:32px 14px;background:#f4efe6;color:#2b2520;font-family:'Inter','Noto Sans SC','Noto Serif SC',sans-serif;line-height:1.7;-webkit-text-size-adjust:100%">
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border-collapse:collapse"><tr><td align="center">
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%;max-width:600px;background:#fffdf8;border:1px solid #e7ddcd;border-radius:18px;overflow:hidden">
 <tr><td style="padding:26px 30px 18px;border-bottom:1px solid #eee4d5">

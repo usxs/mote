@@ -8,6 +8,8 @@ on:
       - 'www/**'
       - 'docs/**'
       - 'mkdocs.yml'
+      - 'scripts/build-www.sh'
+      - 'internal/renderassets/static/fonts/**'
       - '.github/workflows/www.yml'
   workflow_dispatch:
 

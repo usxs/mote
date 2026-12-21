@@ -911,7 +911,8 @@ func (s *Server) handleRenderAssets(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", contentTypeFor(rel))
-	if strings.HasPrefix(rel, "vendor/") {
+	if strings.HasPrefix(rel, "vendor/") || strings.HasPrefix(rel, "fonts/files/") ||
+		(rel == "fonts/fonts.css" && r.URL.Query().Get("v") != "") {
 		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 	} else {
 		w.Header().Set("Cache-Control", "no-cache")
@@ -954,7 +955,7 @@ func (s *Server) handleFrontend(w http.ResponseWriter, r *http.Request) {
 	if root == nil {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_, _ = fmt.Fprintf(w, `<!doctype html><meta charset="utf-8"><title>Mote</title>
-<body style="font-family:system-ui;max-width:640px;margin:80px auto;padding:0 20px">
+<head><link rel="stylesheet" href="/assets/mote/fonts/fonts.css?v=1.0.1"></head><body style="font-family:'Inter','Noto Sans SC',sans-serif;max-width:640px;margin:80px auto;padding:0 20px">
 <h1>Mote 已初始化</h1><p>未内置前端模板。请重新构建包含 frontend 目录的二进制。</p>
 <p><a href="%s/">进入管理后台</a></p>`, html.EscapeString(adminPath))
 		return

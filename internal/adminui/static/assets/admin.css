@@ -60,11 +60,11 @@
   --sidebar-active-text: #7ce8d9;
   --sidebar-width: 254px;
   --topbar-h: 72px;
-  --font: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB",
-    "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC", sans-serif;
-  --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono",
-    "Courier New", monospace;
-  --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Noto Serif CJK SC", serif;
+  --font: "Inter Variable", "Noto Sans SC Variable", sans-serif;
+  --display: "Montserrat Variable", "Smiley Sans", "Inter Variable",
+    "Noto Sans SC Variable", sans-serif;
+  --mono: ui-monospace, monospace;
+  --serif: "Playfair Display Variable", "Noto Serif SC Variable", serif;
 }
 
 html {
@@ -880,8 +880,9 @@ select.input {
   border-radius: 11px;
   background: linear-gradient(145deg, #14b8a6, #0f766e 70%);
   color: #ffffff;
+  font-family: var(--display);
   font-size: 19px;
-  font-weight: 750;
+  font-weight: 700;
   letter-spacing: -0.03em;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 6px 16px -6px rgba(20, 184, 166, 0.7);
 }
@@ -894,6 +895,7 @@ select.input {
 }
 
 .brand-name {
+  font-family: var(--display);
   font-size: 16px;
   font-weight: 700;
   letter-spacing: -0.01em;
@@ -1108,6 +1110,7 @@ select.input {
 }
 
 .topbar-title {
+  font-family: var(--display);
   font-size: 18px;
   font-weight: 700;
   letter-spacing: -0.02em;
@@ -1533,7 +1536,9 @@ select.input {
 }
 
 .page-header h1 {
+  font-family: var(--display);
   font-size: 22px;
+  font-weight: 650;
 }
 
 /* --------------------------------------------------------------------------
@@ -1811,6 +1816,7 @@ select.input {
   position: relative;
   z-index: 1;
   margin-top: 30px;
+  font-family: var(--display);
   font-size: clamp(28px, 3.2vw, 38px);
   font-weight: 700;
   letter-spacing: -0.03em;
@@ -2136,9 +2142,9 @@ select.input {
 
 .setup-card-title {
   margin-top: 7px;
-  font-family: var(--serif);
+  font-family: var(--display);
   font-size: 27px;
-  font-weight: 600;
+  font-weight: 650;
   letter-spacing: -0.025em;
 }
 
@@ -2474,6 +2480,7 @@ select.input {
 
 .page-intro h1 {
   max-width: 720px;
+  font-family: var(--display);
   font-size: clamp(22px, 2.4vw, 28px);
   letter-spacing: -0.025em;
 }
@@ -2562,8 +2569,9 @@ select.input {
 }
 
 .stat-value {
+  font-family: var(--display);
   font-size: 26px;
-  font-weight: 720;
+  font-weight: 650;
   line-height: 1.1;
   letter-spacing: -0.03em;
   font-variant-numeric: tabular-nums;
@@ -5019,7 +5027,9 @@ select.input {
   --sidebar-muted: #a99b87;
   --sidebar-active: rgba(195, 116, 89, 0.16);
   --sidebar-active-text: #f1c6b6;
-  --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Noto Serif CJK SC", serif;
+  --display: "Montserrat Variable", "Smiley Sans", "Inter Variable",
+    "Noto Sans SC Variable", sans-serif;
+  --serif: "Playfair Display Variable", "Noto Serif SC Variable", serif;
 }
 
 body {
@@ -5033,8 +5043,8 @@ body {
   border-radius: 8px;
   background: var(--accent);
   box-shadow: none;
-  font-family: var(--serif);
-  font-weight: 600;
+  font-family: var(--display);
+  font-weight: 650;
 }
 
 .sidebar {
@@ -5090,7 +5100,7 @@ body {
 }
 
 .topbar-title {
-  font-family: var(--serif);
+  font-family: var(--display);
   font-size: 20px;
   font-weight: 600;
 }
@@ -5294,9 +5304,9 @@ body {
 }
 
 .stat-value {
-  font-family: var(--serif);
+  font-family: var(--display);
   font-size: 24px;
-  font-weight: 600;
+  font-weight: 650;
 }
 
 .stat-label {
@@ -5320,8 +5330,8 @@ body {
 }
 
 .page-intro h2 {
-  font-family: var(--serif);
-  font-weight: 600;
+  font-family: var(--display);
+  font-weight: 650;
   letter-spacing: -0.02em;
 }
 
@@ -5346,9 +5356,9 @@ body {
 }
 
 .auth-headline {
-  font-family: var(--serif);
+  font-family: var(--display);
   font-size: clamp(30px, 3.4vw, 44px);
-  font-weight: 500;
+  font-weight: 650;
   letter-spacing: -0.035em;
 }
 
@@ -5367,8 +5377,8 @@ body {
 }
 
 .auth-card-head h2 {
-  font-family: var(--serif);
-  font-weight: 600;
+  font-family: var(--display);
+  font-weight: 650;
 }
 
 /* --------------------------------------------------------------------------
@@ -5445,9 +5455,9 @@ body {
   border: 0;
   border-radius: 0;
   background: transparent;
-  font-family: var(--serif);
+  font-family: var(--display);
   font-size: clamp(30px, 3.6vw, 44px);
-  font-weight: 500;
+  font-weight: 600;
   letter-spacing: -0.035em;
   line-height: 1.2;
   box-shadow: none;
@@ -5493,9 +5503,9 @@ body {
 }
 
 .protection-head .card-title {
-  font-family: var(--serif);
+  font-family: var(--display);
   font-size: 18px;
-  font-weight: 600;
+  font-weight: 650;
 }
 
 .protection-head .card-desc {
@@ -5674,8 +5684,8 @@ body {
 .preview-content h4 {
   margin: 1.5em 0 0.55em;
   color: var(--text);
-  font-family: var(--serif);
-  font-weight: 600;
+  font-family: var(--display);
+  font-weight: 650;
   letter-spacing: -0.02em;
 }
 
@@ -6168,9 +6178,9 @@ body {
   border-radius: 0;
   background: transparent;
   color: var(--text);
-  font-family: var(--serif);
+  font-family: var(--display);
   font-size: clamp(29px, 3.4vw, 43px);
-  font-weight: 600;
+  font-weight: 650;
   letter-spacing: -0.035em;
   line-height: 1.22;
   box-shadow: none;

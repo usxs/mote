@@ -4,9 +4,22 @@ All notable changes to Mote are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project aims
 to use [Semantic Versioning](https://semver.org/).
 
-The latest release is **v1.0.0**. An English mirror is maintained in
+The latest release is **v1.0.1**. An English mirror is maintained in
 [CHANGELOG.en.md](CHANGELOG.en.md); both files are used to build bilingual
 GitHub Release notes.
+
+## [1.0.1] - 2026-12-21
+
+### Changed
+
+- 全站改用自托管、免费可商用的开源字体（均为 SIL Open Font License 1.1）：界面与中文正文使用 Inter Variable 与 Noto Sans SC Variable（思源黑体），中文标题使用 Smiley Sans（得意黑）、英文标题使用 Montserrat Variable，阅读衬线使用 Playfair Display Variable 与 Noto Serif SC Variable（思源宋体）。
+- 前台、管理后台、官网、错误页、订阅结果页与邮件模板移除对专有系统字体（如 PingFang SC、Songti SC、Microsoft YaHei、SFMono 等）的依赖，统一使用内置字体并保留本地字体许可文件。
+- 新增字体资源缓存策略与官网构建复制步骤，并将前后台静态资源版本号提升到 `1.0.1`。
+
+### Added
+
+- 新增 `internal/renderassets/static/fonts/` 自托管字体目录，包含按 unicode-range 分片的字体文件、字体栈样式与 OFL 许可文本；新增字体加载、缓存头、页面引用与专有字体名回归测试。
+- 在 `docs/frontend.md` 补充内置字体说明及自定义主题复用方式。
 
 ## [1.0.0] - 2026-12-21
 

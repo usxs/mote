@@ -14,3 +14,6 @@ mkdir -p .www-build
 
 "$MKDOCS" build --strict --site-dir .www-build/docs
 cp -R www/. .www-build/
+rm -rf .www-build/assets/mote/fonts
+mkdir -p .www-build/assets/mote
+cp -R internal/renderassets/static/fonts .www-build/assets/mote/fonts

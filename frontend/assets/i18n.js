@@ -167,7 +167,7 @@
 
   function loadDictionary() {
     if (dictionaryPromise) return dictionaryPromise;
-    dictionaryPromise = fetch('/api/v1/i18n/en?v=1.0.0', { credentials: 'same-origin' })
+    dictionaryPromise = fetch('/api/v1/i18n/en?v=1.0.1', { credentials: 'same-origin' })
       .then(function (res) {
         if (!res.ok) throw new Error('i18n ' + res.status);
         return res.json();

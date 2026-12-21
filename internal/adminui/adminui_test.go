@@ -295,3 +295,29 @@ func TestAdminBrandingUsesUploadedLogo(t *testing.T) {
 		t.Error("admin.css has no logo state for the brand mark")
 	}
 }
+
+func TestAdminUsesBundledFonts(t *testing.T) {
+	index := readStatic(t, "index.html")
+	for _, want := range []string{
+		`/assets/mote/fonts/fonts.css?v=1.0.1`,
+		`assets/admin.css?v=1.0.1`,
+	} {
+		if !strings.Contains(index, want) {
+			t.Errorf("admin index.html missing %q", want)
+		}
+	}
+	css := readStatic(t, "assets/admin.css")
+	for _, want := range []string{
+		`--font: "Inter Variable", "Noto Sans SC Variable", sans-serif;`,
+		`--display: "Montserrat Variable", "Smiley Sans", "Inter Variable",`,
+		`--serif: "Playfair Display Variable", "Noto Serif SC Variable", serif;`,
+	} {
+		if !strings.Contains(css, want) {
+			t.Errorf("admin.css missing font token %q", want)
+		}
+	}
+	adminJS := readStatic(t, "assets/admin.js")
+	if !strings.Contains(adminJS, `font-family="'Inter', 'Noto Sans SC', sans-serif"`) {
+		t.Error("admin.js favicon mark does not use the bundled font stack")
+	}
+}

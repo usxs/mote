@@ -6,14 +6,14 @@ import {
   formatNumber, formatDateTime, formatRelative, safeHref, isHttpUrl,
   setButtonBusy, statusBadge, initialOf, passkeySupported, passkeyErrorMessage,
   getPasskeyAssertion, credentialToJSON,
-} from './js/core.js?v=1.0.0';
-import { contentRoutes } from './js/content.js?v=1.0.0';
-import { navRoutes } from './js/nav.js?v=1.0.0';
-import { mobileRoutes } from './js/mobile.js?v=1.0.0';
-import { systemRoutes } from './js/system.js?v=1.0.0';
-import { insightRoutes } from './js/insight.js?v=1.0.0';
-import { menuRoutes } from './js/menu.js?v=1.0.0';
-import { batch2Routes } from './js/batch2.js?v=1.0.0';
+} from './js/core.js?v=1.0.1';
+import { contentRoutes } from './js/content.js?v=1.0.1';
+import { navRoutes } from './js/nav.js?v=1.0.1';
+import { mobileRoutes } from './js/mobile.js?v=1.0.1';
+import { systemRoutes } from './js/system.js?v=1.0.1';
+import { insightRoutes } from './js/insight.js?v=1.0.1';
+import { menuRoutes } from './js/menu.js?v=1.0.1';
+import { batch2Routes } from './js/batch2.js?v=1.0.1';
 
 /* ------------------------------------------------------------------ */
 /* Helpers                                                             */
@@ -109,7 +109,7 @@ function setAdminFavicon(letter) {
   }[ch]));
   const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">' +
     `<rect width="32" height="32" rx="8" fill="${fill}"/>` +
-    `<text x="16" y="17" fill="#ffffff" font-family="ui-sans-serif, system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="17" font-weight="700" text-anchor="middle" dominant-baseline="central">${text}</text></svg>`;
+    `<text x="16" y="17" fill="#ffffff" font-family="'Inter', 'Noto Sans SC', sans-serif" font-size="17" font-weight="700" text-anchor="middle" dominant-baseline="central">${text}</text></svg>`;
   let link = document.querySelector('link[rel="icon"]');
   if (!link) {
     link = document.createElement('link');
