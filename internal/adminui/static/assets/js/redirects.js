@@ -4,7 +4,7 @@ import {
   api, h, svgIcon, button, field, setFieldError, toast, confirmDialog, formModal,
   emptyState, errorState, loadingState, pagination, formatDateTime, formatNumber,
   textInput, labelTable,
-} from './core.js?v=1.0.1';
+} from './core.js?v=1.0.2';
 
 export function createRedirectsPanel({ readOnly = false } = {}) {
   let page = 1;

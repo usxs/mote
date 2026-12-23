@@ -70,17 +70,17 @@ const API = location.origin + "/api/v1";
 
 内置字体文件位于 `internal/renderassets/static/fonts/`，通过共享资源路径提供：
 
-- 样式：`/assets/mote/fonts/fonts.css?v=1.0.1`
+- 样式：`/assets/mote/fonts/fonts.css?v=1.0.2`
 - 字体文件：`/assets/mote/fonts/files/*.woff2`
 - 许可原文：`/assets/mote/fonts/licenses/*.txt`
 
 所有字体均采用 SIL Open Font License 1.1，可免费商用：
 
 - 界面与中文正文：`Noto Sans SC Variable`（思源黑体）、`Inter Variable`
-- 中文标题：`Smiley Sans`（得意黑）；英文标题：`Montserrat Variable`
+- 中英文标题：`Smiley Sans`（得意黑），中文与拉丁字母共用同一套标题字形
 - 阅读衬线：`Noto Serif SC Variable`（思源宋体）、`Playfair Display Variable`
 
-公开前端、管理后台、官网、错误页、订阅结果页和邮件模板共用同一套字体栈。字体使用 `font-display: swap`；带 `v` 查询串的 `fonts.css` 与 `fonts/files/` 为长缓存 `immutable`，不带版本查询的 `fonts.css` 与许可文本为 `no-cache`。自定义主题可以直接复用这些共享资源链接；构建官网时 `scripts/build-www.sh` 会把字体目录复制到 `.www-build/assets/mote/fonts/`。
+公开前端、管理后台、官网、文档站、错误页、订阅结果页和邮件模板共用同一套字体栈。字体使用 `font-display: swap`；带 `v` 查询串的 `fonts.css` 与 `fonts/files/` 为长缓存 `immutable`，不带版本查询的 `fonts.css` 与许可文本为 `no-cache`。自定义主题可以直接复用这些共享资源链接；构建官网时 `scripts/build-www.sh` 会把字体目录复制到 `.www-build/assets/mote/fonts/`。
 
 ## 交互 API
 

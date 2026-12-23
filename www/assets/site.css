@@ -1,10 +1,10 @@
 /* Mote official website — single stylesheet, mobile first, zero build. */
 
 :root {
+  font-synthesis-weight: none;
   color-scheme: light;
   --font-sans: "Inter Variable", "Noto Sans SC Variable", sans-serif;
-  --font-display: "Montserrat Variable", "Smiley Sans", "Inter Variable",
-    "Noto Sans SC Variable", sans-serif;
+  --font-display: "Smiley Sans", "Inter Variable", "Noto Sans SC Variable", sans-serif;
   --font-reading: "Playfair Display Variable", "Noto Serif SC Variable", serif;
   --font-mono: ui-monospace, monospace;
 
@@ -142,7 +142,7 @@ summary {
 h1,
 h2 {
   font-family: var(--font-display);
-  font-weight: 700;
+  font-weight: 400;
   text-wrap: balance;
 }
 
@@ -268,7 +268,7 @@ p:last-child {
   color: var(--text);
   font-family: var(--font-display);
   font-size: 20px;
-  font-weight: 700;
+  font-weight: 400;
   line-height: 1;
   text-decoration: none;
 }

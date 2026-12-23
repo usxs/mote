@@ -4,7 +4,18 @@ All notable changes to Mote are documented here. This file mirrors
 [CHANGELOG.md](CHANGELOG.md); release notes are generated from both files so
 every GitHub Release is bilingual.
 
-The latest release is **v1.0.1**.
+The latest release is **v1.0.2**.
+
+## [1.0.2] - 2026-12-23
+
+### Changed
+
+- Unified heading typography on Smiley Sans across Chinese, Latin text, and numerals instead of using Montserrat separately for English headings. Removed the Montserrat font files and license, and set bundled heading fonts to weight 400 with synthetic weight disabled.
+- Connected the official website and documentation site to the shared font stack, fixed mismatched font-family names in error pages, subscription pages, email templates, and the admin SVG, bumped static asset queries to `1.0.2`, and bumped the website stylesheet to `v=6`.
+
+### Fixed
+
+- Fixed English and numeric headings falling back to upright sans-serif instead of matching the oblique Chinese Smiley Sans headings; all headings now use Smiley Sans's built-in Latin and numeric glyphs.
 
 ## [1.0.1] - 2026-12-21
 

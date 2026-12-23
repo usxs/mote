@@ -9,33 +9,33 @@ import (
 func TestPublicPagesLoadBundledFonts(t *testing.T) {
 	checks := map[string][]string{
 		"../../frontend/index.html": {
-			`/assets/mote/fonts/fonts.css?v=1.0.1`,
+			`/assets/mote/fonts/fonts.css?v=1.0.2`,
 			`/assets/mote/fonts/files/inter-latin-wght-normal.woff2`,
 			`/assets/mote/fonts/files/SmileySans-Oblique.ttf.woff2`,
-			`/assets/style.css?v=1.0.1`,
+			`/assets/style.css?v=1.0.2`,
 		},
 		"../../frontend/error.html": {
-			`/assets/mote/fonts/fonts.css?v=1.0.1`,
-			`/assets/style.css?v=1.0.1`,
+			`/assets/mote/fonts/fonts.css?v=1.0.2`,
+			`/assets/style.css?v=1.0.2`,
 		},
 		"../../internal/adminui/static/index.html": {
-			`/assets/mote/fonts/fonts.css?v=1.0.1`,
-			`/assets/admin.css?v=1.0.1`,
+			`/assets/mote/fonts/fonts.css?v=1.0.2`,
+			`/assets/admin.css?v=1.0.2`,
 		},
 		"../../www/index.html": {
-			`assets/mote/fonts/fonts.css?v=1.0.1`,
+			`assets/mote/fonts/fonts.css?v=1.0.2`,
 			`assets/mote/fonts/files/inter-latin-wght-normal.woff2`,
 			`assets/mote/fonts/files/SmileySans-Oblique.ttf.woff2`,
-			`assets/site.css?v=5`,
+			`assets/site.css?v=6`,
 		},
 		"../../www/en/index.html": {
-			`../assets/mote/fonts/fonts.css?v=1.0.1`,
+			`../assets/mote/fonts/fonts.css?v=1.0.2`,
 			`../assets/mote/fonts/files/inter-latin-wght-normal.woff2`,
-			`../assets/site.css?v=5`,
+			`../assets/site.css?v=6`,
 		},
 		"../../www/404.html": {
-			`/assets/mote/fonts/fonts.css?v=1.0.1`,
-			`/assets/site.css?v=5`,
+			`/assets/mote/fonts/fonts.css?v=1.0.2`,
+			`/assets/site.css?v=6`,
 		},
 	}
 	for file, wants := range checks {
@@ -70,7 +70,7 @@ func TestBundledFontTokensAvoidProprietaryFontNames(t *testing.T) {
 		text := string(data)
 		for _, want := range []string{
 			`"Inter Variable"`, `"Noto Sans SC Variable"`, `"Noto Serif SC Variable"`,
-			`"Montserrat Variable"`, `"Playfair Display Variable"`, `"Smiley Sans"`,
+			`"Playfair Display Variable"`, `"Smiley Sans"`,
 		} {
 			if !strings.Contains(text, want) {
 				t.Errorf("%s missing bundled font %s", file, want)
@@ -91,20 +91,25 @@ func TestServerGeneratedPagesAndEmailsUseBundledFonts(t *testing.T) {
 		"newsletterPage en":    newsletterPageHTML("en", "Title", "<p>Body</p>"),
 		"emailShell zh-CN":     emailShellFor("zh-CN", "<p>正文</p>"),
 		"emailShell en":        emailShellFor("en", "<p>Body</p>"),
+		"defaultEmail zh-CN":   defaultEmailHTML("zh-CN", sceneLinkApproved),
+		"defaultEmail en":      defaultEmailHTML("en", sceneLinkApproved),
 	} {
-		if !strings.Contains(body, "fonts/fonts.css?v=1.0.1") {
+		if !strings.Contains(body, "fonts/fonts.css?v=1.0.2") {
 			t.Errorf("%s does not link bundled fonts.css", name)
 		}
-		if !strings.Contains(body, `"Inter"`) && !strings.Contains(body, `'Inter'`) {
-			t.Errorf("%s does not use bundled Inter font stack", name)
+		if !strings.Contains(body, `"Inter Variable"`) && !strings.Contains(body, `'Inter Variable'`) {
+			t.Errorf("%s does not use the bundled Inter Variable font stack", name)
 		}
-		for _, old := range []string{"PingFang", "Microsoft YaHei", "BlinkMacSystemFont", "-apple-system", "system-ui"} {
+		if !strings.Contains(body, `"Smiley Sans"`) && !strings.Contains(body, `'Smiley Sans'`) {
+			t.Errorf("%s does not use the bundled Smiley Sans display stack", name)
+		}
+		for _, old := range []string{"PingFang", "Microsoft YaHei", "BlinkMacSystemFont", "-apple-system", "system-ui", "Montserrat"} {
 			if strings.Contains(body, old) {
 				t.Errorf("%s still references %q", name, old)
 			}
 		}
 	}
-	if !strings.Contains(emailShellFor("zh-CN", ""), `{{site_url}}/assets/mote/fonts/fonts.css?v=1.0.1`) {
+	if !strings.Contains(emailShellFor("zh-CN", ""), `{{site_url}}/assets/mote/fonts/fonts.css?v=1.0.2`) {
 		t.Error("email shell fonts link is not absolute via site_url")
 	}
 }

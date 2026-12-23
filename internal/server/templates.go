@@ -75,14 +75,14 @@ func emailShellFor(lang, content string) string {
 	return `<!doctype html>
 <html lang="` + lang + `">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{{subject}}</title>
-<link rel="stylesheet" href="{{site_url}}/assets/mote/fonts/fonts.css?v=1.0.1"></head>
-<body style="margin:0;padding:32px 14px;background:#f4efe6;color:#2b2520;font-family:'Inter','Noto Sans SC','Noto Serif SC',sans-serif;line-height:1.7;-webkit-text-size-adjust:100%">
+<link rel="stylesheet" href="{{site_url}}/assets/mote/fonts/fonts.css?v=1.0.2"></head>
+<body style="margin:0;padding:32px 14px;background:#f4efe6;color:#2b2520;font-family:'Inter Variable','Noto Sans SC Variable',sans-serif;font-synthesis-weight:none;line-height:1.7;-webkit-text-size-adjust:100%">
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border-collapse:collapse"><tr><td align="center">
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%;max-width:600px;background:#fffdf8;border:1px solid #e7ddcd;border-radius:18px;overflow:hidden">
 <tr><td style="padding:26px 30px 18px;border-bottom:1px solid #eee4d5">
 <table role="presentation" cellspacing="0" cellpadding="0" border="0" style="border-collapse:collapse"><tr>
 <td style="padding-right:12px;vertical-align:middle">{{site_logo_html}}</td>
-<td style="vertical-align:middle"><a href="{{site_url}}" style="color:#2b2520;text-decoration:none;font-size:17px;font-weight:700;letter-spacing:-.01em">{{site_name}}</a><div style="color:#9b8d7d;font-size:12px;letter-spacing:.03em">{{site_description}}</div></td>
+<td style="vertical-align:middle"><a href="{{site_url}}" style="color:#2b2520;text-decoration:none;font-family:'Smiley Sans','Inter Variable','Noto Sans SC Variable',sans-serif;font-size:17px;font-weight:400;letter-spacing:-.01em">{{site_name}}</a><div style="color:#9b8d7d;font-size:12px;letter-spacing:.03em">{{site_description}}</div></td>
 </tr></table></td></tr>
 <tr><td style="padding:28px 30px 8px">` + content + `</td></tr>
 <tr><td style="padding:18px 30px;background:#faf6ee;border-top:1px solid #eee4d5;color:#a29483;font-size:12px">{{copyright}} · <a href="{{site_url}}" style="color:#8a7c6c;text-decoration:none">{{site_name}}</a></td></tr>
@@ -108,7 +108,7 @@ func defaultEmailChinese(scene string) string {
 	switch scene {
 	case sceneLinkApproved:
 		return emailShell(eyebrow + `
-<h1 style="margin:0 0 12px;font-size:24px;line-height:1.35;letter-spacing:-.02em">友链审核已通过</h1>
+<h1 style="margin:0 0 12px;font-family:'Smiley Sans','Inter Variable','Noto Sans SC Variable',sans-serif;font-weight:400;font-size:24px;line-height:1.35;letter-spacing:-.02em">友链审核已通过</h1>
 <p style="margin:0;color:#6f6255;font-size:14px">你好，{{link_name}}：</p>
 <p style="margin:10px 0 0;color:#6f6255;font-size:14px">你提交的友链已通过审核，现已展示在 {{site_name}}。感谢你的信任与支持。</p>` + cardOpen + `
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border-collapse:collapse">
@@ -119,7 +119,7 @@ func defaultEmailChinese(scene string) string {
 
 	case sceneLinkRejected:
 		return emailShell(eyebrow + `
-<h1 style="margin:0 0 12px;font-size:24px;line-height:1.35;letter-spacing:-.02em">友链审核未通过</h1>
+<h1 style="margin:0 0 12px;font-family:'Smiley Sans','Inter Variable','Noto Sans SC Variable',sans-serif;font-weight:400;font-size:24px;line-height:1.35;letter-spacing:-.02em">友链审核未通过</h1>
 <p style="margin:0;color:#6f6255;font-size:14px">你好，{{link_name}}：</p>
 <p style="margin:10px 0 0;color:#6f6255;font-size:14px">感谢你申请与 {{site_name}} 交换友链。本次申请暂未通过审核，期待未来有机会再次合作。</p>` + cardOpen + `
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border-collapse:collapse">
@@ -130,25 +130,25 @@ func defaultEmailChinese(scene string) string {
 
 	case sceneCommentNew:
 		return emailShell(eyebrow + `
-<h1 style="margin:0 0 12px;font-size:24px;line-height:1.35;letter-spacing:-.02em">收到一条新评论</h1>
+<h1 style="margin:0 0 12px;font-family:'Smiley Sans','Inter Variable','Noto Sans SC Variable',sans-serif;font-weight:400;font-size:24px;line-height:1.35;letter-spacing:-.02em">收到一条新评论</h1>
 <p style="margin:0;color:#6f6255;font-size:14px"><strong style="color:#2b2520">{{comment_name}}</strong> 在《{{post_title}}》中留言：</p>
 <blockquote style="margin:16px 0 0;padding:16px 18px;background:#f8f3e9;border-left:3px solid #b0492d;border-radius:0 10px 10px 0;color:#4a4036;white-space:pre-wrap;font-size:14px">{{comment_content}}</blockquote>` + button)
 
 	case sceneCommentApproved:
 		return emailShell(eyebrow + `
-<h1 style="margin:0 0 12px;font-size:24px;line-height:1.35;letter-spacing:-.02em">你的评论已通过审核</h1>
+<h1 style="margin:0 0 12px;font-family:'Smiley Sans','Inter Variable','Noto Sans SC Variable',sans-serif;font-weight:400;font-size:24px;line-height:1.35;letter-spacing:-.02em">你的评论已通过审核</h1>
 <p style="margin:0;color:#6f6255;font-size:14px">你好，{{recipient_name}}：</p>
 <p style="margin:10px 0 0;color:#6f6255;font-size:14px">你在《{{post_title}}》下的评论已经通过审核并公开显示。</p>
 <blockquote style="margin:16px 0 0;padding:16px 18px;background:#f8f3e9;border-left:3px solid #b0492d;border-radius:0 10px 10px 0;color:#4a4036;white-space:pre-wrap;font-size:14px">{{comment_content}}</blockquote>` + button)
 
 	case sceneCommentReply:
 		return emailShell(eyebrow + `
-<h1 style="margin:0 0 12px;font-size:24px;line-height:1.35;letter-spacing:-.02em">有人回复了你的评论</h1>
+<h1 style="margin:0 0 12px;font-family:'Smiley Sans','Inter Variable','Noto Sans SC Variable',sans-serif;font-weight:400;font-size:24px;line-height:1.35;letter-spacing:-.02em">有人回复了你的评论</h1>
 <p style="margin:0;color:#6f6255;font-size:14px">你好，{{recipient_name}}：</p>
 <p style="margin:10px 0 0;color:#6f6255;font-size:14px">在《{{post_title}}》中，有一条新回复：</p>
 <blockquote style="margin:16px 0 0;padding:16px 18px;background:#f8f3e9;border-left:3px solid #b0492d;border-radius:0 10px 10px 0;color:#4a4036;white-space:pre-wrap;font-size:14px">{{comment_content}}</blockquote>` + button)
 	}
-	return emailShell(eyebrow + `<h1 style="margin:0 0 12px;font-size:24px">{{subject}}</h1><p style="margin:0;color:#6f6255;font-size:14px">{{site_description}}</p>`)
+	return emailShell(eyebrow + `<h1 style="margin:0 0 12px;font-family:'Smiley Sans','Inter Variable','Noto Sans SC Variable',sans-serif;font-weight:400;font-size:24px">{{subject}}</h1><p style="margin:0;color:#6f6255;font-size:14px">{{site_description}}</p>`)
 }
 
 func defaultEmailEnglish(scene string) string {
@@ -161,7 +161,7 @@ func defaultEmailEnglish(scene string) string {
 	switch scene {
 	case sceneLinkApproved:
 		return emailShellFor("en", eyebrow+`
-<h1 style="margin:0 0 12px;font-size:24px;line-height:1.35;letter-spacing:-.02em">Link approved</h1>
+<h1 style="margin:0 0 12px;font-family:'Smiley Sans','Inter Variable','Noto Sans SC Variable',sans-serif;font-weight:400;font-size:24px;line-height:1.35;letter-spacing:-.02em">Link approved</h1>
 <p style="margin:0;color:#6f6255;font-size:14px">Hi {{link_name}},</p>
 <p style="margin:10px 0 0;color:#6f6255;font-size:14px">Your link has been approved and is now listed on {{site_name}}. Thank you for your trust and support.</p>`+cardOpen+`
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border-collapse:collapse">
@@ -172,7 +172,7 @@ func defaultEmailEnglish(scene string) string {
 
 	case sceneLinkRejected:
 		return emailShellFor("en", eyebrow+`
-<h1 style="margin:0 0 12px;font-size:24px;line-height:1.35;letter-spacing:-.02em">Link not approved</h1>
+<h1 style="margin:0 0 12px;font-family:'Smiley Sans','Inter Variable','Noto Sans SC Variable',sans-serif;font-weight:400;font-size:24px;line-height:1.35;letter-spacing:-.02em">Link not approved</h1>
 <p style="margin:0;color:#6f6255;font-size:14px">Hi {{link_name}},</p>
 <p style="margin:10px 0 0;color:#6f6255;font-size:14px">Thank you for applying to exchange links with {{site_name}}. This application was not approved this time. We hope to have another chance in the future.</p>`+cardOpen+`
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border-collapse:collapse">
@@ -183,25 +183,25 @@ func defaultEmailEnglish(scene string) string {
 
 	case sceneCommentNew:
 		return emailShellFor("en", eyebrow+`
-<h1 style="margin:0 0 12px;font-size:24px;line-height:1.35;letter-spacing:-.02em">New comment received</h1>
+<h1 style="margin:0 0 12px;font-family:'Smiley Sans','Inter Variable','Noto Sans SC Variable',sans-serif;font-weight:400;font-size:24px;line-height:1.35;letter-spacing:-.02em">New comment received</h1>
 <p style="margin:0;color:#6f6255;font-size:14px"><strong style="color:#2b2520">{{comment_name}}</strong> commented on “{{post_title}}”:</p>
 <blockquote style="margin:16px 0 0;padding:16px 18px;background:#f8f3e9;border-left:3px solid #b0492d;border-radius:0 10px 10px 0;color:#4a4036;white-space:pre-wrap;font-size:14px">{{comment_content}}</blockquote>`+button)
 
 	case sceneCommentApproved:
 		return emailShellFor("en", eyebrow+`
-<h1 style="margin:0 0 12px;font-size:24px;line-height:1.35;letter-spacing:-.02em">Your comment is approved</h1>
+<h1 style="margin:0 0 12px;font-family:'Smiley Sans','Inter Variable','Noto Sans SC Variable',sans-serif;font-weight:400;font-size:24px;line-height:1.35;letter-spacing:-.02em">Your comment is approved</h1>
 <p style="margin:0;color:#6f6255;font-size:14px">Hi {{recipient_name}},</p>
 <p style="margin:10px 0 0;color:#6f6255;font-size:14px">Your comment on “{{post_title}}” has been approved and is now public.</p>
 <blockquote style="margin:16px 0 0;padding:16px 18px;background:#f8f3e9;border-left:3px solid #b0492d;border-radius:0 10px 10px 0;color:#4a4036;white-space:pre-wrap;font-size:14px">{{comment_content}}</blockquote>`+button)
 
 	case sceneCommentReply:
 		return emailShellFor("en", eyebrow+`
-<h1 style="margin:0 0 12px;font-size:24px;line-height:1.35;letter-spacing:-.02em">Someone replied to your comment</h1>
+<h1 style="margin:0 0 12px;font-family:'Smiley Sans','Inter Variable','Noto Sans SC Variable',sans-serif;font-weight:400;font-size:24px;line-height:1.35;letter-spacing:-.02em">Someone replied to your comment</h1>
 <p style="margin:0;color:#6f6255;font-size:14px">Hi {{recipient_name}},</p>
 <p style="margin:10px 0 0;color:#6f6255;font-size:14px">There is a new reply in “{{post_title}}”:</p>
 <blockquote style="margin:16px 0 0;padding:16px 18px;background:#f8f3e9;border-left:3px solid #b0492d;border-radius:0 10px 10px 0;color:#4a4036;white-space:pre-wrap;font-size:14px">{{comment_content}}</blockquote>`+button)
 	}
-	return emailShellFor("en", eyebrow+`<h1 style="margin:0 0 12px;font-size:24px">{{subject}}</h1><p style="margin:0;color:#6f6255;font-size:14px">{{site_description}}</p>`)
+	return emailShellFor("en", eyebrow+`<h1 style="margin:0 0 12px;font-family:'Smiley Sans','Inter Variable','Noto Sans SC Variable',sans-serif;font-weight:400;font-size:24px">{{subject}}</h1><p style="margin:0;color:#6f6255;font-size:14px">{{site_description}}</p>`)
 }
 
 func defaultBarkTitle(lang, scene string) string {
@@ -386,7 +386,7 @@ func renderTemplate(src string, values map[string]string, escapeHTML bool) strin
 // Outlook and Yahoo) drop or ignore inline-flex, which previously left the
 // letter pinned to the left edge of the brand block.
 func emailBrandMarkHTML(letter string) string {
-	return fmt.Sprintf(`<table role="presentation" cellspacing="0" cellpadding="0" border="0" style="border-collapse:collapse"><tr><td width="44" height="44" align="center" valign="middle" bgcolor="#b0492d" style="width:44px;height:44px;border-radius:12px;background:#b0492d;color:#fff8ef;font-size:22px;font-weight:700;line-height:44px;text-align:center">%s</td></tr></table>`,
+	return fmt.Sprintf(`<table role="presentation" cellspacing="0" cellpadding="0" border="0" style="border-collapse:collapse"><tr><td width="44" height="44" align="center" valign="middle" bgcolor="#b0492d" style="width:44px;height:44px;border-radius:12px;background:#b0492d;color:#fff8ef;font-family:'Smiley Sans','Inter Variable','Noto Sans SC Variable',sans-serif;font-size:22px;font-weight:400;line-height:44px;text-align:center">%s</td></tr></table>`,
 		html.EscapeString(letter))
 }
 

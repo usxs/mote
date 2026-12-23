@@ -15,12 +15,12 @@ func TestBundledFontStylesheetReferencesExistingWoff2Files(t *testing.T) {
 		t.Fatalf("read fonts.css: %v", err)
 	}
 	css := string(data)
-	if got := strings.Count(css, "@font-face"); got != 209 {
-		t.Fatalf("@font-face count = %d, want 209", got)
+	if got := strings.Count(css, "@font-face"); got != 207 {
+		t.Fatalf("@font-face count = %d, want 207", got)
 	}
 	for _, family := range []string{
 		"Noto Sans SC Variable", "Noto Serif SC Variable",
-		"Inter Variable", "Montserrat Variable", "Playfair Display Variable",
+		"Inter Variable", "Playfair Display Variable",
 		"Smiley Sans",
 	} {
 		if !strings.Contains(css, "'"+family+"'") {
@@ -30,9 +30,22 @@ func TestBundledFontStylesheetReferencesExistingWoff2Files(t *testing.T) {
 	if strings.Contains(css, "woff2-variations") {
 		t.Error("fonts.css still uses the non-standard woff2-variations format hint")
 	}
+	if strings.Contains(css, "Montserrat") {
+		t.Error("fonts.css still references the retired Montserrat display font")
+	}
+	smiley := `@font-face {
+  font-family: 'Smiley Sans';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400;
+  src: url(./files/SmileySans-Oblique.ttf.woff2) format('woff2');
+}`
+	if !strings.Contains(css, smiley) {
+		t.Error("Smiley Sans must be the unrestricted, weight-400 display face for CJK and Latin")
+	}
 	urls := regexp.MustCompile(`url\(\./files/([^)]+)\)`).FindAllStringSubmatch(css, -1)
-	if len(urls) != 209 {
-		t.Fatalf("font file references = %d, want 209", len(urls))
+	if len(urls) != 207 {
+		t.Fatalf("font file references = %d, want 207", len(urls))
 	}
 	seen := make(map[string]bool, len(urls))
 	for _, match := range urls {
@@ -51,8 +64,8 @@ func TestBundledFontStylesheetReferencesExistingWoff2Files(t *testing.T) {
 			t.Errorf("font file %q is not a WOFF2 file", name)
 		}
 	}
-	if len(seen) != 209 {
-		t.Errorf("unique font files = %d, want 209", len(seen))
+	if len(seen) != 207 {
+		t.Errorf("unique font files = %d, want 207", len(seen))
 	}
 }
 
@@ -72,7 +85,7 @@ func TestBundledFontLicensesShipWithAssets(t *testing.T) {
 			t.Errorf("license %s does not contain SIL Open Font License", entry.Name())
 		}
 	}
-	if len(names) != 6 {
-		t.Fatalf("font license files = %v, want six OFL files", names)
+	if len(names) != 5 {
+		t.Fatalf("font license files = %v, want five OFL files", names)
 	}
 }

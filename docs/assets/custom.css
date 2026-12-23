@@ -4,6 +4,25 @@
   --md-primary-fg-color--dark: #8e3520;
   --md-accent-fg-color: #b0492d;
   --md-typeset-a-color: #b0492d;
+  --md-text-font: "Inter Variable", "Noto Sans SC Variable", sans-serif;
+  --md-code-font: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+
+:root {
+  font-synthesis-weight: none;
+}
+
+/* Match the public site: Smiley Sans for Chinese and Latin display headings. */
+.md-typeset h1,
+.md-typeset h2,
+.md-typeset h3,
+.md-typeset h4,
+.md-typeset h5,
+.md-typeset h6,
+.md-header__title,
+.md-nav__title {
+  font-family: "Smiley Sans", "Inter Variable", "Noto Sans SC Variable", sans-serif;
+  font-weight: 400;
 }
 
 [data-md-color-scheme="slate"] {

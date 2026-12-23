@@ -299,8 +299,8 @@ func TestAdminBrandingUsesUploadedLogo(t *testing.T) {
 func TestAdminUsesBundledFonts(t *testing.T) {
 	index := readStatic(t, "index.html")
 	for _, want := range []string{
-		`/assets/mote/fonts/fonts.css?v=1.0.1`,
-		`assets/admin.css?v=1.0.1`,
+		`/assets/mote/fonts/fonts.css?v=1.0.2`,
+		`assets/admin.css?v=1.0.2`,
 	} {
 		if !strings.Contains(index, want) {
 			t.Errorf("admin index.html missing %q", want)
@@ -309,7 +309,7 @@ func TestAdminUsesBundledFonts(t *testing.T) {
 	css := readStatic(t, "assets/admin.css")
 	for _, want := range []string{
 		`--font: "Inter Variable", "Noto Sans SC Variable", sans-serif;`,
-		`--display: "Montserrat Variable", "Smiley Sans", "Inter Variable",`,
+		`--display: "Smiley Sans", "Inter Variable", "Noto Sans SC Variable", sans-serif;`,
 		`--serif: "Playfair Display Variable", "Noto Serif SC Variable", serif;`,
 	} {
 		if !strings.Contains(css, want) {
@@ -317,7 +317,7 @@ func TestAdminUsesBundledFonts(t *testing.T) {
 		}
 	}
 	adminJS := readStatic(t, "assets/admin.js")
-	if !strings.Contains(adminJS, `font-family="'Inter', 'Noto Sans SC', sans-serif"`) {
-		t.Error("admin.js favicon mark does not use the bundled font stack")
+	if !strings.Contains(adminJS, `font-family="'Smiley Sans', 'Inter Variable', 'Noto Sans SC Variable', sans-serif" font-size="17" font-weight="400"`) {
+		t.Error("admin.js favicon mark does not use the bundled Smiley display stack at weight 400")
 	}
 }

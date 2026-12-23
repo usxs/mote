@@ -18,6 +18,7 @@
 }
 
 :root {
+  font-synthesis-weight: none;
   color-scheme: light;
   --bg: #f3f5f7;
   --bg-soft: #eef1f4;
@@ -61,8 +62,7 @@
   --sidebar-width: 254px;
   --topbar-h: 72px;
   --font: "Inter Variable", "Noto Sans SC Variable", sans-serif;
-  --display: "Montserrat Variable", "Smiley Sans", "Inter Variable",
-    "Noto Sans SC Variable", sans-serif;
+  --display: "Smiley Sans", "Inter Variable", "Noto Sans SC Variable", sans-serif;
   --mono: ui-monospace, monospace;
   --serif: "Playfair Display Variable", "Noto Serif SC Variable", serif;
 }
@@ -882,7 +882,7 @@ select.input {
   color: #ffffff;
   font-family: var(--display);
   font-size: 19px;
-  font-weight: 700;
+  font-weight: 400;
   letter-spacing: -0.03em;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 6px 16px -6px rgba(20, 184, 166, 0.7);
 }
@@ -897,7 +897,7 @@ select.input {
 .brand-name {
   font-family: var(--display);
   font-size: 16px;
-  font-weight: 700;
+  font-weight: 400;
   letter-spacing: -0.01em;
 }
 
@@ -1112,7 +1112,7 @@ select.input {
 .topbar-title {
   font-family: var(--display);
   font-size: 18px;
-  font-weight: 700;
+  font-weight: 400;
   letter-spacing: -0.02em;
   line-height: 1.25;
   white-space: nowrap;
@@ -1538,7 +1538,7 @@ select.input {
 .page-header h1 {
   font-family: var(--display);
   font-size: 22px;
-  font-weight: 650;
+  font-weight: 400;
 }
 
 /* --------------------------------------------------------------------------
@@ -1818,7 +1818,7 @@ select.input {
   margin-top: 30px;
   font-family: var(--display);
   font-size: clamp(28px, 3.2vw, 38px);
-  font-weight: 700;
+  font-weight: 400;
   letter-spacing: -0.03em;
   line-height: 1.22;
   color: #ffffff;
@@ -2144,7 +2144,7 @@ select.input {
   margin-top: 7px;
   font-family: var(--display);
   font-size: 27px;
-  font-weight: 650;
+  font-weight: 400;
   letter-spacing: -0.025em;
 }
 
@@ -2480,7 +2480,7 @@ select.input {
 
 .page-intro h1 {
   max-width: 720px;
-  font-family: var(--display);
+  font-family: var(--display); font-weight: 400;
   font-size: clamp(22px, 2.4vw, 28px);
   letter-spacing: -0.025em;
 }
@@ -2571,7 +2571,7 @@ select.input {
 .stat-value {
   font-family: var(--display);
   font-size: 26px;
-  font-weight: 650;
+  font-weight: 400;
   line-height: 1.1;
   letter-spacing: -0.03em;
   font-variant-numeric: tabular-nums;
@@ -5027,8 +5027,7 @@ select.input {
   --sidebar-muted: #a99b87;
   --sidebar-active: rgba(195, 116, 89, 0.16);
   --sidebar-active-text: #f1c6b6;
-  --display: "Montserrat Variable", "Smiley Sans", "Inter Variable",
-    "Noto Sans SC Variable", sans-serif;
+  --display: "Smiley Sans", "Inter Variable", "Noto Sans SC Variable", sans-serif;
   --serif: "Playfair Display Variable", "Noto Serif SC Variable", serif;
 }
 
@@ -5044,7 +5043,7 @@ body {
   background: var(--accent);
   box-shadow: none;
   font-family: var(--display);
-  font-weight: 650;
+  font-weight: 400;
 }
 
 .sidebar {
@@ -5102,7 +5101,7 @@ body {
 .topbar-title {
   font-family: var(--display);
   font-size: 20px;
-  font-weight: 600;
+  font-weight: 400;
 }
 
 .card {
@@ -5306,7 +5305,7 @@ body {
 .stat-value {
   font-family: var(--display);
   font-size: 24px;
-  font-weight: 650;
+  font-weight: 400;
 }
 
 .stat-label {
@@ -5331,7 +5330,7 @@ body {
 
 .page-intro h2 {
   font-family: var(--display);
-  font-weight: 650;
+  font-weight: 400;
   letter-spacing: -0.02em;
 }
 
@@ -5358,7 +5357,7 @@ body {
 .auth-headline {
   font-family: var(--display);
   font-size: clamp(30px, 3.4vw, 44px);
-  font-weight: 650;
+  font-weight: 400;
   letter-spacing: -0.035em;
 }
 
@@ -5378,7 +5377,7 @@ body {
 
 .auth-card-head h2 {
   font-family: var(--display);
-  font-weight: 650;
+  font-weight: 400;
 }
 
 /* --------------------------------------------------------------------------
@@ -5457,7 +5456,7 @@ body {
   background: transparent;
   font-family: var(--display);
   font-size: clamp(30px, 3.6vw, 44px);
-  font-weight: 600;
+  font-weight: 400;
   letter-spacing: -0.035em;
   line-height: 1.2;
   box-shadow: none;
@@ -5505,7 +5504,7 @@ body {
 .protection-head .card-title {
   font-family: var(--display);
   font-size: 18px;
-  font-weight: 650;
+  font-weight: 400;
 }
 
 .protection-head .card-desc {
@@ -5685,7 +5684,7 @@ body {
   margin: 1.5em 0 0.55em;
   color: var(--text);
   font-family: var(--display);
-  font-weight: 650;
+  font-weight: 400;
   letter-spacing: -0.02em;
 }
 
@@ -6180,7 +6179,7 @@ body {
   color: var(--text);
   font-family: var(--display);
   font-size: clamp(29px, 3.4vw, 43px);
-  font-weight: 650;
+  font-weight: 400;
   letter-spacing: -0.035em;
   line-height: 1.22;
   box-shadow: none;

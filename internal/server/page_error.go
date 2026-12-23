@@ -201,8 +201,8 @@ const defaultErrorHTML = `<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <!--seo:start--><title>加载失败</title><!--seo:end-->
-<link rel="stylesheet" href="/assets/mote/fonts/fonts.css?v=1.0.1">
-<style>body{font-family:'Inter','Noto Sans SC',sans-serif;max-width:680px;margin:12vh auto;padding:0 24px;line-height:1.7;color:#2b2622;background:#f7f3ea}a{color:#b0492d}.code{font-family:ui-monospace,monospace;color:#8a8178;font-size:13px}h1{font-family:'Montserrat','Smiley Sans','Noto Sans SC',sans-serif;font-weight:700;font-size:32px;line-height:1.2;margin:8px 0 12px}.mark{width:52px;height:52px;border:1px solid #d9d0c4;border-radius:50%;display:grid;place-items:center;font-size:22px;margin:22px 0}</style>
+<link rel="stylesheet" href="/assets/mote/fonts/fonts.css?v=1.0.2">
+<style>body{font-family:'Inter Variable','Noto Sans SC Variable',sans-serif;font-synthesis-weight:none;max-width:680px;margin:12vh auto;padding:0 24px;line-height:1.7;color:#2b2622;background:#f7f3ea}a{color:#b0492d}.code{font-family:ui-monospace,monospace;color:#8a8178;font-size:13px}h1{font-family:'Smiley Sans','Inter Variable','Noto Sans SC Variable',sans-serif;font-weight:400;font-size:32px;line-height:1.2;margin:8px 0 12px}.mark{width:52px;height:52px;border:1px solid #d9d0c4;border-radius:50%;display:grid;place-items:center;font-size:22px;margin:22px 0}</style>
 </head>
 <body>
 <main>

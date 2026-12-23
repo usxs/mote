@@ -5,8 +5,8 @@ import {
   toast, confirmDialog, formModal, openModal, emptyState, errorState, loadingState,
   formatDateTime, formatDate, formatNumber, formatRelative, statusBadge, statusLabel,
   isHttpUrl, setButtonBusy, textInput, truncate,
-} from './core.js?v=1.0.1';
-import { themeSettingsPage } from './system.js?v=1.0.1';
+} from './core.js?v=1.0.2';
+import { themeSettingsPage } from './system.js?v=1.0.2';
 
 /* ------------------------------------------------------------------ */
 /* Shared bits                                                         */

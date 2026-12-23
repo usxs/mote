@@ -4,9 +4,20 @@ All notable changes to Mote are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project aims
 to use [Semantic Versioning](https://semver.org/).
 
-The latest release is **v1.0.1**. An English mirror is maintained in
+The latest release is **v1.0.2**. An English mirror is maintained in
 [CHANGELOG.en.md](CHANGELOG.en.md); both files are used to build bilingual
 GitHub Release notes.
+
+## [1.0.2] - 2026-12-23
+
+### Changed
+
+- 统一全站标题字体为得意黑（Smiley Sans）：中文、英文与数字共用同一套标题字形，不再单独使用 Montserrat 作为英文标题；移除 Montserrat 字体文件与许可，内置标题字体统一使用 400 字重并关闭标题的字重合成。
+- 官网与文档站接入共享字体栈；修复错误页、订阅页、邮件模板与后台 SVG 中字体族名不一致的问题，静态资源查询串统一提升到 `1.0.2`，官网 `site.css` 提升到 `v=6`。
+
+### Fixed
+
+- 修复英文与数字标题回退到正体无衬线字体、与中文得意黑斜体不一致的问题，现统一使用得意黑自带的拉丁字母与数字字形。
 
 ## [1.0.1] - 2026-12-21
 
