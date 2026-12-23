@@ -4,14 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Mote 1.0 — 轻量的自托管内容系统，用于博客、瞬间、专题与书签</title>
-  <meta name="description" content="Mote 1.0 是轻量的自托管内容系统，用于博客文章、瞬间、专题与书签导航。单个 Go 二进制，默认 SQLite，可选 MySQL；内置媒体分组、修订历史、加密备份、邮件订阅与评论反垃圾，前端零构建。">
+  <meta name="description" content="Mote 1.0 是轻量的自托管内容系统，用于博客文章、瞬间、专题与书签导航。单个 Go 二进制，默认 SQLite，可选 MySQL；内置媒体分组、修订历史、加密备份、邮件订阅、评论反垃圾与自托管开源字体，前端零构建。">
   <link rel="canonical" href="https://www.mote.blog/">
   <link rel="alternate" hreflang="zh-Hans" href="https://www.mote.blog/">
   <link rel="alternate" hreflang="en" href="https://www.mote.blog/en/">
   <link rel="alternate" hreflang="x-default" href="https://www.mote.blog/">
   <meta name="theme-color" content="#f7f3ea">
   <meta property="og:title" content="Mote 1.0 — 认真写博客、随手发瞬间、顺手收藏链接的轻量自托管站点">
-  <meta property="og:description" content="单个 Go 二进制，内置媒体分组、修订历史、加密备份、邮件订阅与评论反垃圾，Markdown 服务端渲染，前端零构建。">
+  <meta property="og:description" content="单个 Go 二进制，内置媒体分组、修订历史、加密备份、邮件订阅、评论反垃圾与自托管开源字体，Markdown 服务端渲染，前端零构建。">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://www.mote.blog/">
   <meta property="og:image" content="https://www.mote.blog/og.png">
@@ -19,7 +19,7 @@
   <meta property="og:site_name" content="Mote">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Mote 1.0 — 轻量的自托管内容系统">
-  <meta name="twitter:description" content="博客文章、瞬间、专题与书签导航，单个 Go 二进制，内置备份与邮件订阅，前端零构建。">
+  <meta name="twitter:description" content="博客文章、瞬间、专题与书签导航，单个 Go 二进制，内置备份、邮件订阅与自托管开源字体，前端零构建。">
   <meta name="twitter:image" content="https://www.mote.blog/og.png">
   <script>
     (function () {
@@ -48,7 +48,7 @@
       "@context": "https://schema.org",
       "@type": "SoftwareApplication",
       "name": "Mote",
-      "description": "轻量的自托管内容系统，用于博客文章、瞬间、专题与书签导航。单个 Go 二进制，默认 SQLite，Markdown 服务端渲染，内置媒体分组、修订历史、加密备份与评论反垃圾。",
+      "description": "轻量的自托管内容系统，用于博客文章、瞬间、专题与书签导航。单个 Go 二进制，默认 SQLite，Markdown 服务端渲染，内置媒体分组、修订历史、加密备份、评论反垃圾与自托管开源字体。",
       "url": "https://www.mote.blog/",
       "license": "MIT",
       "downloadUrl": "https://github.com/usxs/mote/releases",
@@ -111,7 +111,7 @@
         <div class="hero-inner">
           <a class="release-badge" href="https://github.com/usxs/mote/releases" target="_blank" rel="noopener"><span class="release-version" data-github-version hidden></span><span>查看更新</span></a>
           <h1 id="hero-title"><span class="hero-phrase">一个可以</span><span class="hero-phrase">认真写博客、<wbr></span><span class="hero-phrase">随手发瞬间、<wbr></span><span class="hero-phrase">顺手收藏链接<wbr>的</span><span class="hero-phrase">轻量自托管站点。</span></h1>
-          <p class="hero-desc">Mote 1.0 是单二进制、零构建前端的内容系统：后端使用 Go，默认 SQLite（可选 MySQL），在服务端渲染 Markdown。写作、专题、媒体、备份、邮件订阅与反垃圾都在一个后台完成；下载一个文件或启动一个容器，完成向导即可开始。</p>
+          <p class="hero-desc">Mote 1.0 是单二进制、零构建前端的内容系统：后端使用 Go，默认 SQLite（可选 MySQL），在服务端渲染 Markdown，并内置整套可免费商用的开源字体。写作、专题、媒体、备份、邮件订阅与反垃圾都在一个后台完成；下载一个文件或启动一个容器，完成向导即可开始。</p>
           <div class="button-row hero-actions">
             <a class="btn btn-primary" href="#deploy">立即部署</a>
             <a class="btn btn-secondary" href="https://demo.mote.blog" target="_blank" rel="noopener">进入演示站</a>
@@ -127,7 +127,7 @@
       <div class="wrap stats-grid">
         <div class="stat-item">
           <p class="stat-number"><span class="stat-value">1</span><span class="stat-unit">个二进制</span></p>
-          <p class="stat-label">下载后直接运行</p>
+          <p class="stat-label">下载后直接运行，字体已内置</p>
         </div>
         <div class="stat-item">
           <p class="stat-number"><span class="stat-value">0</span><span class="stat-unit">构建步骤</span></p>
@@ -135,7 +135,7 @@
         </div>
         <div class="stat-item">
           <p class="stat-number"><span class="stat-value">0</span><span class="stat-unit">CDN 依赖</span></p>
-          <p class="stat-label">不加载外部脚本、字体或资源</p>
+          <p class="stat-label">字体、脚本与资源全部自托管</p>
         </div>
         <div class="stat-item">
           <p class="stat-number"><span class="stat-value">5</span><span class="stat-unit">个平台</span></p>
@@ -154,7 +154,7 @@
     <section class="section whats-new" id="whats-new" aria-labelledby="whats-new-title">
       <div class="wrap">
         <h2 id="whats-new-title">1.0 正式版，为长期写作打好底子</h2>
-        <p class="section-lead">这一版把内容管理、站点运营和日常体验一次补齐。仍然是一个二进制、一个数据目录，不需要额外插件。</p>
+        <p class="section-lead">1.0 把内容管理、站点运营和日常体验一次补齐，1.0.1–1.0.2 又统一了自托管开源字体。仍然是一个二进制、一个数据目录，不需要额外插件。</p>
         <div class="grid-3">
           <article class="card feature-card">
             <span class="icon-box"><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></svg></span>
@@ -164,12 +164,12 @@
           <article class="card feature-card">
             <span class="icon-box"><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M22 2 11 13"/><path d="m22 2-7 20-4-9-9-4Z"/></svg></span>
             <h3>站点能力更完整</h3>
-            <p>用专题聚合系列文章，手动关联或自动推荐相关文章；媒体 ALT 与失效链接检查补齐内容质量。Webhook、IndexNow、邮件订阅双确认与群发都在设置里按需开启。</p>
+            <p>用专题聚合系列文章，手动关联或自动推荐相关文章；媒体 ALT 与失效链接检查补齐内容质量。Webhook、IndexNow、邮件订阅双确认与群发作为可关闭模块，按需开启。</p>
           </article>
           <article class="card feature-card">
             <span class="icon-box"><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m12 3 1.9 5.6L20 10l-6.1 1.4L12 17l-1.9-5.6L4 10l6.1-1.4Z"/><path d="M19 16v4M17 18h4M5 3v4M3 5h4"/></svg></span>
             <h3>细节更统一</h3>
-            <p>模块独立开关，关闭后不留入口；评论反垃圾从蜜罐、填写时间到频率和关键词多层过滤。上传的 Logo 同步到后台与邮件，标签筛选可再次点击反选，所有页面都有回到顶部。</p>
+            <p>全站改用可免费商用的自托管开源字体，中英文与数字标题统一为得意黑。模块独立开关，关闭后不留入口并保留数据；评论反垃圾多层过滤，Logo 同步后台与邮件，标签可多选反选，所有页面都有回到顶部。</p>
           </article>
         </div>
       </div>
@@ -180,12 +180,12 @@
         <h2 id="scenes-title">文章、瞬间、书签，一个站点装下</h2>
         <div class="grid-3">
           <article class="card scene-card">
-            <figure class="frame"><img src="assets/img/post.webp" width="720" height="450" alt="文章页，包含标题、日期、正文插图和排版后的文字。" loading="lazy" decoding="async"></figure>
+            <figure class="frame"><img src="assets/img/post.webp" width="720" height="450" alt="文章页，包含标题、日期与排版后的正文。" loading="lazy" decoding="async"></figure>
             <h3>文章</h3>
             <p>用 Markdown 写作，支持草稿自动保存与修订历史、置顶、定时发布和整篇加密。文章可归入专题并关联相关文章，上传图片自动生成多尺寸 WebP。</p>
           </article>
           <article class="card scene-card">
-            <figure class="frame"><img src="assets/img/moments.webp" width="720" height="450" alt="瞬间页面的时间线，展示带图片的短内容。" loading="lazy" decoding="async"></figure>
+            <figure class="frame"><img src="assets/img/moments.webp" width="720" height="450" alt="瞬间页面的时间线，展示短内容、图表与互动操作。" loading="lazy" decoding="async"></figure>
             <h3>瞬间</h3>
             <p>随手发一条短内容，可以带图片，支持评论和匿名点赞，按时间线展示。</p>
           </article>
@@ -195,7 +195,7 @@
             <p>把常用站点整理成可分组的导航页。友链通过前台表单申请，在后台审核。</p>
           </article>
         </div>
-        <p class="section-note">友链、站点监测、数据统计等模块可以在后台单独关闭，关闭后前台不留下入口；修订历史、专题、媒体分组与链接检查均已内置。</p>
+        <p class="section-note">友链、站点监测、数据统计等模块可以在后台单独关闭，关闭后前台不留下入口并保留已有数据；Webhook 通知、IndexNow 与邮件订阅默认关闭、可按需开启。修订历史、专题、媒体分组与链接检查均已内置。</p>
       </div>
     </section>
 
@@ -231,10 +231,10 @@
             </div>
             <div class="tab-panel" role="tabpanel" id="panel-admin-themes" aria-labelledby="tab-admin-themes" tabindex="0" hidden>
               <figure class="frame"><img src="assets/img/admin-themes.webp" width="720" height="450" alt="Mote 后台主题与模块页面，展示主题管理和模块开关。" loading="lazy" decoding="async"></figure>
-              <p class="tab-desc">上传 zip 安装主题，即时切换。友链、探针、站点监测、数据统计可以单独开关。</p>
+              <p class="tab-desc">上传 zip 安装主题，即时切换。友链、探针、站点监测、数据统计，以及 Webhook 通知、IndexNow 与邮件订阅可单独开关，关闭后保留数据。</p>
             </div>
             <div class="tab-panel" role="tabpanel" id="panel-admin-security" aria-labelledby="tab-admin-security" tabindex="0" hidden>
-              <figure class="frame"><img src="assets/img/admin-security.webp" width="720" height="450" alt="Mote 后台安全设置页面，包含两步验证、通行密钥和 API Key 设置。" loading="lazy" decoding="async"></figure>
+              <figure class="frame"><img src="assets/img/admin-security.webp" width="720" height="450" alt="Mote 后台安全设置页面，显示管理员账户、管理员入口与密码设置。" loading="lazy" decoding="async"></figure>
               <p class="tab-desc">两步验证、通行密钥、API Key 作用域，以及可以自定义的管理员入口。</p>
             </div>
             <div class="tab-panel" role="tabpanel" id="panel-admin-linkchecks" aria-labelledby="tab-admin-linkchecks" tabindex="0" hidden>
@@ -253,7 +253,7 @@
           <article class="card feature-card">
             <span class="icon-box"><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8M8 17h5"/></svg></span>
             <h3>单个文件，零构建</h3>
-            <p>一个二进制或一个容器就能运行。前端没有框架、没有打包、没有 CDN。</p>
+            <p>一个二进制或一个容器就能运行。内置可免费商用的自托管开源字体，前端没有框架、没有打包、没有外部 CDN。</p>
           </article>
           <article class="card feature-card">
             <span class="icon-box"><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></svg></span>
@@ -278,7 +278,7 @@
           <article class="card feature-card">
             <span class="icon-box"><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></svg></span>
             <h3>随手可改</h3>
-            <p>中英双语界面，主题即时切换，模块独立开关；上传的 Logo 会同步到后台、登录页与邮件模板。</p>
+            <p>中英双语界面，主题即时切换，模块独立开关并保留数据；整套开源字体可在自定义主题中复用，上传的 Logo 会同步到后台、登录页与邮件模板。</p>
           </article>
         </div>
       </div>
@@ -295,6 +295,7 @@
                 <li><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg><span>登录</span></li>
                 <li><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg><span>写文章、页面和瞬间</span></li>
                 <li><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg><span>管理分类与标签</span></li>
+                <li><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg><span>创建专题与关联相关文章</span></li>
                 <li><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg><span>发表评论</span></li>
                 <li><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg><span>上传图片</span></li>
                 <li><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg><span>添加通行密钥</span></li>
@@ -316,7 +317,8 @@
                 <li>主题安装与切换</li>
                 <li>回收站与跳转</li>
                 <li>内容导入导出</li>
-                <li>Webhook 与 Newsletter</li>
+                <li>链接检查</li>
+                <li>Webhook、IndexNow 与邮件订阅</li>
               </ul>
             </div>
             <div class="demo-group">

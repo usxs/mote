@@ -4,14 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Mote 1.0 — A lightweight self-hosted content system for blogs, moments, topics and bookmarks</title>
-  <meta name="description" content="Mote 1.0 is a lightweight self-hosted content system for blog posts, moments, topics and bookmark navigation. One Go binary, SQLite by default (MySQL optional), with media groups, revision history, encrypted backups, newsletters and comment anti-spam — plus a build-free frontend.">
+  <meta name="description" content="Mote 1.0 is a lightweight self-hosted content system for blog posts, moments, topics and bookmark navigation. One Go binary, SQLite by default (MySQL optional), with media groups, revision history, encrypted backups, newsletters, comment anti-spam and self-hosted open-source fonts — plus a build-free frontend.">
   <link rel="canonical" href="https://www.mote.blog/en/">
   <link rel="alternate" hreflang="zh-Hans" href="https://www.mote.blog/">
   <link rel="alternate" hreflang="en" href="https://www.mote.blog/en/">
   <link rel="alternate" hreflang="x-default" href="https://www.mote.blog/">
   <meta name="theme-color" content="#f7f3ea">
   <meta property="og:title" content="Mote 1.0 — A lightweight self-hosted site for a serious blog, everyday moments, topics and useful links">
-  <meta property="og:description" content="One Go binary with media groups, revision history, encrypted backups, newsletters and comment anti-spam. Markdown on the server and a build-free frontend.">
+  <meta property="og:description" content="One Go binary with media groups, revision history, encrypted backups, newsletters, comment anti-spam and self-hosted open-source fonts. Markdown on the server and a build-free frontend.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://www.mote.blog/en/">
   <meta property="og:image" content="https://www.mote.blog/og.png">
@@ -19,7 +19,7 @@
   <meta property="og:site_name" content="Mote">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Mote 1.0 — A lightweight self-hosted content system">
-  <meta name="twitter:description" content="Blog posts, moments, topics and bookmark navigation in one Go binary with backups, newsletters and a build-free frontend.">
+  <meta name="twitter:description" content="Blog posts, moments, topics and bookmark navigation in one Go binary with backups, newsletters, self-hosted fonts and a build-free frontend.">
   <meta name="twitter:image" content="https://www.mote.blog/og.png">
   <script>
     (function () {
@@ -47,7 +47,7 @@
       "@context": "https://schema.org",
       "@type": "SoftwareApplication",
       "name": "Mote",
-      "description": "A lightweight self-hosted content system for blog posts, moments, topics and bookmark navigation. One Go binary, SQLite by default, Markdown rendered on the server, with media groups, revision history, encrypted backups and comment anti-spam.",
+      "description": "A lightweight self-hosted content system for blog posts, moments, topics and bookmark navigation. One Go binary, SQLite by default, Markdown rendered on the server, with media groups, revision history, encrypted backups, comment anti-spam and self-hosted open-source fonts.",
       "url": "https://www.mote.blog/en/",
       "license": "MIT",
       "downloadUrl": "https://github.com/usxs/mote/releases",
@@ -110,7 +110,7 @@
         <div class="hero-inner">
           <a class="release-badge" href="https://github.com/usxs/mote/releases" target="_blank" rel="noopener"><span class="release-version" data-github-version hidden></span><span>View updates</span></a>
           <h1 id="hero-title">A lightweight self-hosted site for a serious blog, everyday moments and useful links.</h1>
-          <p class="hero-desc">Mote 1.0 is a single-binary content system with a build-free frontend. The backend is written in Go, uses SQLite by default (MySQL optional) and renders Markdown on the server. Writing, topics, media, backups, email subscriptions and anti-spam all live in one admin. Download one file or start one container, finish the wizard and start writing.</p>
+          <p class="hero-desc">Mote 1.0 is a single-binary content system with a build-free frontend. The backend is written in Go, uses SQLite by default (MySQL optional) and renders Markdown on the server, with a complete bundled set of open-source fonts free for commercial use. Writing, topics, media, backups, email subscriptions and anti-spam all live in one admin. Download one file or start one container, finish the wizard and start writing.</p>
           <div class="button-row hero-actions">
             <a class="btn btn-primary" href="#deploy">Deploy now</a>
             <a class="btn btn-secondary" href="https://demo.mote.blog" target="_blank" rel="noopener">Open the demo</a>
@@ -126,7 +126,7 @@
       <div class="wrap stats-grid">
         <div class="stat-item">
           <p class="stat-number"><span class="stat-value">1</span><span class="stat-unit">binary</span></p>
-          <p class="stat-label">Runs right after download</p>
+          <p class="stat-label">Runs right after download, fonts included</p>
         </div>
         <div class="stat-item">
           <p class="stat-number"><span class="stat-value">0</span><span class="stat-unit">build steps</span></p>
@@ -134,7 +134,7 @@
         </div>
         <div class="stat-item">
           <p class="stat-number"><span class="stat-value">0</span><span class="stat-unit">CDN dependencies</span></p>
-          <p class="stat-label">No external scripts, fonts or assets</p>
+          <p class="stat-label">Fonts, scripts and assets are all self-hosted</p>
         </div>
         <div class="stat-item">
           <p class="stat-number"><span class="stat-value">5</span><span class="stat-unit">platforms</span></p>
@@ -153,7 +153,7 @@
     <section class="section whats-new" id="whats-new" aria-labelledby="whats-new-title">
       <div class="wrap">
         <h2 id="whats-new-title">Version 1.0: a sturdier base for writing for the long run</h2>
-        <p class="section-lead">This release rounds out content management, site operations and everyday polish. It is still one binary and one data directory, with no plugins required.</p>
+        <p class="section-lead">Version 1.0 rounds out content management, site operations and everyday polish, and 1.0.1–1.0.2 unify the self-hosted open-source typography. It is still one binary and one data directory, with no plugins required.</p>
         <div class="grid-3">
           <article class="card feature-card">
             <span class="icon-box"><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></svg></span>
@@ -163,12 +163,12 @@
           <article class="card feature-card">
             <span class="icon-box"><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M22 2 11 13"/><path d="m22 2-7 20-4-9-9-4Z"/></svg></span>
             <h3>More complete publishing tools</h3>
-            <p>Group series into topics and link related posts manually or automatically; ALT text and broken-link checks keep content quality in view. Webhooks, IndexNow and double opt-in newsletter campaigns can be enabled when you need them.</p>
+            <p>Group series into topics and link related posts manually or automatically; ALT text and broken-link checks keep content quality in view. Webhooks, IndexNow and double opt-in newsletter campaigns are toggleable modules you can enable when needed.</p>
           </article>
           <article class="card feature-card">
             <span class="icon-box"><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m12 3 1.9 5.6L20 10l-6.1 1.4L12 17l-1.9-5.6L4 10l6.1-1.4Z"/><path d="M19 16v4M17 18h4M5 3v4M3 5h4"/></svg></span>
             <h3>Polish in every detail</h3>
-            <p>Modules can be switched off independently and leave no entry behind. Comment anti-spam filters with a honeypot, fill time, rate limits and keywords. Uploaded logos flow through the admin and email, tag filters toggle off, and every public page has a back-to-top button.</p>
+            <p>The whole site uses self-hosted open-source fonts free for commercial use, with Chinese, English and numerals sharing Smiley Sans headings. Modules switch off independently, leave no entry behind and keep their data; comment anti-spam is layered, logos flow through admin and email, tag filters support multi-select and deselect, and every public page has a back-to-top button.</p>
           </article>
         </div>
       </div>
@@ -179,12 +179,12 @@
         <h2 id="scenes-title">Posts, moments and bookmarks, all in one site</h2>
         <div class="grid-3">
           <article class="card scene-card">
-            <figure class="frame"><img src="../assets/img/post.webp" width="720" height="450" alt="Post page with a title, date, illustration and formatted body text." loading="lazy" decoding="async"></figure>
+            <figure class="frame"><img src="../assets/img/post.webp" width="720" height="450" alt="Post page with a title, date and formatted body text." loading="lazy" decoding="async"></figure>
             <h3>Posts</h3>
             <p>Write in Markdown with autosaved drafts and revision history, pinning, scheduled publishing and whole-post encryption. Posts can belong to topics and link related posts; uploaded images generate responsive WebP variants.</p>
           </article>
           <article class="card scene-card">
-            <figure class="frame"><img src="../assets/img/moments.webp" width="720" height="450" alt="Moments timeline showing short posts, some with images." loading="lazy" decoding="async"></figure>
+            <figure class="frame"><img src="../assets/img/moments.webp" width="720" height="450" alt="Moments timeline showing short posts, diagrams and interaction actions." loading="lazy" decoding="async"></figure>
             <h3>Moments</h3>
             <p>Share a short post on the fly, with images, comments and anonymous likes, displayed as a timeline.</p>
           </article>
@@ -194,7 +194,7 @@
             <p>Organise useful sites into a grouped navigation page. Friend links are requested through a public form and reviewed in the admin.</p>
           </article>
         </div>
-        <p class="section-note">Modules such as friend links, site monitoring and stats can be switched off individually in the admin, leaving no trace on the public site; revision history, topics, media groups and link checks are built in.</p>
+        <p class="section-note">Modules such as friend links, site monitoring and stats can be switched off individually in the admin, leaving no trace on the public site while keeping existing data; webhook notifications, IndexNow and newsletter subscriptions are off by default and can be enabled when needed. Revision history, topics, media groups and link checks are built in.</p>
       </div>
     </section>
 
@@ -230,10 +230,10 @@
             </div>
             <div class="tab-panel" role="tabpanel" id="panel-admin-themes" aria-labelledby="tab-admin-themes" tabindex="0" hidden>
               <figure class="frame"><img src="../assets/img/admin-themes.webp" width="720" height="450" alt="Mote admin themes and modules page with theme management and module switches." loading="lazy" decoding="async"></figure>
-              <p class="tab-desc">Install themes by uploading a zip and switch instantly. Friend links, probes, site monitoring and stats can each be toggled.</p>
+              <p class="tab-desc">Install themes by uploading a zip and switch instantly. Friend links, probes, site monitoring and stats, plus webhook notifications, IndexNow and newsletter subscriptions can each be toggled off while keeping their data.</p>
             </div>
             <div class="tab-panel" role="tabpanel" id="panel-admin-security" aria-labelledby="tab-admin-security" tabindex="0" hidden>
-              <figure class="frame"><img src="../assets/img/admin-security.webp" width="720" height="450" alt="Mote admin security settings with two-step verification, passkeys and API keys." loading="lazy" decoding="async"></figure>
+              <figure class="frame"><img src="../assets/img/admin-security.webp" width="720" height="450" alt="Mote admin security settings showing admin account, admin path and password settings." loading="lazy" decoding="async"></figure>
               <p class="tab-desc">Two-step verification, passkeys, API key scopes and a customisable admin path.</p>
             </div>
             <div class="tab-panel" role="tabpanel" id="panel-admin-linkchecks" aria-labelledby="tab-admin-linkchecks" tabindex="0" hidden>
@@ -252,7 +252,7 @@
           <article class="card feature-card">
             <span class="icon-box"><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8M8 17h5"/></svg></span>
             <h3>One file, zero build</h3>
-            <p>Run it from one binary or one container. The frontend has no framework, no bundler and no CDN.</p>
+            <p>Run it from one binary or one container. A bundled set of self-hosted open-source fonts free for commercial use is included; the frontend has no framework, no bundler and no external CDN.</p>
           </article>
           <article class="card feature-card">
             <span class="icon-box"><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></svg></span>
@@ -277,7 +277,7 @@
           <article class="card feature-card">
             <span class="icon-box"><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></svg></span>
             <h3>Easy to change</h3>
-            <p>Chinese and English interface, instant theme switching and independently toggleable modules; uploaded logos flow through the admin, login and email templates.</p>
+            <p>Chinese and English interface, instant theme switching and independently toggleable modules that keep their data; the bundled open-source font stack can be reused by custom themes, and uploaded logos flow through the admin, login and email templates.</p>
           </article>
         </div>
       </div>
@@ -294,6 +294,7 @@
                 <li><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg><span>Sign in</span></li>
                 <li><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg><span>Write posts, pages and moments</span></li>
                 <li><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg><span>Manage categories and tags</span></li>
+                <li><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg><span>Create topics and link related posts</span></li>
                 <li><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg><span>Post comments</span></li>
                 <li><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg><span>Upload images</span></li>
                 <li><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg><span>Add a passkey</span></li>
@@ -315,7 +316,8 @@
                 <li>Theme install and switch</li>
                 <li>Recycle bin and redirects</li>
                 <li>Content import/export</li>
-                <li>Webhooks and Newsletter</li>
+                <li>Link checks</li>
+                <li>Webhooks, IndexNow and Newsletter</li>
               </ul>
             </div>
             <div class="demo-group">
