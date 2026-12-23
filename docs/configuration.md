@@ -97,6 +97,10 @@ user:password@tcp(127.0.0.1:3306)/mote?charset=utf8mb4&parseTime=false&loc=Local
 | `site.comments_enabled` | 总评论开关 |
 | `site.moments_comments_enabled` | 瞬间评论开关，独立于总开关；关闭后瞬间不显示评论按钮，也不接受提交 |
 | `site.comments_moderation` | 新评论是否需要审核 |
+| `site.comments_captcha` | 是否开启评论/友链验证码 |
+| `site.comments_captcha_type` | 验证码类型：`math`、`numeric`、`alphanumeric` 或 `turnstile`；选 `turnstile` 时需同时配置下方两个密钥 |
+| `site.turnstile_site_key` | Cloudflare Turnstile Site Key（免费版即可），会下发到公开页面用于渲染验证组件 |
+| `site.turnstile_secret_key` | Cloudflare Turnstile Secret Key，仅服务端调用 siteverify 使用，不会暴露在公开接口 |
 | `site.comment_min_seconds` | 评论最短填写时间（秒），0–60，默认 `2`；`0` 关闭 |
 | `site.comment_keywords` | 屏蔽关键词/正则，每行一个（或逗号/分号分隔）；`re:` 开头按正则匹配 |
 | `site.comment_max_links` | 单条评论最多链接数，0–20，默认 `2`；`0` 不限制 |

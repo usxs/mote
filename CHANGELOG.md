@@ -4,9 +4,19 @@ All notable changes to Mote are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project aims
 to use [Semantic Versioning](https://semver.org/).
 
-The latest release is **v1.0.3**. An English mirror is maintained in
+The latest release is **v1.0.4**. An English mirror is maintained in
 [CHANGELOG.en.md](CHANGELOG.en.md); both files are used to build bilingual
 GitHub Release notes.
+
+## [1.0.4] - 2026-12-23
+
+### Added
+
+- 评论区新增 Cloudflare Turnstile 免费版人机验证：站点设置可选择「Turnstile」并填写 Site Key / Secret Key，前端按需加载 Turnstile 脚本并自适应尺寸；公开评论接口校验 `captcha_token`（失效返回 `400 invalid_captcha`，验证服务不可用返回 `503 captcha_unavailable`），`GET /api/v1/captcha` 与评论列表 `meta` 返回验证码类型与 Site Key；未配置密钥时自动回退到原有算术验证码。
+
+### Changed
+
+- `POST /api/v1/posts/{slug}/comments` 与页面评论接口支持 `captcha_token`，管理后台评论设置展示 Turnstile 配置与密钥保存状态；更新 API 文档、OpenAPI 与配置说明，静态资源查询串提升到 `1.0.4`。
 
 ## [1.0.3] - 2026-12-23
 

@@ -8,10 +8,10 @@ import {
   safeHref, setButtonBusy, flashButtonSuccess, textInput, truncate,
   passkeySupported, passkeyErrorMessage, createPasskey, credentialToJSON, labelTable,
   identifyDevice, deviceGlyph, collapsibleList,
-} from './core.js?v=1.0.3';
-import { autoBackupPanel } from './auto_backup.js?v=1.0.3';
-import { createRedirectsPanel } from './redirects.js?v=1.0.3';
-import { transferPanel, webhookSettingsPanel, indexNowSettingsPanel } from './batch2.js?v=1.0.3';
+} from './core.js?v=1.0.4';
+import { autoBackupPanel } from './auto_backup.js?v=1.0.4';
+import { createRedirectsPanel } from './redirects.js?v=1.0.4';
+import { transferPanel, webhookSettingsPanel, indexNowSettingsPanel } from './batch2.js?v=1.0.4';
 
 /* ------------------------------------------------------------------ */
 /* Shared bits                                                         */
@@ -1726,7 +1726,31 @@ export async function settingsPage({ ctx, query }) {
     option('math', '算术题（推荐）', (site.comments_captcha_type || 'math') === 'math'),
     option('numeric', '数字验证码', site.comments_captcha_type === 'numeric'),
     option('alphanumeric', '字母数字验证码', site.comments_captcha_type === 'alphanumeric'),
-    option('turnstile', 'Cloudflare Turnstile', site.comments_captcha_type === 'turnstile'));
+    option('turnstile', 'Cloudflare Turnstile（免费版）', site.comments_captcha_type === 'turnstile'));
+  const turnstileSiteKeyInput = textInput(site.turnstile_site_key || '', {
+    placeholder: '0x4AAAAAAA...',
+    spellcheck: 'false',
+    autocomplete: 'off',
+  });
+  const turnstileSecretKeyInput = h('input', {
+    class: 'input', type: 'password', autocomplete: 'new-password',
+    spellcheck: 'false', placeholder: 'Cloudflare Turnstile Secret Key',
+    value: site.turnstile_secret_key || '',
+  });
+  const turnstileSiteKeyField = field('Turnstile Site Key', turnstileSiteKeyInput, {
+    hint: '在 Cloudflare 控制台 → Turnstile 添加站点后获取；免费版即可使用。',
+  });
+  const turnstileSecretKeyField = field('Turnstile Secret Key', turnstileSecretKeyInput, {
+    hint: '仅保存在服务端，用于向 Cloudflare 校验访客令牌，不会发送到公开页面。',
+  });
+  const turnstileKeys = h('div', { class: 'form-grid turnstile-keys', hidden: true },
+    turnstileSiteKeyField, turnstileSecretKeyField);
+  const refreshCaptchaFields = () => {
+    turnstileKeys.hidden = !(captchaEnabled.control.checked && captchaType.value === 'turnstile');
+  };
+  captchaEnabled.control.addEventListener('change', refreshCaptchaFields);
+  captchaType.addEventListener('change', refreshCaptchaFields);
+  refreshCaptchaFields();
   const ownerNicknameInput = textInput(site.owner_nickname || '站长', {
     maxlength: '40',
     placeholder: '站长',
@@ -1919,6 +1943,8 @@ export async function settingsPage({ ctx, query }) {
       comments_moderation: commentsModeration.control.checked,
       comments_captcha: captchaEnabled.control.checked,
       comments_captcha_type: captchaType.value,
+      turnstile_site_key: turnstileSiteKeyInput.value.trim(),
+      turnstile_secret_key: turnstileSecretKeyInput.value.trim(),
       comment_min_seconds: Number(commentMinSecondsInput.value),
       comment_keywords: commentKeywordsInput.value.trim(),
       comment_max_links: Number(commentMaxLinksInput.value),
@@ -2040,6 +2066,28 @@ export async function settingsPage({ ctx, query }) {
         return `${label}格式不正确。`;
       }
       setFieldError(fieldFor(input), '');
+    }
+    if (captchaEnabled.control.checked && captchaType.value === 'turnstile') {
+      for (const [input, wrapper, label] of [
+        [turnstileSiteKeyInput, turnstileSiteKeyField, 'Turnstile Site Key'],
+        [turnstileSecretKeyInput, turnstileSecretKeyField, 'Turnstile Secret Key'],
+      ]) {
+        const token = input.value.trim();
+        if (!token) {
+          setFieldError(wrapper, `请填写 ${label}。`);
+          input.focus();
+          return `请填写 ${label}。`;
+        }
+        if (!/^[A-Za-z0-9_-]+$/.test(token)) {
+          setFieldError(wrapper, `${label}只能包含字母、数字、下划线和短横线。`);
+          input.focus();
+          return `${label}格式不正确。`;
+        }
+        setFieldError(wrapper, '');
+      }
+    } else {
+      setFieldError(turnstileSiteKeyField, '');
+      setFieldError(turnstileSecretKeyField, '');
     }
     if (seoCanonicalInput.value.trim() && !isHttpUrl(seoCanonicalInput.value.trim())) {
       setFieldError(seoCanonicalField, '请输入完整的 http(s) 地址。');
@@ -2166,8 +2214,9 @@ export async function settingsPage({ ctx, query }) {
     momentsCommentsEnabled,
     captchaEnabled,
     field('验证码类型', captchaType, {
-      hint: '算术题与字符验证码由 Mote 自行生成；Cloudflare Turnstile 需在服务端配置密钥。',
+      hint: '算术题与字符验证码由 Mote 自行生成；Cloudflare Turnstile 免费版需填写 Site Key 与 Secret Key。',
     }),
+    turnstileKeys,
     field('站长昵称', ownerNicknameInput, {
       hint: '站长回复时显示的名称，修改后历史站长回复会同步更新。',
     }),

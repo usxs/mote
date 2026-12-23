@@ -1880,6 +1880,9 @@ iOS 通常不需要写设置；读取 `GET /api/v1/site` 即可获得公开配�
 | `link_check_enabled` | true | bool | 是否启用定时链接检查 |
 | `link_check_external` | false | bool | 是否检查外链 |
 | `link_check_interval_hours` | 24 | 1–168 | 定时检查间隔（小时） |
+| `comments_captcha_type` | `math` | `math` / `numeric` / `alphanumeric` / `turnstile` | 验证码类型；选择 `turnstile` 时需同时配置 `turnstile_site_key` 与 `turnstile_secret_key`，均为 Cloudflare Turnstile 免费版密钥（字母、数字、`_`、`-`，≤200 字符）；缺少任一密钥时自动回退到 `math` |
+| `turnstile_site_key` | 空 | ≤200 字符 | Cloudflare Turnstile Site Key，会通过公开接口 `meta.captcha_sitekey` 下发 |
+| `turnstile_secret_key` | 空 | ≤200 字符 | Cloudflare Turnstile Secret Key，仅服务端用于调用 siteverify，不会出现在公开响应中 |
 
 评论 POST 新增可选 `started_at`（Unix 秒）；关键词/正则命中返回 `400 blocked_content`，链接数超限返回 `400 too_many_links`，触发频率或最短填写时间返回 `429 rate_limited`，验证码错误仍为 `400 invalid_captcha`，`website` 蜜罐命中仍静默成功但不落库。
 
@@ -2254,7 +2257,8 @@ iOS 通常不需要写设置；读取 `GET /api/v1/site` 即可获得公开配�
 | `parent_id` | 可选；必须是同一文章下已审核通过的评论 |
 | `website` | 蜜罐字段，必须为空；非空时服务端不会写库、不入库，但仍返回 201 + `pending`，用于迷惑机器人 |
 | `started_at` | 可选，打开表单时的 Unix 秒；缺失或为 0 时兼容旧客户端不校验最短时间；填写过快（`comment_min_seconds`）返回 429 `rate_limited` |
-| `captcha_id` / `captcha_answer` | 仅当站点开启验证码时必填 |
+| `captcha_id` / `captcha_answer` | 开启算术题/字符验证码时必填 |
+| `captcha_token` | 开启 Cloudflare Turnstile 时必填，由前端 Turnstile 组件生成并提交服务端校验 |
 | 频率 / 内容 | 每 IP 受 `comment_rate_limit`/`comment_rate_burst` 限流；命中 `comment_keywords` 返回 `blocked_content`；正文链接数超过 `comment_max_links` 返回 `too_many_links` |
 
 成功：HTTP 201。
@@ -2289,7 +2293,8 @@ iOS 通常不需要写设置；读取 `GET /api/v1/site` 即可获得公开配�
 |---|---|---|
 | 403 | `comments_disabled` | 站点关闭评论 / 文章关闭评论 / 文章加密 |
 | 400 | `invalid_request` | 昵称、正文、邮箱或父评论不合法 |
-| 400 | `invalid_captcha` | 验证码错误或过期 |
+| 400 | `invalid_captcha` | 验证码错误、过期或 Turnstile 令牌无效 |
+| 503 | `captcha_unavailable` | Cloudflare Turnstile 校验服务暂时不可用或请求失败 |
 | 400 | `blocked_content` | 评论命中屏蔽关键词/正则 |
 | 400 | `too_many_links` | 评论链接数量超过 `site.comment_max_links` |
 | 404 | `not_found` | 文章不存在 |
@@ -2310,10 +2315,11 @@ iOS 通常不需要写设置；读取 `GET /api/v1/site` 即可获得公开配�
 }
 ```
 
-- `type`：`math` / `numeric` / `alphanumeric`；
-- 有效期 5 分钟，一次性；
-- 若站点关闭验证码，返回 404 `captcha_disabled`；
-- 当前实现对 numeric/alphanumeric 类型，`question` 里直接包含答案字符，属于现有实现，客户端按原样展示即可。
+- `type`：`math` / `numeric` / `alphanumeric` / `turnstile`；
+- 算术题/字符验证码有效期 5 分钟，一次性；当前实现对 numeric/alphanumeric 类型，`question` 里直接包含答案字符，属于现有实现，客户端按原样展示即可；
+- 当生效类型为 `turnstile` 时返回 `{"type":"turnstile","sitekey":"0x4AAAAA..."}`，前端使用 Cloudflare Turnstile 组件并在提交时携带 `captcha_token`；若配置为 `turnstile` 但缺少 Site Key 或 Secret Key，会自动回退为 `math`；
+- 评论、瞬间、友链列表接口的 `meta` 含当前生效的 `captcha_type`，Turnstile 模式下额外含 `captcha_sitekey`；
+- 若站点关闭验证码，返回 404 `captcha_disabled`。
 
 ### 4.6 瞬间 / 笔记
 

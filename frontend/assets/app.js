@@ -3354,6 +3354,136 @@
 
   var commentFormSeq = 0;
 
+  var turnstileScriptPromise = null;
+  function loadTurnstileScript() {
+    if (window.turnstile && typeof window.turnstile.render === 'function') {
+      return Promise.resolve(window.turnstile);
+    }
+    if (turnstileScriptPromise) return turnstileScriptPromise;
+    turnstileScriptPromise = new Promise(function (resolve, reject) {
+      function fail() {
+        turnstileScriptPromise = null;
+        var stale = document.querySelector('script[data-mote-turnstile]');
+        if (stale && stale.parentNode) stale.parentNode.removeChild(stale);
+        reject(new Error('Turnstile 加载失败'));
+      }
+      function ready() {
+        if (window.turnstile && typeof window.turnstile.render === 'function') resolve(window.turnstile);
+        else fail();
+      }
+      var script = document.querySelector('script[data-mote-turnstile]');
+      if (script) {
+        script.addEventListener('load', ready, { once: true });
+        script.addEventListener('error', fail, { once: true });
+        if (window.turnstile) ready();
+        return;
+      }
+      script = document.createElement('script');
+      script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+      script.async = true;
+      script.defer = true;
+      script.setAttribute('data-mote-turnstile', '1');
+      script.addEventListener('load', ready, { once: true });
+      script.addEventListener('error', fail, { once: true });
+      document.head.appendChild(script);
+    });
+    return turnstileScriptPromise;
+  }
+
+  // Renders a Cloudflare Turnstile widget (free plan, explicit rendering) and
+  // tracks its token. `reset()` obtains a fresh token after submission or failure.
+  function createTurnstileChallenge(container, sitekey, errorNode, options) {
+    options = options || {};
+    var widgetId = null;
+    var token = '';
+    var loading = false;
+    var destroyed = false;
+
+    function setError(message) {
+      if (errorNode) errorNode.textContent = message || '';
+    }
+
+    function renderWidget() {
+      if (destroyed || loading || widgetId !== null) return;
+      if (!sitekey) {
+        setError('人机验证尚未配置，请稍后再试。');
+        return;
+      }
+      loading = true;
+      setError('');
+      loadTurnstileScript().then(function (turnstile) {
+        loading = false;
+        if (destroyed || widgetId !== null) return;
+        try {
+          widgetId = turnstile.render(container, {
+            sitekey: sitekey,
+            theme: 'auto',
+            size: 'flexible',
+            callback: function (value) {
+              token = value || '';
+              setError('');
+            },
+            'expired-callback': function () {
+              token = '';
+              setError('验证已过期，请重新完成验证。');
+            },
+            'timeout-callback': function () {
+              token = '';
+              setError('验证超时，请重新完成验证。');
+            },
+            'error-callback': function () {
+              token = '';
+              setError('人机验证加载失败，请点击刷新重试。');
+            },
+            'unsupported-callback': function () {
+              token = '';
+              setError('当前浏览器不支持人机验证，请更换浏览器。');
+            }
+          });
+        } catch (err) {
+          token = '';
+          setError('人机验证加载失败，请点击刷新重试。');
+        }
+      }).catch(function () {
+        loading = false;
+        if (!destroyed) setError('人机验证加载失败，请点击刷新重试。');
+      });
+    }
+
+    function reset() {
+      token = '';
+      setError('');
+      if (widgetId !== null && window.turnstile && typeof window.turnstile.reset === 'function') {
+        try {
+          window.turnstile.reset(widgetId);
+          return;
+        } catch (err) {
+          widgetId = null;
+          container.replaceChildren();
+        }
+      }
+      renderWidget();
+    }
+
+    function remove() {
+      destroyed = true;
+      token = '';
+      if (widgetId !== null && window.turnstile && typeof window.turnstile.remove === 'function') {
+        try { window.turnstile.remove(widgetId); } catch (err) { /* ignore */ }
+      }
+      widgetId = null;
+    }
+
+    if (options.autoRender !== false) renderWidget();
+    return {
+      getToken: function () { return token; },
+      reset: reset,
+      render: renderWidget,
+      remove: remove,
+      setError: setError
+    };
+  }
+
   function createCommentForm(meta, post, ctx, handlers, submitPath) {
     var uid = 'comment-' + (++commentFormSeq);
     var wrap = el('div', 'comment-form-wrap');
@@ -3449,13 +3579,15 @@
     form.append(contentField);
 
     var captchaEnabled = Boolean(meta.captcha_enabled);
+    var captchaIsTurnstile = captchaEnabled && meta.captcha_type === 'turnstile' && Boolean(meta.captcha_sitekey);
     var captchaId = '';
     var captchaInput = null;
     var captchaQuestion = null;
     var captchaError = null;
     var captchaRefresh = null;
+    var turnstileChallenge = null;
     function loadCaptcha() {
-      if (!captchaEnabled) return;
+      if (!captchaEnabled || captchaIsTurnstile) return;
       captchaId = '';
       if (captchaQuestion) captchaQuestion.textContent = '正在加载验证…';
       if (captchaError) captchaError.textContent = '';
@@ -3471,25 +3603,43 @@
     }
     if (captchaEnabled) {
       var captchaField = el('div', 'form-field captcha-field');
-      var captchaLabel = el('label', 'form-label', '验证 ');
+      var captchaLabel = el('span', 'form-label', '验证 ');
       captchaLabel.append(el('span', 'optional', '（必填）'));
-      var captchaRow = el('div', 'captcha-row');
-      captchaQuestion = el('span', 'captcha-question', '正在加载验证…');
-      captchaInput = el('input', 'form-input captcha-input');
-      captchaInput.type = 'text';
-      captchaInput.autocomplete = 'off';
-      captchaInput.maxLength = 12;
-      captchaInput.placeholder = '答案';
-      captchaInput.setAttribute('aria-label', '验证码答案');
-      captchaRefresh = el('button', 'captcha-refresh', '刷新');
-      captchaRefresh.type = 'button';
-      captchaRefresh.addEventListener('click', loadCaptcha);
-      captchaRow.append(captchaQuestion, captchaInput, captchaRefresh);
       captchaError = el('p', 'form-error');
       captchaError.setAttribute('aria-live', 'polite');
-      captchaField.append(captchaLabel, captchaRow, captchaError);
+      if (captchaIsTurnstile) {
+        var turnstileContainer = el('div', 'captcha-turnstile');
+        turnstileContainer.setAttribute('data-captcha-turnstile', '');
+        captchaRefresh = el('button', 'captcha-refresh captcha-refresh--turnstile', '刷新验证');
+        captchaRefresh.type = 'button';
+        captchaRefresh.addEventListener('click', function () {
+          if (turnstileChallenge) turnstileChallenge.reset();
+        });
+        captchaField.append(captchaLabel, turnstileContainer, captchaRefresh, captchaError);
+        turnstileChallenge = createTurnstileChallenge(turnstileContainer, meta.captcha_sitekey, captchaError);
+        if (ctx && ctx.signal) {
+          if (ctx.signal.aborted) turnstileChallenge.remove();
+          else ctx.signal.addEventListener('abort', function () {
+            if (turnstileChallenge) turnstileChallenge.remove();
+          }, { once: true });
+        }
+      } else {
+        var captchaRow = el('div', 'captcha-row');
+        captchaQuestion = el('span', 'captcha-question', '正在加载验证…');
+        captchaInput = el('input', 'form-input captcha-input');
+        captchaInput.type = 'text';
+        captchaInput.autocomplete = 'off';
+        captchaInput.maxLength = 12;
+        captchaInput.placeholder = '答案';
+        captchaInput.setAttribute('aria-label', '验证码答案');
+        captchaRefresh = el('button', 'captcha-refresh', '刷新');
+        captchaRefresh.type = 'button';
+        captchaRefresh.addEventListener('click', loadCaptcha);
+        captchaRow.append(captchaQuestion, captchaInput, captchaRefresh);
+        captchaField.append(captchaLabel, captchaRow, captchaError);
+        loadCaptcha();
+      }
       form.append(captchaField);
-      loadCaptcha();
     }
 
     var footer = el('div', 'form-footer');
@@ -3575,7 +3725,14 @@
         firstInvalid = firstInvalid || contentInput;
       }
       if (captchaEnabled) {
-        if (!captchaId || !captchaInput || !captchaInput.value.trim()) {
+        if (captchaIsTurnstile) {
+          if (!turnstileChallenge || !turnstileChallenge.getToken()) {
+            if (captchaError) captchaError.textContent = '请完成人机验证。';
+            firstInvalid = firstInvalid || captchaRefresh;
+          } else if (captchaError) {
+            captchaError.textContent = '';
+          }
+        } else if (!captchaId || !captchaInput || !captchaInput.value.trim()) {
           if (captchaError) captchaError.textContent = captchaId ? '请输入验证码。' : '验证码尚未加载，请点击刷新。';
           firstInvalid = firstInvalid || captchaInput;
         } else if (captchaError) {
@@ -3612,8 +3769,12 @@
       };
       if (parentId !== null && parentId !== undefined) body.parent_id = parentId;
       if (captchaEnabled) {
-        body.captcha_id = captchaId;
-        body.captcha_answer = captchaInput.value.trim();
+        if (captchaIsTurnstile) {
+          body.captcha_token = turnstileChallenge ? turnstileChallenge.getToken() : '';
+        } else {
+          body.captcha_id = captchaId;
+          body.captcha_answer = captchaInput.value.trim();
+        }
       }
 
       apiFetch(submitPath || ('/posts/' + encodeURIComponent((post && post.slug) || '') + '/comments'), {
@@ -3630,9 +3791,16 @@
         if (!isCurrent(ctx)) return;
         var message = friendlyError(err);
         if (err && err.code === 'comments_disabled') message = '评论功能已关闭。';
-        if (err && err.code === 'invalid_captcha') {
-          if (captchaError) captchaError.textContent = message;
-          loadCaptcha();
+        if (err && err.code === 'invalid_captcha' && captchaEnabled) {
+          if (captchaIsTurnstile) {
+            if (turnstileChallenge) turnstileChallenge.reset();
+            if (captchaError) captchaError.textContent = message;
+          } else {
+            loadCaptcha();
+            if (captchaError) captchaError.textContent = message;
+          }
+        } else if (err && err.code === 'captcha_unavailable' && captchaError) {
+          captchaError.textContent = message;
         }
         setStatus(message, 'error');
       }).finally(function () {
@@ -3649,6 +3817,8 @@
       replyTo: replyTo,
       resetAfterSubmit: function () {
         contentInput.value = '';
+        if (captchaIsTurnstile && turnstileChallenge) turnstileChallenge.reset();
+        else if (captchaEnabled) loadCaptcha();
         cancelReply();
       }
     };
@@ -4889,13 +5059,15 @@
       form.append(nameField, urlField, iconField, emailField);
 
       var captchaEnabled = Boolean(meta.captcha_enabled);
+      var captchaIsTurnstile = captchaEnabled && meta.captcha_type === 'turnstile' && Boolean(meta.captcha_sitekey);
       var captchaId = '';
       var captchaInput = null;
       var captchaQuestion = null;
       var captchaError = null;
       var captchaRefresh = null;
+      var turnstileChallenge = null;
       function loadCaptcha() {
-        if (!captchaEnabled) return;
+        if (!captchaEnabled || captchaIsTurnstile) return;
         captchaId = '';
         if (captchaQuestion) captchaQuestion.textContent = '正在加载验证…';
         if (captchaError) captchaError.textContent = '';
@@ -4909,25 +5081,45 @@
           if (captchaError) captchaError.textContent = '验证码加载失败，请点击刷新重试。';
         });
       }
+      function ensureCaptcha() {
+        if (!captchaEnabled) return;
+        if (captchaIsTurnstile) {
+          if (turnstileChallenge) turnstileChallenge.render();
+        } else {
+          loadCaptcha();
+        }
+      }
       if (captchaEnabled) {
         var captchaField = el('div', 'form-field captcha-field');
-        var captchaLabel = el('label', 'form-label', '验证');
+        var captchaLabel = el('span', 'form-label', '验证');
         captchaLabel.append(el('span', 'optional', '（必填）'));
-        var captchaRow = el('div', 'captcha-row');
-        captchaQuestion = el('span', 'captcha-question', '正在加载验证…');
-        captchaInput = el('input', 'form-input captcha-input');
-        captchaInput.type = 'text';
-        captchaInput.autocomplete = 'off';
-        captchaInput.maxLength = 12;
-        captchaInput.placeholder = '答案';
-        captchaInput.setAttribute('aria-label', '验证码答案');
-        captchaRefresh = el('button', 'captcha-refresh', '刷新');
-        captchaRefresh.type = 'button';
-        captchaRefresh.addEventListener('click', loadCaptcha);
-        captchaRow.append(captchaQuestion, captchaInput, captchaRefresh);
         captchaError = el('p', 'form-error');
         captchaError.setAttribute('aria-live', 'polite');
-        captchaField.append(captchaLabel, captchaRow, captchaError);
+        if (captchaIsTurnstile) {
+          var turnstileContainer = el('div', 'captcha-turnstile');
+          turnstileContainer.setAttribute('data-captcha-turnstile', '');
+          captchaRefresh = el('button', 'captcha-refresh captcha-refresh--turnstile', '刷新验证');
+          captchaRefresh.type = 'button';
+          captchaRefresh.addEventListener('click', function () {
+            if (turnstileChallenge) turnstileChallenge.reset();
+          });
+          captchaField.append(captchaLabel, turnstileContainer, captchaRefresh, captchaError);
+          turnstileChallenge = createTurnstileChallenge(turnstileContainer, meta.captcha_sitekey, captchaError, { autoRender: false });
+        } else {
+          var captchaRow = el('div', 'captcha-row');
+          captchaQuestion = el('span', 'captcha-question', '正在加载验证…');
+          captchaInput = el('input', 'form-input captcha-input');
+          captchaInput.type = 'text';
+          captchaInput.autocomplete = 'off';
+          captchaInput.maxLength = 12;
+          captchaInput.placeholder = '答案';
+          captchaInput.setAttribute('aria-label', '验证码答案');
+          captchaRefresh = el('button', 'captcha-refresh', '刷新');
+          captchaRefresh.type = 'button';
+          captchaRefresh.addEventListener('click', loadCaptcha);
+          captchaRow.append(captchaQuestion, captchaInput, captchaRefresh);
+          captchaField.append(captchaLabel, captchaRow, captchaError);
+        }
         form.append(captchaField);
       }
 
@@ -4995,7 +5187,12 @@
           firstInvalid = firstInvalid || emailInput;
         }
         if (captchaEnabled) {
-          if (!captchaId || !captchaInput || !captchaInput.value.trim()) {
+          if (captchaIsTurnstile) {
+            if (!turnstileChallenge || !turnstileChallenge.getToken()) {
+              if (captchaError) captchaError.textContent = '请完成人机验证。';
+              firstInvalid = firstInvalid || captchaRefresh;
+            }
+          } else if (!captchaId || !captchaInput || !captchaInput.value.trim()) {
             if (captchaError) captchaError.textContent = captchaId ? '请输入验证码。' : '验证码尚未加载，请点击刷新。';
             firstInvalid = firstInvalid || captchaInput;
           }
@@ -5010,8 +5207,12 @@
         if (email) body.email = email;
         if (honeypotInput.value) body.website = honeypotInput.value;
         if (captchaEnabled) {
-          body.captcha_id = captchaId;
-          body.captcha_answer = captchaInput.value.trim();
+          if (captchaIsTurnstile) {
+            body.captcha_token = turnstileChallenge ? turnstileChallenge.getToken() : '';
+          } else {
+            body.captcha_id = captchaId;
+            body.captcha_answer = captchaInput.value.trim();
+          }
         }
 
         submit.disabled = true;
@@ -5021,7 +5222,8 @@
         apiFetch('/links/apply', { method: 'POST', body: body }).then(function () {
           if (!isCurrent(ctx)) return;
           form.reset();
-          if (captchaEnabled) loadCaptcha();
+          if (captchaIsTurnstile && turnstileChallenge) turnstileChallenge.reset();
+          else if (captchaEnabled) loadCaptcha();
           status.textContent = '已提交，等待站长审核。';
           status.className = 'form-status form-status--success';
           formWrap.hidden = true;
@@ -5033,8 +5235,15 @@
           status.textContent = message;
           status.className = 'form-status form-status--error';
           if (err && err.code === 'invalid_captcha' && captchaEnabled) {
-            loadCaptcha();
-            if (captchaError) captchaError.textContent = message;
+            if (captchaIsTurnstile) {
+              if (turnstileChallenge) turnstileChallenge.reset();
+              if (captchaError) captchaError.textContent = message;
+            } else {
+              loadCaptcha();
+              if (captchaError) captchaError.textContent = message;
+            }
+          } else if (err && err.code === 'captcha_unavailable' && captchaError) {
+            captchaError.textContent = message;
           }
         }).finally(function () {
           submit.disabled = false;
@@ -5050,7 +5259,7 @@
         openButton.setAttribute('aria-expanded', String(open));
         openButton.textContent = open ? '收起表单' : '申请友链';
         if (open) {
-          if (captchaEnabled) loadCaptcha();
+          ensureCaptcha();
           nameInput.focus();
         }
       });
@@ -5609,17 +5818,27 @@
     var submit = form.querySelector('[data-friend-submit]');
     var status = form.querySelector('[data-friend-status]');
     var captchaEnabled = form.getAttribute('data-captcha-enabled') === '1';
+    var captchaType = form.getAttribute('data-captcha-type') || '';
+    var captchaSitekey = form.getAttribute('data-captcha-sitekey') || '';
+    var captchaIsTurnstile = captchaEnabled && captchaType === 'turnstile' && Boolean(captchaSitekey);
+    var captchaTurnstileContainer = form.querySelector('[data-captcha-turnstile]');
     var captchaQuestion = form.querySelector('[data-captcha-question]');
     var captchaInput = form.querySelector('[data-captcha-input]');
     var captchaRefresh = form.querySelector('[data-captcha-refresh]');
     var captchaId = '';
+    var turnstileChallenge = null;
     var errors = {};
     Array.prototype.forEach.call(form.querySelectorAll('[data-error-for]'), function (node) {
       errors[node.getAttribute('data-error-for')] = node;
     });
+    if (captchaIsTurnstile && captchaTurnstileContainer) {
+      turnstileChallenge = createTurnstileChallenge(
+        captchaTurnstileContainer, captchaSitekey, errors.captcha || null, { autoRender: false }
+      );
+    }
 
     function loadCaptcha() {
-      if (!captchaEnabled) return;
+      if (!captchaEnabled || captchaIsTurnstile) return;
       captchaId = '';
       if (captchaQuestion) captchaQuestion.textContent = '正在加载验证…';
       if (errors.captcha) errors.captcha.textContent = '';
@@ -5631,6 +5850,24 @@
         if (captchaQuestion) captchaQuestion.textContent = '验证码加载失败';
         if (errors.captcha) errors.captcha.textContent = '验证码加载失败，请点击刷新重试。';
       });
+    }
+
+    function ensureCaptcha() {
+      if (!captchaEnabled) return;
+      if (captchaIsTurnstile) {
+        if (turnstileChallenge) turnstileChallenge.render();
+      } else if (!captchaId) {
+        loadCaptcha();
+      }
+    }
+
+    function resetCaptcha() {
+      if (!captchaEnabled) return;
+      if (captchaIsTurnstile) {
+        if (turnstileChallenge) turnstileChallenge.reset();
+      } else {
+        loadCaptcha();
+      }
     }
 
     function clearErrors() {
@@ -5652,7 +5889,7 @@
         toggle.textContent = open ? '收起表单' : '申请友链';
       }
       if (open) {
-        if (captchaEnabled && !captchaId) loadCaptcha();
+        ensureCaptcha();
         if (nameInput) nameInput.focus();
       }
     }
@@ -5663,9 +5900,11 @@
       });
     } else {
       formWrap.hidden = false;
-      if (captchaEnabled) loadCaptcha();
+      ensureCaptcha();
     }
-    if (captchaRefresh) captchaRefresh.addEventListener('click', loadCaptcha);
+    if (captchaRefresh) captchaRefresh.addEventListener('click', function () {
+      if (captchaEnabled) resetCaptcha();
+    });
 
     form.addEventListener('submit', function (event) {
       event.preventDefault();
@@ -5706,9 +5945,16 @@
         fail(emailInput, 'email', '请输入有效的邮箱地址。');
         firstInvalid = firstInvalid || emailInput;
       }
-      if (captchaEnabled && (!captchaId || !captchaInput || !captchaInput.value.trim())) {
-        fail(captchaInput, 'captcha', captchaId ? '请输入验证码。' : '验证码尚未加载，请点击刷新。');
-        firstInvalid = firstInvalid || captchaInput;
+      if (captchaEnabled) {
+        if (captchaIsTurnstile) {
+          if (!turnstileChallenge || !turnstileChallenge.getToken()) {
+            fail(captchaRefresh, 'captcha', '请完成人机验证。');
+            firstInvalid = firstInvalid || captchaRefresh || submit;
+          }
+        } else if (!captchaId || !captchaInput || !captchaInput.value.trim()) {
+          fail(captchaInput, 'captcha', captchaId ? '请输入验证码。' : '验证码尚未加载，请点击刷新。');
+          firstInvalid = firstInvalid || captchaInput;
+        }
       }
       if (firstInvalid) {
         firstInvalid.focus();
@@ -5720,8 +5966,12 @@
       if (email) body.email = email;
       if (honeypotInput && honeypotInput.value) body.website = honeypotInput.value;
       if (captchaEnabled) {
-        body.captcha_id = captchaId;
-        body.captcha_answer = captchaInput.value.trim();
+        if (captchaIsTurnstile) {
+          body.captcha_token = turnstileChallenge ? turnstileChallenge.getToken() : '';
+        } else {
+          body.captcha_id = captchaId;
+          body.captcha_answer = captchaInput.value.trim();
+        }
       }
 
       var originalLabel = submit.textContent;
@@ -5729,7 +5979,7 @@
       submit.textContent = '提交中…';
       apiFetch('/links/apply', { method: 'POST', body: body }).then(function () {
         form.reset();
-        if (captchaEnabled) loadCaptcha();
+        resetCaptcha();
         formWrap.hidden = true;
         if (toggle) toggle.hidden = true;
         var done = document.createElement('div');
@@ -5746,8 +5996,10 @@
         status.textContent = message;
         status.className = 'form-status form-status--error';
         if (err && err.code === 'invalid_captcha' && captchaEnabled) {
-          loadCaptcha();
+          resetCaptcha();
           if (errors.captcha) errors.captcha.textContent = message;
+        } else if (err && err.code === 'captcha_unavailable' && errors.captcha) {
+          errors.captcha.textContent = message;
         }
       }).finally(function () {
         submit.disabled = false;

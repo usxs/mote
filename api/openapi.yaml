@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Mote Open API
-  version: 1.0.3
+  version: 1.0.4
   description: |
     Mote 是一个自托管的博客与导航系统。本文件描述公开只读 API、评论接口和
     管理员写接口。除 `/v1/snapshot` 外，所有接口返回统一信封：
@@ -92,13 +92,15 @@ paths:
                 parent_id: {type: [integer, 'null']}
                 website: {type: string, description: 蜜罐字段，必须留空}
                 started_at: {type: integer, description: 表单渲染时的 Unix 秒时间戳；配置了最短填写时间时用于拦截过快提交}
-                captcha_id: {type: string, description: 开启验证码时必填}
-                captcha_answer: {type: string, description: 开启验证码时必填}
+                captcha_id: {type: string, description: 开启算术题/字符验证码时必填}
+                captcha_answer: {type: string, description: 开启算术题/字符验证码时必填}
+                captcha_token: {type: string, description: 开启 Cloudflare Turnstile 时必填}
       responses:
         '201': {description: 已提交，可能等待审核}
         '400': {description: 参数无效、验证码错误、关键词/正则命中（blocked_content）或链接过多（too_many_links）}
         '403': {description: 评论已关闭}
         '429': {description: 提交过快（rate_limited）或超过频率限制}
+        '503': {description: 验证码校验服务暂时不可用（captcha_unavailable）}
   /v1/topics:
     get: {summary: 专题列表, responses: {'200': {description: OK}}}
   /v1/topics/{slug}:
@@ -186,6 +188,7 @@ paths:
                 website: {type: string, description: 蜜罐字段，必须留空}
                 captcha_id: {type: string}
                 captcha_answer: {type: string}
+                captcha_token: {type: string, description: 开启 Cloudflare Turnstile 时必填}
       responses:
         '201': {description: 已提交，等待审核}
         '409': {description: 该 URL 已存在}

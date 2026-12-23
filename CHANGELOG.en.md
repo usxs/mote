@@ -4,7 +4,17 @@ All notable changes to Mote are documented here. This file mirrors
 [CHANGELOG.md](CHANGELOG.md); release notes are generated from both files so
 every GitHub Release is bilingual.
 
-The latest release is **v1.0.3**.
+The latest release is **v1.0.4**.
+
+## [1.0.4] - 2026-12-23
+
+### Added
+
+- Added free Cloudflare Turnstile human verification to comments: site settings now offer "Turnstile" with Site Key / Secret Key fields, the frontend loads the Turnstile script on demand with a flexible widget, and the public comment API validates `captcha_token` (`400 invalid_captcha` for rejected tokens, `503 captcha_unavailable` when siteverify is unreachable). `GET /api/v1/captcha` and comment list `meta` expose the captcha type and site key, and missing keys fall back to the built-in math captcha.
+
+### Changed
+
+- `POST /api/v1/posts/{slug}/comments` and the page comment endpoint accept `captcha_token`; admin comment settings show Turnstile configuration and secret saved state; updated API docs, OpenAPI and configuration docs, and bumped static asset queries to `1.0.4`.
 
 ## [1.0.3] - 2026-12-23
 

@@ -41,6 +41,7 @@ func (s *Server) publicSitePayload(ctx context.Context) (map[string]any, error) 
 	}
 	publicSite.BlockedIPs = ""
 	publicSite.Stats = StatsConfig{}
+	publicSite.TurnstileSecretKey = ""
 	payload := map[string]any{
 		"site":        publicSite,
 		"menu":        s.visibleMenu(),
@@ -209,23 +210,27 @@ func (s *Server) handlePublicComments(w http.ResponseWriter, r *http.Request) {
 		out = append(out, publicComment{ID: c.ID, PostID: c.PostID, MomentID: c.MomentID, ParentID: c.ParentID, Name: c.Name, Content: c.Content, IsOwner: c.IsOwner, CreatedAt: c.CreatedAt})
 	}
 	sc, _ := s.siteSettings()
-	writeOK(w, out, map[string]any{
+	kind, sitekey := sc.captchaMeta()
+	meta := map[string]any{
 		"comments_enabled":    sc.CommentsEnabled && post.AllowComments,
 		"moderation_required": sc.CommentsModeration,
 		"captcha_enabled":     sc.CommentsCaptcha && sc.CommentsEnabled && post.AllowComments,
-		"captcha_type":        sc.CommentsCaptchaType,
-	})
+		"captcha_type":        kind,
+	}
+	if sitekey != "" {
+		meta["captcha_sitekey"] = sitekey
+	}
+	writeOK(w, out, meta)
 }
 
 type commentSubmission struct {
-	Name        string `json:"name"`
-	Email       string `json:"email"`
-	Content     string `json:"content"`
-	ParentID    *int64 `json:"parent_id"`
-	Website     string `json:"website"` // honeypot, must stay empty
-	CaptchaID   string `json:"captcha_id"`
-	CaptchaCode string `json:"captcha_answer"`
-	StartedAt   int64  `json:"started_at"` // unix seconds when the form was rendered
+	Name      string `json:"name"`
+	Email     string `json:"email"`
+	Content   string `json:"content"`
+	ParentID  *int64 `json:"parent_id"`
+	Website   string `json:"website"`    // honeypot, must stay empty
+	StartedAt int64  `json:"started_at"` // unix seconds when the form was rendered
+	captchaFields
 }
 
 var commentLinkPattern = regexp.MustCompile(`(?i)(?:https?://|www\.)[^\s<>"']+`)
@@ -317,9 +322,11 @@ func (s *Server) handlePublicCommentCreate(w http.ResponseWriter, r *http.Reques
 		writeCreated(w, map[string]any{"status": "pending", "message": "留言已提交，等待审核。"})
 		return
 	}
-	if sc.CommentsCaptcha && !s.consumeCaptcha(req.CaptchaID, req.CaptchaCode) {
-		writeFail(w, http.StatusBadRequest, "invalid_captcha", "验证码不正确或已过期，请刷新后重试")
-		return
+	if sc.CommentsCaptcha {
+		if status, code, message := s.verifyPublicCaptcha(r.Context(), sc, req.captchaFields); status != 0 {
+			writeFail(w, status, code, message)
+			return
+		}
 	}
 	req.Name = strings.TrimSpace(req.Name)
 	req.Content = strings.TrimSpace(req.Content)
@@ -433,13 +440,18 @@ func (s *Server) handlePublicMoments(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	sc, _ := s.siteSettings()
-	writeOK(w, items, map[string]any{
+	kind, sitekey := sc.captchaMeta()
+	meta := map[string]any{
 		"comments_enabled":         sc.CommentsEnabled,
 		"moments_comments_enabled": sc.MomentsCommentsEnabled,
 		"moderation_required":      sc.CommentsModeration,
 		"captcha_enabled":          sc.CommentsCaptcha && sc.MomentsCommentsEnabled,
-		"captcha_type":             sc.CommentsCaptchaType,
-	})
+		"captcha_type":             kind,
+	}
+	if sitekey != "" {
+		meta["captcha_sitekey"] = sitekey
+	}
+	writeOK(w, items, meta)
 }
 
 func (s *Server) handlePublicMomentLike(w http.ResponseWriter, r *http.Request) {
@@ -502,13 +514,18 @@ func (s *Server) handlePublicMomentComments(w http.ResponseWriter, r *http.Reque
 		out = append(out, publicComment{ID: c.ID, MomentID: c.MomentID, ParentID: c.ParentID, Name: c.Name, Content: c.Content, IsOwner: c.IsOwner, CreatedAt: c.CreatedAt})
 	}
 	sc, _ := s.siteSettings()
-	writeOK(w, out, map[string]any{
+	kind, sitekey := sc.captchaMeta()
+	meta := map[string]any{
 		"comments_enabled":         sc.CommentsEnabled,
 		"moments_comments_enabled": sc.MomentsCommentsEnabled,
 		"moderation_required":      sc.CommentsModeration,
 		"captcha_enabled":          sc.CommentsCaptcha && sc.MomentsCommentsEnabled,
-		"captcha_type":             sc.CommentsCaptchaType,
-	})
+		"captcha_type":             kind,
+	}
+	if sitekey != "" {
+		meta["captcha_sitekey"] = sitekey
+	}
+	writeOK(w, out, meta)
 }
 
 func (s *Server) handlePublicMomentCommentCreate(w http.ResponseWriter, r *http.Request) {
@@ -550,9 +567,11 @@ func (s *Server) handlePublicMomentCommentCreate(w http.ResponseWriter, r *http.
 		writeCreated(w, map[string]any{"status": "pending", "message": "留言已提交，等待审核。"})
 		return
 	}
-	if sc.CommentsCaptcha && !s.consumeCaptcha(req.CaptchaID, req.CaptchaCode) {
-		writeFail(w, http.StatusBadRequest, "invalid_captcha", "验证码不正确或已过期，请刷新后重试")
-		return
+	if sc.CommentsCaptcha {
+		if status, code, message := s.verifyPublicCaptcha(r.Context(), sc, req.captchaFields); status != 0 {
+			writeFail(w, status, code, message)
+			return
+		}
 	}
 	req.Name = strings.TrimSpace(req.Name)
 	req.Content = strings.TrimSpace(req.Content)

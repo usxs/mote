@@ -75,8 +75,7 @@ type linkApplication struct {
 	Email       string `json:"email"`
 	Description string `json:"description"`
 	Website     string `json:"website"` // honeypot
-	CaptchaID   string `json:"captcha_id"`
-	CaptchaCode string `json:"captcha_answer"`
+	captchaFields
 }
 
 func (s *Server) handlePublicLinks(w http.ResponseWriter, r *http.Request) {
@@ -95,10 +94,15 @@ func (s *Server) handlePublicLinks(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sc, _ := s.siteSettings()
-	writeOK(w, links, map[string]any{
+	kind, sitekey := sc.captchaMeta()
+	meta := map[string]any{
 		"captcha_enabled": sc.CommentsCaptcha,
-		"captcha_type":    sc.CommentsCaptchaType,
-	})
+		"captcha_type":    kind,
+	}
+	if sitekey != "" {
+		meta["captcha_sitekey"] = sitekey
+	}
+	writeOK(w, links, meta)
 }
 
 func (s *Server) handlePublicLinkApply(w http.ResponseWriter, r *http.Request) {
@@ -125,9 +129,11 @@ func (s *Server) handlePublicLinkApply(w http.ResponseWriter, r *http.Request) {
 		writeCreated(w, map[string]any{"status": "pending", "message": "已提交，等待站长审核。"})
 		return
 	}
-	if sc.CommentsCaptcha && !s.consumeCaptcha(req.CaptchaID, req.CaptchaCode) {
-		writeFail(w, http.StatusBadRequest, "invalid_captcha", "验证码不正确或已过期，请刷新后重试")
-		return
+	if sc.CommentsCaptcha {
+		if status, code, message := s.verifyPublicCaptcha(r.Context(), sc, req.captchaFields); status != 0 {
+			writeFail(w, status, code, message)
+			return
+		}
 	}
 	in, err := s.linkInput(store.LinkInput{
 		Name: req.Name, URL: req.URL, Icon: req.Icon, Email: req.Email, Description: req.Description,

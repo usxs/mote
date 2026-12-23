@@ -39,6 +39,8 @@ type SiteConfig struct {
 	CommentsModeration     bool        `json:"comments_moderation"`
 	CommentsCaptcha        bool        `json:"comments_captcha"`
 	CommentsCaptchaType    string      `json:"comments_captcha_type"`
+	TurnstileSiteKey       string      `json:"turnstile_site_key"`
+	TurnstileSecretKey     string      `json:"turnstile_secret_key"`
 	OwnerNickname          string      `json:"owner_nickname"`
 	BlockedNicknames       string      `json:"blocked_nicknames"`
 	CommentMinSeconds      int         `json:"comment_min_seconds"`
@@ -187,6 +189,8 @@ func (s *Server) siteSettings() (SiteConfig, error) {
 	sc.CommentsModeration = boolSetting(st, "site.comments_moderation", sc.CommentsModeration)
 	sc.CommentsCaptcha = boolSetting(st, "site.comments_captcha", sc.CommentsCaptcha)
 	sc.CommentsCaptchaType = st.Setting("site.comments_captcha_type", sc.CommentsCaptchaType)
+	sc.TurnstileSiteKey = st.Setting("site.turnstile_site_key", sc.TurnstileSiteKey)
+	sc.TurnstileSecretKey = st.Setting("site.turnstile_secret_key", sc.TurnstileSecretKey)
 	sc.OwnerNickname = st.Setting("site.owner_nickname", sc.OwnerNickname)
 	sc.BlockedNicknames = st.Setting("site.blocked_nicknames", sc.BlockedNicknames)
 	sc.CommentKeywords = st.Setting("site.comment_keywords", sc.CommentKeywords)
@@ -257,6 +261,8 @@ func (sc SiteConfig) normalized() SiteConfig {
 	sc.Stats.Umami = sc.Stats.Umami.normalized()
 	sc.Stats.UptimeKumaURL = strings.TrimRight(strings.TrimSpace(sc.Stats.UptimeKumaURL), "/")
 	sc.BlockedIPs = strings.TrimSpace(sc.BlockedIPs)
+	sc.TurnstileSiteKey = strings.TrimSpace(sc.TurnstileSiteKey)
+	sc.TurnstileSecretKey = strings.TrimSpace(sc.TurnstileSecretKey)
 	sc.OwnerNickname = strings.TrimSpace(sc.OwnerNickname)
 	if sc.OwnerNickname == "" {
 		sc.OwnerNickname = "站长"
@@ -347,6 +353,26 @@ func (u UmamiConfig) normalized() UmamiConfig {
 }
 
 func (sc SiteConfig) Validate() error {
+	if sc.CommentsCaptchaType == "turnstile" && (sc.TurnstileSiteKey == "" || sc.TurnstileSecretKey == "") {
+		return fmt.Errorf("Cloudflare Turnstile 需同时填写 Site Key 与 Secret Key")
+	}
+	for _, item := range []struct{ name, token string }{
+		{"Turnstile Site Key", sc.TurnstileSiteKey},
+		{"Turnstile Secret Key", sc.TurnstileSecretKey},
+	} {
+		if item.token == "" {
+			continue
+		}
+		if len(item.token) > 200 {
+			return fmt.Errorf("%s不能超过 200 个字符", item.name)
+		}
+		for _, r := range item.token {
+			ok := r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_'
+			if !ok {
+				return fmt.Errorf("%s只能包含字母、数字、下划线和短横线", item.name)
+			}
+		}
+	}
 	if u := sc.Stats.Umami; u.BaseURL != "" || u.WebsiteID != "" || u.Token != "" || u.Username != "" || u.Password != "" {
 		if u.BaseURL == "" || u.WebsiteID == "" {
 			return fmt.Errorf("Umami 统计需同时填写 Base URL 与 Website ID")
@@ -494,6 +520,8 @@ func siteSettingsMap(sc SiteConfig) map[string]string {
 		"site.comments_moderation":       boolString(sc.CommentsModeration),
 		"site.comments_captcha":          boolString(sc.CommentsCaptcha),
 		"site.comments_captcha_type":     sc.CommentsCaptchaType,
+		"site.turnstile_site_key":        sc.TurnstileSiteKey,
+		"site.turnstile_secret_key":      sc.TurnstileSecretKey,
 		"site.owner_nickname":            sc.OwnerNickname,
 		"site.blocked_nicknames":         sc.BlockedNicknames,
 		"site.comment_keywords":          sc.CommentKeywords,

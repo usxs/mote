@@ -1,11 +1,15 @@
 package server
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
+	"io"
 	"math/big"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -16,7 +20,41 @@ type captchaEntry struct {
 	expires time.Time
 }
 
+type captchaFields struct {
+	CaptchaID    string `json:"captcha_id"`
+	CaptchaCode  string `json:"captcha_answer"`
+	CaptchaToken string `json:"captcha_token"`
+}
+
 var captchaMu sync.Mutex
+
+// Cloudflare Turnstile siteverify endpoint. It is a variable so tests can
+// replace it with a local stub without touching the real service.
+var (
+	turnstileVerifyURL  = "https://challenges.cloudflare.com/turnstile/v0/siteverify"
+	turnstileHTTPClient = &http.Client{Timeout: 6 * time.Second}
+)
+
+// activeCaptchaType resolves the CAPTCHA actually shown to visitors. Turnstile
+// needs both keys; otherwise it falls back to the built-in math challenge so
+// comments stay usable when keys are missing.
+func (sc SiteConfig) activeCaptchaType() string {
+	if sc.CommentsCaptchaType != "turnstile" {
+		return sc.CommentsCaptchaType
+	}
+	if sc.TurnstileSiteKey != "" && sc.TurnstileSecretKey != "" {
+		return "turnstile"
+	}
+	return "math"
+}
+
+func (sc SiteConfig) captchaMeta() (kind, sitekey string) {
+	kind = sc.activeCaptchaType()
+	if kind == "turnstile" {
+		sitekey = sc.TurnstileSiteKey
+	}
+	return kind, sitekey
+}
 
 func (s *Server) newCaptcha(kind string) (id, question, answer string) {
 	buf := make([]byte, 12)
@@ -81,6 +119,60 @@ func (s *Server) consumeCaptcha(id, answer string) bool {
 	return strings.EqualFold(strings.TrimSpace(entry.answer), answer)
 }
 
+type turnstileSiteverifyResponse struct {
+	Success    bool     `json:"success"`
+	ErrorCodes []string `json:"error-codes"`
+}
+
+func verifyTurnstileToken(ctx context.Context, secret, token string) (bool, error) {
+	secret = strings.TrimSpace(secret)
+	token = strings.TrimSpace(token)
+	if secret == "" || token == "" || len(token) > 4096 {
+		return false, nil
+	}
+	form := url.Values{"secret": {secret}, "response": {token}}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, turnstileVerifyURL, strings.NewReader(form.Encode()))
+	if err != nil {
+		return false, err
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Accept", "application/json")
+	resp, err := turnstileHTTPClient.Do(req)
+	if err != nil {
+		return false, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+		return false, fmt.Errorf("turnstile siteverify returned HTTP %d", resp.StatusCode)
+	}
+	var out turnstileSiteverifyResponse
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&out); err != nil {
+		return false, err
+	}
+	return out.Success, nil
+}
+
+// verifyPublicCaptcha checks the submitted challenge for the currently active
+// CAPTCHA mode. It returns an HTTP status and error code on failure, or
+// status 0 when verification succeeds.
+func (s *Server) verifyPublicCaptcha(ctx context.Context, sc SiteConfig, req captchaFields) (status int, code, message string) {
+	if sc.activeCaptchaType() == "turnstile" {
+		ok, err := verifyTurnstileToken(ctx, sc.TurnstileSecretKey, req.CaptchaToken)
+		if err != nil {
+			return http.StatusServiceUnavailable, "captcha_unavailable", "人机验证服务暂时不可用，请稍后再试"
+		}
+		if !ok {
+			return http.StatusBadRequest, "invalid_captcha", "人机验证失败，请刷新后重试"
+		}
+		return 0, "", ""
+	}
+	if !s.consumeCaptcha(req.CaptchaID, req.CaptchaCode) {
+		return http.StatusBadRequest, "invalid_captcha", "验证码不正确或已过期，请刷新后重试"
+	}
+	return 0, "", ""
+}
+
 func (s *Server) handlePublicCaptcha(w http.ResponseWriter, r *http.Request) {
 	sc, err := s.siteSettings()
 	if err != nil {
@@ -91,10 +183,10 @@ func (s *Server) handlePublicCaptcha(w http.ResponseWriter, r *http.Request) {
 		writeFail(w, http.StatusNotFound, "captcha_disabled", "验证码未启用")
 		return
 	}
-	kind := sc.CommentsCaptchaType
+	kind := sc.activeCaptchaType()
 	if kind == "turnstile" {
-		// Keep the public comment flow usable when Turnstile keys are absent.
-		kind = "math"
+		writeOK(w, map[string]any{"type": "turnstile", "sitekey": sc.TurnstileSiteKey}, nil)
+		return
 	}
 	id, question, _ := s.newCaptcha(kind)
 	writeOK(w, map[string]any{"id": id, "question": question, "type": kind}, nil)

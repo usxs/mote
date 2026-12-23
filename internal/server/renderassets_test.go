@@ -23,7 +23,7 @@ func TestRenderAssetsAreServedAtStableRoot(t *testing.T) {
 		{"/assets/mote/vendor/katex/katex.min.js", "javascript", "immutable", "katex"},
 		{"/assets/mote/vendor/katex/katex.min.css", "text/css", "immutable", ".katex"},
 		{"/assets/mote/vendor/mermaid/mermaid.min.js", "javascript", "immutable", "mermaid"},
-		{"/assets/mote/fonts/fonts.css?v=1.0.3", "text/css", "immutable", "@font-face"},
+		{"/assets/mote/fonts/fonts.css?v=1.0.4", "text/css", "immutable", "@font-face"},
 		{"/assets/mote/fonts/fonts.css", "text/css", "no-cache", "@font-face"},
 		{"/assets/mote/fonts/files/inter-latin-wght-normal.woff2", "font/woff2", "immutable", ""},
 		{"/assets/mote/fonts/licenses/OFL-Inter.txt", "text/plain", "no-cache", "SIL Open Font License"},

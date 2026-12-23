@@ -160,12 +160,14 @@ POST /api/v1/posts/{slug}/comments
   "website": "",
   "started_at": 1760000000,
   "captcha_id": "captcha-id",
-  "captcha_answer": "8"
+  "captcha_answer": "8",
+  "captcha_token": "turnstile-token"
 }
 ```
 
 - `started_at` 为打开评论表单时的 Unix 秒时间戳；与站点 `comment_min_seconds` 配合拒绝过快提交，缺失或为 0 时兼容旧客户端不做最短时间校验。
-- `captcha_id` / `captcha_answer` 仅在站点开启评论验证码时需要。
+- 站点开启验证码时必填：算术题/字符验证码使用 `captcha_id` 与 `captcha_answer`；Cloudflare Turnstile 使用 `captcha_token`。评论/瞬间/友链列表接口的 `meta` 会返回当前生效的 `captcha_type`，Turnstile 模式下额外返回 `captcha_sitekey`（不会返回 Secret Key）。
+- Cloudflare Turnstile 令牌校验失败返回 400 `invalid_captcha`，校验服务暂时不可用返回 503 `captcha_unavailable`。
 - `website` 是 honeypot，正常用户留空；填了会静默返回成功但不入库。
 - 是否先审核由站点设置决定，响应 `status` 为 `pending` 或 `approved`。
 - 内容 2–2000 字，昵称 1–40 字。屏蔽关键词/正则命中返回 400 `blocked_content`，链接数量超过 `comment_max_links` 返回 400 `too_many_links`；同一 IP 频率超限或快速提交返回 429 `rate_limited`。

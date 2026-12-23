@@ -4568,6 +4568,9 @@ body.hero-done .home-hero-scroll {
 .captcha-input { grid-column: 1 / -1; grid-row: 2; width: 100%; }
 .captcha-refresh { grid-column: 2; grid-row: 1; appearance: none; border: 0; background: none; color: var(--accent); cursor: pointer; font: inherit; font-size: 13px; font-weight: 600; padding: 4px 2px; }
 .captcha-refresh:hover { text-decoration: underline; }
+.captcha-turnstile { width: 100%; min-height: 65px; max-width: 100%; }
+.captcha-turnstile iframe { max-width: 100%; }
+.captcha-refresh--turnstile { display: inline-block; margin-top: 6px; padding-left: 0; }
 
 /* ---------- 首页 Hero 静态内容（无动画 / 无障碍回退） ---------- */
 
