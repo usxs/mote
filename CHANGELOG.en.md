@@ -4,7 +4,18 @@ All notable changes to Mote are documented here. This file mirrors
 [CHANGELOG.md](CHANGELOG.md); release notes are generated from both files so
 every GitHub Release is bilingual.
 
-The latest release is **v1.0.4**.
+The latest release is **v1.0.5**.
+
+## [1.0.5] - 2026-12-23
+
+### Changed
+
+- Reworked Cloudflare Turnstile into a click-to-verify invisible verification card for post comments, moment comments and friend-link applications: the form first shows an empty verification box with the "点击右侧方框完成安全验证" prompt, and clicking it runs Turnstile's invisible challenge directly without displaying Cloudflare's default white verification bar. A check appears on success, while failures and timeouts can be retried in the card.
+- Removed "免费版" wording from Turnstile settings in the admin UI and bumped static asset queries to `1.0.5`.
+
+### Fixed
+
+- Fixed the Turnstile widget appearing as a checkmark before verification and unified verification states and error messages across post comments, moment comments and friend-link applications.
 
 ## [1.0.4] - 2026-12-23
 

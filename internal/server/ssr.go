@@ -636,7 +636,7 @@ func (s *Server) renderFriendForm(sc SiteConfig) string {
 	b.WriteString(`<div class="form-field"><label class="form-label" for="link-email">站长邮箱<span class="optional">（选填）</span></label><input class="form-input" id="link-email" name="email" type="email" maxlength="160" autocomplete="email" placeholder="you@example.com"><p class="form-hint">仅用于联系，不会在前台展示。</p><p class="form-error" data-error-for="email" aria-live="polite"></p></div>`)
 	if sc.CommentsCaptcha {
 		if captchaKind == "turnstile" {
-			b.WriteString(`<div class="form-field captcha-field"><span class="form-label">验证<span class="optional">（必填）</span></span><div class="captcha-turnstile" data-captcha-turnstile></div><button class="captcha-refresh captcha-refresh--turnstile" type="button" data-captcha-refresh>刷新验证</button><p class="form-error" data-error-for="captcha" aria-live="polite"></p></div>`)
+			b.WriteString(`<div class="form-field captcha-field"><span class="form-label">验证<span class="optional">（必填）</span></span><div class="captcha-turnstile" data-captcha-turnstile></div><p class="form-error" data-error-for="captcha" aria-live="polite"></p></div>`)
 		} else {
 			b.WriteString(`<div class="form-field captcha-field"><label class="form-label" for="link-captcha">验证<span class="optional">（必填）</span></label><div class="captcha-row"><span class="captcha-question" data-captcha-question>正在加载验证…</span><input class="form-input captcha-input" id="link-captcha" data-captcha-input type="text" autocomplete="off" maxlength="12" placeholder="答案" aria-label="验证码答案"><button class="captcha-refresh" type="button" data-captcha-refresh>刷新</button></div><p class="form-error" data-error-for="captcha" aria-live="polite"></p></div>`)
 		}

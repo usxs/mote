@@ -8,10 +8,10 @@ import {
   safeHref, setButtonBusy, flashButtonSuccess, textInput, truncate,
   passkeySupported, passkeyErrorMessage, createPasskey, credentialToJSON, labelTable,
   identifyDevice, deviceGlyph, collapsibleList,
-} from './core.js?v=1.0.4';
-import { autoBackupPanel } from './auto_backup.js?v=1.0.4';
-import { createRedirectsPanel } from './redirects.js?v=1.0.4';
-import { transferPanel, webhookSettingsPanel, indexNowSettingsPanel } from './batch2.js?v=1.0.4';
+} from './core.js?v=1.0.5';
+import { autoBackupPanel } from './auto_backup.js?v=1.0.5';
+import { createRedirectsPanel } from './redirects.js?v=1.0.5';
+import { transferPanel, webhookSettingsPanel, indexNowSettingsPanel } from './batch2.js?v=1.0.5';
 
 /* ------------------------------------------------------------------ */
 /* Shared bits                                                         */
@@ -1726,7 +1726,7 @@ export async function settingsPage({ ctx, query }) {
     option('math', '算术题（推荐）', (site.comments_captcha_type || 'math') === 'math'),
     option('numeric', '数字验证码', site.comments_captcha_type === 'numeric'),
     option('alphanumeric', '字母数字验证码', site.comments_captcha_type === 'alphanumeric'),
-    option('turnstile', 'Cloudflare Turnstile（免费版）', site.comments_captcha_type === 'turnstile'));
+    option('turnstile', 'Cloudflare Turnstile', site.comments_captcha_type === 'turnstile'));
   const turnstileSiteKeyInput = textInput(site.turnstile_site_key || '', {
     placeholder: '0x4AAAAAAA...',
     spellcheck: 'false',
@@ -1738,7 +1738,7 @@ export async function settingsPage({ ctx, query }) {
     value: site.turnstile_secret_key || '',
   });
   const turnstileSiteKeyField = field('Turnstile Site Key', turnstileSiteKeyInput, {
-    hint: '在 Cloudflare 控制台 → Turnstile 添加站点后获取；免费版即可使用。',
+    hint: '在 Cloudflare 控制台 → Turnstile 添加站点后获取。',
   });
   const turnstileSecretKeyField = field('Turnstile Secret Key', turnstileSecretKeyInput, {
     hint: '仅保存在服务端，用于向 Cloudflare 校验访客令牌，不会发送到公开页面。',
@@ -2214,7 +2214,7 @@ export async function settingsPage({ ctx, query }) {
     momentsCommentsEnabled,
     captchaEnabled,
     field('验证码类型', captchaType, {
-      hint: '算术题与字符验证码由 Mote 自行生成；Cloudflare Turnstile 免费版需填写 Site Key 与 Secret Key。',
+      hint: '算术题与字符验证码由 Mote 自行生成；Cloudflare Turnstile 需填写 Site Key 与 Secret Key。',
     }),
     turnstileKeys,
     field('站长昵称', ownerNicknameInput, {

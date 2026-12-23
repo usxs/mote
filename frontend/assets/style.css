@@ -4568,9 +4568,119 @@ body.hero-done .home-hero-scroll {
 .captcha-input { grid-column: 1 / -1; grid-row: 2; width: 100%; }
 .captcha-refresh { grid-column: 2; grid-row: 1; appearance: none; border: 0; background: none; color: var(--accent); cursor: pointer; font: inherit; font-size: 13px; font-weight: 600; padding: 4px 2px; }
 .captcha-refresh:hover { text-decoration: underline; }
-.captcha-turnstile { width: 100%; min-height: 65px; max-width: 100%; }
-.captcha-turnstile iframe { max-width: 100%; }
-.captcha-refresh--turnstile { display: inline-block; margin-top: 6px; padding-left: 0; }
+.captcha-turnstile { width: 100%; max-width: 100%; }
+
+.turnstile-card {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0 12px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-2, var(--surface));
+  color: var(--text);
+}
+.turnstile-card:focus { outline: none; }
+.turnstile-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.turnstile-card[data-turnstile-state="success"] { border-color: var(--border-strong); }
+.turnstile-mark {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  overflow: hidden;
+  border-radius: 9px;
+  background: var(--accent);
+  color: var(--accent-contrast);
+  font-family: var(--font-display);
+  font-size: 17px;
+  line-height: 1;
+}
+.turnstile-mark svg { display: block; width: 20px; height: 20px; fill: currentColor; }
+.turnstile-meta { display: grid; gap: 2px; min-width: 0; }
+.turnstile-title { color: var(--text); font-size: 13px; font-weight: 650; line-height: 1.35; }
+.turnstile-status { color: var(--muted); font-size: 12px; line-height: 1.45; }
+.turnstile-card[data-turnstile-state="success"] .turnstile-status { color: var(--accent-strong); }
+.turnstile-card[data-turnstile-state="error"] .turnstile-status { color: #b23b2a; }
+[data-theme="dark"] .turnstile-card[data-turnstile-state="error"] .turnstile-status { color: #f09a84; }
+.turnstile-indicator,
+.turnstile-action,
+.turnstile-retry { grid-column: 3; grid-row: 1; justify-self: end; align-self: center; }
+.turnstile-indicator { display: none; }
+.turnstile-card[data-turnstile-state="loading"] .turnstile-indicator,
+.turnstile-card[data-turnstile-state="success"] .turnstile-indicator { display: block; }
+.turnstile-spinner {
+  display: block;
+  width: 17px;
+  height: 17px;
+  border: 2px solid var(--border-strong);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: turnstile-spin .9s linear infinite;
+}
+.turnstile-check { display: none; width: 18px; height: 18px; color: var(--accent); }
+.turnstile-card[data-turnstile-state="success"] .turnstile-spinner { display: none; }
+.turnstile-card[data-turnstile-state="success"] .turnstile-check { display: block; }
+.turnstile-action {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  appearance: none;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--accent);
+  cursor: pointer;
+  transition: background-color .15s ease, border-color .15s ease, color .15s ease;
+}
+.turnstile-action:hover { background: var(--accent); border-color: var(--accent); color: var(--accent-contrast); }
+.turnstile-action:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.turnstile-action:disabled { cursor: default; opacity: .55; }
+.turnstile-action[hidden] { display: none; }
+.turnstile-retry {
+  appearance: none;
+  border: 0;
+  background: none;
+  padding: 4px 2px;
+  color: var(--accent);
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 650;
+}
+.turnstile-retry:hover { text-decoration: underline; }
+.turnstile-retry[hidden] { display: none; }
+/* The Turnstile widget is never shown; it is only mounted here so invisible
+   challenges can execute. Keep it out of layout and the accessibility tree. */
+.turnstile-widget {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  opacity: 0;
+  pointer-events: none;
+}
+@keyframes turnstile-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .turnstile-spinner { animation: none; opacity: .65; }
+}
+@media (max-width: 420px) {
+  .turnstile-card { gap: 0 10px; padding: 10px; }
+  .turnstile-mark { width: 28px; height: 28px; border-radius: 8px; }
+  .turnstile-mark svg { width: 18px; height: 18px; }
+}
 
 /* ---------- 首页 Hero 静态内容（无动画 / 无障碍回退） ---------- */
 

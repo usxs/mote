@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Mote Open API
-  version: 1.0.4
+  version: 1.0.5
   description: |
     Mote 是一个自托管的博客与导航系统。本文件描述公开只读 API、评论接口和
     管理员写接口。除 `/v1/snapshot` 外，所有接口返回统一信封：

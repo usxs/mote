@@ -4,9 +4,20 @@ All notable changes to Mote are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project aims
 to use [Semantic Versioning](https://semver.org/).
 
-The latest release is **v1.0.4**. An English mirror is maintained in
+The latest release is **v1.0.5**. An English mirror is maintained in
 [CHANGELOG.en.md](CHANGELOG.en.md); both files are used to build bilingual
 GitHub Release notes.
+
+## [1.0.5] - 2026-12-23
+
+### Changed
+
+- 将 Cloudflare Turnstile 评论验证重构为点击式不可见验证卡片：文章评论、瞬间评论与友链申请先显示空白验证方框和「点击右侧方框完成安全验证」提示，点击后由 Turnstile 不可见模式直接校验，不再显示 Cloudflare 默认白色验证条；通过后显示对勾，失败或超时可在卡片内重试。
+- 管理后台移除 Turnstile 相关文案中的「免费版」字样，静态资源查询串提升到 `1.0.5`。
+
+### Fixed
+
+- 修复 Turnstile 验证组件在验证前显示对勾的问题，并统一文章评论、瞬间评论与友链申请的验证状态与错误提示。
 
 ## [1.0.4] - 2026-12-23
 

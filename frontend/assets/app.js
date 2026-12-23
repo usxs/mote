@@ -3390,97 +3390,293 @@
     return turnstileScriptPromise;
   }
 
-  // Renders a Cloudflare Turnstile widget (free plan, explicit rendering) and
-  // tracks its token. `reset()` obtains a fresh token after submission or failure.
+  var captchaCardSeq = 0;
+
+  function turnstileMarkNode() {
+    var mark = el('span', 'turnstile-mark');
+    mark.setAttribute('aria-hidden', 'true');
+    mark.innerHTML = '<svg viewBox="0 0 24 24" focusable="false"><path d="M16.5088 16.8447c.1475-.5068.0908-.9707-.1553-1.3154-.2246-.3164-.6045-.499-1.0615-.5205l-8.6592-.1123a.1559.1559 0 0 1-.1333-.0713c-.0283-.042-.0351-.0986-.021-.1553.0278-.084.1123-.1484.2036-.1562l8.7359-.1123c1.0351-.0489 2.1601-.8868 2.5537-1.9136l.499-1.3013c.0215-.0561.0293-.1128.0147-.168-.5625-2.5463-2.835-4.4453-5.5499-4.4453-2.5039 0-4.6284 1.6177-5.3876 3.8614-.4927-.3658-1.1187-.5625-1.794-.499-1.2026.119-2.1665 1.083-2.2861 2.2856-.0283.31-.0069.6128.0635.894C1.5683 13.171 0 14.7754 0 16.752c0 .1748.0142.3515.0352.5273.0141.083.0844.1475.1689.1475h15.9814c.0909 0 .1758-.0645.2032-.1553l.12-.4268zm2.7568-5.5634c-.0771 0-.1611 0-.2383.0112-.0566 0-.1054.0415-.127.0976l-.3378 1.1744c-.1475.5068-.0918.9707.1543 1.3164.2256.3164.6055.498 1.0625.5195l1.8437.1133c.0557 0 .1055.0263.1329.0703.0283.043.0351.1074.0214.1562-.0283.084-.1132.1485-.204.1553l-1.921.1123c-1.041.0488-2.1582.8867-2.5527 1.914l-.1406.3585c-.0283.0713.0215.1416.0986.1416h6.5977c.0771 0 .1474-.0489.169-.126.1122-.4082.1757-.837.1757-1.2803 0-2.6025-2.125-4.727-4.7344-4.727"/></svg>';
+    return mark;
+  }
+
+  function turnstileCheckIcon(className) {
+    var ns = 'http://www.w3.org/2000/svg';
+    var svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('class', className || 'turnstile-check');
+    svg.setAttribute('viewBox', '0 0 20 20');
+    svg.setAttribute('aria-hidden', 'true');
+    var path = document.createElementNS(ns, 'path');
+    path.setAttribute('d', 'M4.5 10.4l3.6 3.6 7.4-8');
+    path.setAttribute('fill', 'none');
+    path.setAttribute('stroke', 'currentColor');
+    path.setAttribute('stroke-width', '2');
+    path.setAttribute('stroke-linecap', 'round');
+    path.setAttribute('stroke-linejoin', 'round');
+    svg.append(path);
+    return svg;
+  }
+
+  // Renders a branded security card backed by Cloudflare Turnstile's invisible
+  // challenge: the widget is mounted off-screen with execution:"execute" and
+  // only runs when the visitor clicks the card button, so Cloudflare's badge
+  // never appears. `reset()` returns the card to idle after a submission.
   function createTurnstileChallenge(container, sitekey, errorNode, options) {
     options = options || {};
+    var IDLE_TEXT = '点击右侧方框完成安全验证';
     var widgetId = null;
+    var widgetReady = false;
+    var preparing = false;
+    var pendingExecute = false;
     var token = '';
-    var loading = false;
+    var state = 'idle';
     var destroyed = false;
+    var statusId = 'turnstile-status-' + (++captchaCardSeq);
+
+    var card = el('div', 'turnstile-card');
+    card.tabIndex = -1;
+    card.setAttribute('data-turnstile-state', 'idle');
+    card.setAttribute('aria-describedby', statusId);
+    var meta = el('div', 'turnstile-meta');
+    var title = el('span', 'turnstile-title', '安全验证');
+    var status = el('span', 'turnstile-status', IDLE_TEXT);
+    status.id = statusId;
+    status.setAttribute('role', 'status');
+    status.setAttribute('aria-live', 'polite');
+    meta.append(title, status);
+
+    var indicator = el('span', 'turnstile-indicator');
+    indicator.setAttribute('aria-hidden', 'true');
+    indicator.append(el('span', 'turnstile-spinner'), turnstileCheckIcon());
+
+    var action = el('button', 'turnstile-action');
+    action.type = 'button';
+    action.setAttribute('aria-label', '勾选完成安全验证');
+    action.addEventListener('click', function () { trigger(); });
+
+    var retry = el('button', 'turnstile-retry', '重试');
+    retry.type = 'button';
+    retry.hidden = true;
+    retry.addEventListener('click', function () { restart(); });
+
+    // Keep the widget mounted (so Turnstile can run invisible challenges) but
+    // completely out of the layout and accessibility tree.
+    var widgetSlot = el('div', 'turnstile-widget');
+    widgetSlot.setAttribute('aria-hidden', 'true');
+    widgetSlot.inert = true;
+    card.append(turnstileMarkNode(), meta, indicator, action, retry, widgetSlot);
+    container.replaceChildren(card);
 
     function setError(message) {
       if (errorNode) errorNode.textContent = message || '';
     }
 
-    function renderWidget() {
-      if (destroyed || loading || widgetId !== null) return;
-      if (!sitekey) {
-        setError('人机验证尚未配置，请稍后再试。');
+    function setState(next, message) {
+      state = next;
+      card.setAttribute('data-turnstile-state', next);
+      if (message) status.textContent = message;
+      action.hidden = next !== 'idle' || !sitekey;
+      retry.hidden = next !== 'error' || !sitekey;
+    }
+
+    function fail(message, hideRetry) {
+      pendingExecute = false;
+      token = '';
+      setError('');
+      setState('error', message);
+      if (hideRetry) retry.hidden = true;
+    }
+
+    function clearWidget() {
+      if (widgetId !== null && window.turnstile && typeof window.turnstile.remove === 'function') {
+        try { window.turnstile.remove(widgetId); } catch (err) { /* ignore */ }
+      }
+      widgetId = null;
+      widgetReady = false;
+      widgetSlot.replaceChildren();
+    }
+
+    function onSuccess(value) {
+      if (destroyed || state !== 'loading') return;
+      token = value || '';
+      pendingExecute = false;
+      if (!token) {
+        fail('安全验证未通过，请点击重试。');
         return;
       }
-      loading = true;
       setError('');
+      setState('success', '验证已通过，可以继续提交。');
+    }
+
+    function onExpired() {
+      if (destroyed) return;
+      token = '';
+      pendingExecute = false;
+      if (state === 'loading') return;
+      setError('');
+      setState('idle', '验证已过期，请重新点击验证。');
+    }
+
+    function onTimeout() {
+      if (destroyed || state !== 'loading') return;
+      fail('验证超时，请点击重试。');
+    }
+
+    function onError() {
+      if (destroyed) return;
+      if (state === 'loading') {
+        fail('安全验证未通过，请点击重试。');
+      } else if (state === 'idle') {
+        fail('安全验证加载失败，请点击重试。');
+      }
+    }
+
+    function onUnsupported() {
+      if (destroyed) return;
+      fail('当前浏览器不支持安全验证，请更换浏览器。', true);
+    }
+
+    function onInteractive() {
+      if (destroyed || state !== 'loading') return;
+      // Invisible widgets never require interaction. If Cloudflare asks for a
+      // visible challenge (e.g. a managed widget or a local interactive test
+      // key), fail without revealing the widget.
+      fail('当前环境未通过自动验证，请稍后重试。');
+      setTimeout(function () {
+        if (destroyed || widgetId === null || !window.turnstile || typeof window.turnstile.reset !== 'function') return;
+        try { window.turnstile.reset(widgetId); } catch (err) { /* ignore */ }
+      }, 0);
+    }
+
+    function prepare() {
+      if (destroyed || widgetReady || preparing) return;
+      if (!sitekey) {
+        fail('安全验证暂不可用，请稍后再试。', true);
+        return;
+      }
+      preparing = true;
       loadTurnstileScript().then(function (turnstile) {
-        loading = false;
-        if (destroyed || widgetId !== null) return;
+        preparing = false;
+        if (destroyed || widgetReady) return;
         try {
-          widgetId = turnstile.render(container, {
+          widgetId = turnstile.render(widgetSlot, {
             sitekey: sitekey,
-            theme: 'auto',
+            theme: effectiveTheme() === 'dark' ? 'dark' : 'light',
             size: 'flexible',
-            callback: function (value) {
-              token = value || '';
-              setError('');
-            },
-            'expired-callback': function () {
-              token = '';
-              setError('验证已过期，请重新完成验证。');
-            },
-            'timeout-callback': function () {
-              token = '';
-              setError('验证超时，请重新完成验证。');
-            },
-            'error-callback': function () {
-              token = '';
-              setError('人机验证加载失败，请点击刷新重试。');
-            },
-            'unsupported-callback': function () {
-              token = '';
-              setError('当前浏览器不支持人机验证，请更换浏览器。');
-            }
+            appearance: 'interaction-only',
+            execution: 'execute',
+            language: 'zh-cn',
+            'before-interactive-callback': onInteractive,
+            callback: onSuccess,
+            'expired-callback': onExpired,
+            'timeout-callback': onTimeout,
+            'error-callback': onError,
+            'unsupported-callback': onUnsupported
           });
+          widgetReady = true;
+          if (pendingExecute) {
+            pendingExecute = false;
+            executeWidget();
+          }
         } catch (err) {
-          token = '';
-          setError('人机验证加载失败，请点击刷新重试。');
+          preparing = false;
+          pendingExecute = false;
+          fail('安全验证加载失败，请点击重试。');
         }
       }).catch(function () {
-        loading = false;
-        if (!destroyed) setError('人机验证加载失败，请点击刷新重试。');
+        preparing = false;
+        pendingExecute = false;
+        if (!destroyed) fail('安全验证加载失败，请点击重试。');
       });
     }
 
-    function reset() {
-      token = '';
+    function executeWidget() {
+      if (destroyed || token || state !== 'loading') return;
+      if (!widgetReady || widgetId === null) {
+        pendingExecute = true;
+        prepare();
+        return;
+      }
+      if (!window.turnstile || typeof window.turnstile.execute !== 'function') {
+        fail('安全验证加载失败，请点击重试。');
+        return;
+      }
       setError('');
-      if (widgetId !== null && window.turnstile && typeof window.turnstile.reset === 'function') {
-        try {
-          window.turnstile.reset(widgetId);
-          return;
-        } catch (err) {
-          widgetId = null;
-          container.replaceChildren();
+      try {
+        window.turnstile.execute(widgetId);
+      } catch (err) {
+        fail('安全验证未能启动，请点击重试。');
+      }
+    }
+
+    function trigger() {
+      if (destroyed || token || state === 'loading') return;
+      if (!sitekey) {
+        fail('安全验证暂不可用，请稍后再试。', true);
+        return;
+      }
+      setError('');
+      token = '';
+      pendingExecute = true;
+      setState('loading', '正在验证…');
+      if (widgetReady) {
+        pendingExecute = false;
+        executeWidget();
+      } else {
+        prepare();
+      }
+    }
+
+    function reset() {
+      if (destroyed) return;
+      token = '';
+      pendingExecute = false;
+      setError('');
+      setState('idle', IDLE_TEXT);
+      if (widgetReady && widgetId !== null) {
+        if (window.turnstile && typeof window.turnstile.reset === 'function') {
+          try {
+            window.turnstile.reset(widgetId);
+          } catch (err) {
+            clearWidget();
+            prepare();
+          }
         }
       }
-      renderWidget();
+    }
+
+    function restart() {
+      if (destroyed) return;
+      reset();
+      trigger();
     }
 
     function remove() {
       destroyed = true;
       token = '';
-      if (widgetId !== null && window.turnstile && typeof window.turnstile.remove === 'function') {
-        try { window.turnstile.remove(widgetId); } catch (err) { /* ignore */ }
-      }
-      widgetId = null;
+      pendingExecute = false;
+      clearWidget();
     }
 
-    if (options.autoRender !== false) renderWidget();
+    if (options.autoRender !== false) prepare();
     return {
       getToken: function () { return token; },
+      getValidationMessage: function () {
+        if (state === 'loading') return '安全验证进行中，请稍候。';
+        if (state === 'error') return '安全验证未通过，请点击右侧按钮重试。';
+        return '请先点击右侧方框完成安全验证。';
+      },
       reset: reset,
-      render: renderWidget,
+      render: prepare,
       remove: remove,
-      setError: setError
+      setError: setError,
+      focus: function () {
+        try { card.focus(); } catch (err) { /* ignore */ }
+      },
+      getFocusTarget: function () {
+        if (state === 'error' && !retry.hidden) return retry;
+        if (state === 'idle' && !action.hidden) return action;
+        return card;
+      }
     };
   }
 
@@ -3610,12 +3806,7 @@
       if (captchaIsTurnstile) {
         var turnstileContainer = el('div', 'captcha-turnstile');
         turnstileContainer.setAttribute('data-captcha-turnstile', '');
-        captchaRefresh = el('button', 'captcha-refresh captcha-refresh--turnstile', '刷新验证');
-        captchaRefresh.type = 'button';
-        captchaRefresh.addEventListener('click', function () {
-          if (turnstileChallenge) turnstileChallenge.reset();
-        });
-        captchaField.append(captchaLabel, turnstileContainer, captchaRefresh, captchaError);
+        captchaField.append(captchaLabel, turnstileContainer, captchaError);
         turnstileChallenge = createTurnstileChallenge(turnstileContainer, meta.captcha_sitekey, captchaError);
         if (ctx && ctx.signal) {
           if (ctx.signal.aborted) turnstileChallenge.remove();
@@ -3727,8 +3918,8 @@
       if (captchaEnabled) {
         if (captchaIsTurnstile) {
           if (!turnstileChallenge || !turnstileChallenge.getToken()) {
-            if (captchaError) captchaError.textContent = '请完成人机验证。';
-            firstInvalid = firstInvalid || captchaRefresh;
+            if (captchaError) captchaError.textContent = turnstileChallenge ? turnstileChallenge.getValidationMessage() : '请完成人机验证。';
+            firstInvalid = firstInvalid || (turnstileChallenge ? turnstileChallenge.getFocusTarget() : captchaField);
           } else if (captchaError) {
             captchaError.textContent = '';
           }
@@ -5098,12 +5289,7 @@
         if (captchaIsTurnstile) {
           var turnstileContainer = el('div', 'captcha-turnstile');
           turnstileContainer.setAttribute('data-captcha-turnstile', '');
-          captchaRefresh = el('button', 'captcha-refresh captcha-refresh--turnstile', '刷新验证');
-          captchaRefresh.type = 'button';
-          captchaRefresh.addEventListener('click', function () {
-            if (turnstileChallenge) turnstileChallenge.reset();
-          });
-          captchaField.append(captchaLabel, turnstileContainer, captchaRefresh, captchaError);
+          captchaField.append(captchaLabel, turnstileContainer, captchaError);
           turnstileChallenge = createTurnstileChallenge(turnstileContainer, meta.captcha_sitekey, captchaError, { autoRender: false });
         } else {
           var captchaRow = el('div', 'captcha-row');
@@ -5189,8 +5375,8 @@
         if (captchaEnabled) {
           if (captchaIsTurnstile) {
             if (!turnstileChallenge || !turnstileChallenge.getToken()) {
-              if (captchaError) captchaError.textContent = '请完成人机验证。';
-              firstInvalid = firstInvalid || captchaRefresh;
+              if (captchaError) captchaError.textContent = turnstileChallenge ? turnstileChallenge.getValidationMessage() : '请完成人机验证。';
+              firstInvalid = firstInvalid || (turnstileChallenge ? turnstileChallenge.getFocusTarget() : submit);
             }
           } else if (!captchaId || !captchaInput || !captchaInput.value.trim()) {
             if (captchaError) captchaError.textContent = captchaId ? '请输入验证码。' : '验证码尚未加载，请点击刷新。';
@@ -5948,8 +6134,9 @@
       if (captchaEnabled) {
         if (captchaIsTurnstile) {
           if (!turnstileChallenge || !turnstileChallenge.getToken()) {
-            fail(captchaRefresh, 'captcha', '请完成人机验证。');
-            firstInvalid = firstInvalid || captchaRefresh || submit;
+            var captchaFocusTarget = turnstileChallenge ? turnstileChallenge.getFocusTarget() : submit;
+            fail(captchaFocusTarget, 'captcha', turnstileChallenge ? turnstileChallenge.getValidationMessage() : '请完成人机验证。');
+            firstInvalid = firstInvalid || captchaFocusTarget;
           }
         } else if (!captchaId || !captchaInput || !captchaInput.value.trim()) {
           fail(captchaInput, 'captcha', captchaId ? '请输入验证码。' : '验证码尚未加载，请点击刷新。');
