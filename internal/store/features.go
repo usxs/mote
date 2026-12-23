@@ -6,13 +6,19 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"sort"
 	"strings"
 	"time"
 )
 
-// migrateV14 adds revisions, topics, related posts, media alt text and link
-// check results.
+// migrateV15 drops the retired related-posts join table.
+func (s *Store) migrateV15(ctx context.Context) error {
+	if _, err := s.db.ExecContext(ctx, `DROP TABLE IF EXISTS post_related`); err != nil {
+		return fmt.Errorf("drop post_related: %w", err)
+	}
+	return nil
+}
+
+// migrateV14 adds revisions, topics, media alt text and link check results.
 func (s *Store) migrateV14(ctx context.Context) error {
 	tables := []string{
 		`CREATE TABLE IF NOT EXISTS content_revisions (
@@ -36,12 +42,6 @@ func (s *Store) migrateV14(ctx context.Context) error {
 			post_id BIGINT NOT NULL,
 			topic_id BIGINT NOT NULL,
 			PRIMARY KEY (post_id, topic_id)
-		)`,
-		`CREATE TABLE IF NOT EXISTS post_related (
-			post_id BIGINT NOT NULL,
-			related_id BIGINT NOT NULL,
-			sort INTEGER NOT NULL DEFAULT 0,
-			PRIMARY KEY (post_id, related_id)
 		)`,
 		`CREATE TABLE IF NOT EXISTS link_checks (
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -86,12 +86,6 @@ func (s *Store) migrateV14(ctx context.Context) error {
 				topic_id BIGINT NOT NULL,
 				PRIMARY KEY (post_id, topic_id),
 				KEY idx_post_topics_topic (topic_id, post_id)
-			) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
-			`CREATE TABLE IF NOT EXISTS post_related (
-				post_id BIGINT NOT NULL,
-				related_id BIGINT NOT NULL,
-				sort INT NOT NULL DEFAULT 0,
-				PRIMARY KEY (post_id, related_id)
 			) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
 			`CREATE TABLE IF NOT EXISTS link_checks (
 				id BIGINT PRIMARY KEY AUTO_INCREMENT,
@@ -379,27 +373,6 @@ func (s *Store) attachTopics(ctx context.Context, posts []Post) error {
 	return rows.Err()
 }
 
-func (s *Store) attachRelatedIDs(ctx context.Context, posts []Post) error {
-	for i := range posts {
-		rows, err := s.db.QueryContext(ctx, `SELECT related_id FROM post_related WHERE post_id = ? ORDER BY sort ASC, related_id ASC`, posts[i].ID)
-		if err != nil {
-			return err
-		}
-		ids := []int64{}
-		for rows.Next() {
-			var id int64
-			if err := rows.Scan(&id); err != nil {
-				rows.Close()
-				return err
-			}
-			ids = append(ids, id)
-		}
-		_ = rows.Close()
-		posts[i].RelatedIDs = ids
-	}
-	return nil
-}
-
 func (s *Store) syncPostTopicsTx(ctx context.Context, tx *sql.Tx, postID int64, topicIDs []int64) error {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM post_topics WHERE post_id = ?`, postID); err != nil {
 		return err
@@ -422,141 +395,6 @@ func (s *Store) syncPostTopicsTx(ctx context.Context, tx *sql.Tx, postID int64, 
 		}
 	}
 	return nil
-}
-
-func (s *Store) syncPostRelatedTx(ctx context.Context, tx *sql.Tx, postID int64, relatedIDs []int64) error {
-	if _, err := tx.ExecContext(ctx, `DELETE FROM post_related WHERE post_id = ?`, postID); err != nil {
-		return err
-	}
-	seen := map[int64]bool{}
-	sort := 0
-	for _, id := range relatedIDs {
-		if id <= 0 || id == postID || seen[id] {
-			continue
-		}
-		seen[id] = true
-		sort++
-		var exists int
-		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM posts WHERE id = ? AND deleted_at = 0`, id).Scan(&exists); err != nil {
-			return err
-		}
-		if exists == 0 {
-			continue
-		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO post_related (post_id, related_id, sort) VALUES (?, ?, ?)`, postID, id, sort); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// RelatedPosts returns manually curated posts first, then fills the rest by
-// shared tags/category score and recency. Only public posts are returned.
-func (s *Store) RelatedPosts(ctx context.Context, slug string, limit int) ([]Post, error) {
-	if limit < 1 || limit > 12 {
-		limit = 6
-	}
-	current, err := s.GetPost(ctx, slug, true)
-	if err != nil {
-		return nil, err
-	}
-	out := []Post{}
-	seen := map[int64]bool{current.ID: true}
-	manualRows, err := s.db.QueryContext(ctx, `SELECT r.related_id FROM post_related r JOIN posts p ON p.id = r.related_id
-		WHERE r.post_id = ? AND p.deleted_at = 0 AND p.status = 'published' AND p.published_at <= ? AND p.hidden = 0
-		ORDER BY r.sort ASC, r.related_id ASC`, current.ID, time.Now().Unix())
-	if err == nil {
-		for manualRows.Next() {
-			var id int64
-			if manualRows.Scan(&id) == nil && !seen[id] && len(out) < limit {
-				seen[id] = true
-				if p, err := s.GetPostByID(ctx, id); err == nil && p.Status == "published" && p.DeletedAt == 0 && !p.Hidden {
-					out = append(out, publicPost(p))
-				}
-			}
-		}
-		_ = manualRows.Close()
-	}
-	if len(out) >= limit {
-		return out, s.attachTopics(ctx, out)
-	}
-	now := time.Now().Unix()
-	rows, err := s.db.QueryContext(ctx, `SELECT `+postSelectFields(true)+`
-		FROM posts p LEFT JOIN categories c ON c.id = p.category_id
-		WHERE p.deleted_at = 0 AND p.status = 'published' AND p.published_at <= ? AND p.hidden = 0 AND p.id <> ?
-		ORDER BY p.published_at DESC, p.id DESC LIMIT 80`, now, current.ID)
-	if err != nil {
-		return nil, err
-	}
-	candidates := []Post{}
-	for rows.Next() {
-		p, err := scanPost(rows, true)
-		if err != nil {
-			rows.Close()
-			return nil, err
-		}
-		candidates = append(candidates, *p)
-	}
-	_ = rows.Close()
-	if err := s.attachTags(ctx, candidates); err != nil {
-		return nil, err
-	}
-	tagSet := map[string]bool{}
-	for _, t := range current.Tags {
-		tagSet[fmt.Sprintf("%d", t.ID)] = true
-	}
-	type scored struct {
-		idx   int
-		score int
-		pub   int64
-	}
-	list := []scored{}
-	for i := range candidates {
-		if seen[candidates[i].ID] {
-			continue
-		}
-		score := 0
-		for _, t := range candidates[i].Tags {
-			if tagSet[fmt.Sprintf("%d", t.ID)] {
-				score += 3
-			}
-		}
-		if current.CategoryID != nil && candidates[i].CategoryID != nil && *current.CategoryID == *candidates[i].CategoryID {
-			score += 2
-		}
-		if score > 0 {
-			list = append(list, scored{idx: i, score: score, pub: candidates[i].PublishedAt})
-		}
-	}
-	sort.SliceStable(list, func(i, j int) bool {
-		if list[i].score != list[j].score {
-			return list[i].score > list[j].score
-		}
-		return list[i].pub > list[j].pub
-	})
-	for _, item := range list {
-		if len(out) >= limit {
-			break
-		}
-		p := candidates[item.idx]
-		if seen[p.ID] {
-			continue
-		}
-		seen[p.ID] = true
-		out = append(out, publicPost(&p))
-	}
-	if err := s.attachTopics(ctx, out); err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func publicPost(p *Post) Post {
-	out := *p
-	out.Content = ""
-	out.ContentHTML = ""
-	out.EncSalt, out.EncIV, out.EncTag, out.EncData = "", "", "", ""
-	return out
 }
 
 // UpdateMediaAlt updates a media item's alternative text.
@@ -629,7 +467,6 @@ func SnapshotPostRevision(p *Post) string {
 		"hidden":         p.Hidden,
 		"enc_hint":       p.EncHint,
 		"topic_ids":      topicIDs(p.Topics),
-		"related_ids":    p.RelatedIDs,
 	}
 	raw, _ := json.Marshal(payload)
 	return string(raw)

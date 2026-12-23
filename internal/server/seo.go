@@ -923,6 +923,22 @@ func (s *Server) handleSitemap(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(b.Bytes())
 }
 
+// blockedCrawlerUserAgents lists Anthropic / Claude crawlers, agents and CLI
+// clients that are excluded from public sites.
+var blockedCrawlerUserAgents = []string{
+	"ClaudeBot",
+	"Claude-SearchBot",
+	"Claude-User",
+	"Claude-Agent",
+	"anthropic-ai",
+	"Claude-Web",
+	"claude-code",
+	"claude-cli",
+	"claude-desktop",
+	"claude-mcp",
+	"anthropicbot",
+}
+
 func (s *Server) handleRobots(w http.ResponseWriter, r *http.Request) {
 	sc, err := s.siteSettings()
 	if err != nil {
@@ -930,9 +946,10 @@ func (s *Server) handleRobots(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	base := s.seoBase(r, sc)
+	public := !s.isNonPublicHost(r, sc) && !sc.Private && sc.SEO.AllowIndexing
 	var b strings.Builder
 	b.WriteString("User-agent: *\n")
-	if s.isNonPublicHost(r, sc) || sc.Private || !sc.SEO.AllowIndexing {
+	if !public {
 		b.WriteString("Disallow: /\n")
 	} else {
 		b.WriteString("Allow: /\n")
@@ -943,10 +960,25 @@ func (s *Server) handleRobots(w http.ResponseWriter, r *http.Request) {
 		// public, and the console HTML already carries a noindex directive.
 		b.WriteString("Disallow: /api/\n")
 		b.WriteString("Disallow: /search\n")
+	}
+	b.WriteString("\n# Block Anthropic / Claude crawlers and agents\n")
+	for _, ua := range blockedCrawlerUserAgents {
+		b.WriteString("User-agent: " + ua + "\n")
+	}
+	b.WriteString("Disallow: /\n")
+	if public {
 		b.WriteString("\nSitemap: " + base + "/sitemap.xml\n")
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Header().Set("Cache-Control", "public, max-age=600, stale-while-revalidate=86400")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write([]byte(b.String()))
+}
+
+// handleTDMRep publishes the text and data mining reservation for every path.
+func (s *Server) handleTDMRep(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "public, max-age=600, stale-while-revalidate=86400")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write([]byte("[{\"location\":\"/\",\"tdm-reservation\":1}]\n"))
 }

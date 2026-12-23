@@ -2554,7 +2554,6 @@
  "组织系列文章与阅读合集": "Organize series and reading collections",
  "所属专题": "Topics",
  "可多选（按住 Ctrl / ⌘）；还没有专题时可先到专题管理创建。": "Multi-select (hold Ctrl / ⌘); if there are no topics yet, create one in Topics first.",
- "手动相关文章": "Related posts (manual)",
  "可多选；优先展示在这里选中的文章，未选择时自动按标签与分类推荐。": "Multi-select; selected posts are shown first. If none are selected, posts are suggested by tags and category.",
  "替代文本（ALT）": "Alt text (ALT)",
  "编辑替代文本": "Edit alt text",

@@ -4,7 +4,22 @@ All notable changes to Mote are documented here. This file mirrors
 [CHANGELOG.md](CHANGELOG.md); release notes are generated from both files so
 every GitHub Release is bilingual.
 
-The latest release is **v1.0.2**.
+The latest release is **v1.0.3**.
+
+## [1.0.3] - 2026-12-23
+
+### Removed
+
+- Removed related posts: dropped the manual related-posts selector from the post editor, the public `GET /api/v1/posts/{slug}/related` endpoint, `related_ids` from post payloads and `meta.related_posts`, the related-posts section on post pages, and the `post_related` table via a v15 migration; topics remain.
+
+### Added
+
+- Added `Disallow: /` for ClaudeBot, Claude-SearchBot, Claude-User, Claude-Agent, anthropic-ai, Claude-Web, claude-code, claude-cli, claude-desktop, claude-mcp and anthropicbot to `robots.txt`; added `GET /.well-known/tdmrep.json` returning `[{"location":"/","tdm-reservation":1}]`, with matching static files on the official website.
+
+### Changed
+
+- Switched the repository license to MITNC-1.0 and added the no-claude guard repository notice, Claude Code deny configuration, CI guard, and docs robots/TDM files.
+- Updated API docs, OpenAPI and Chinese/English website copy to remove related-posts references and document Claude crawler blocking and the TDM reservation; bumped static asset queries to `1.0.3`.
 
 ## [1.0.2] - 2026-12-23
 

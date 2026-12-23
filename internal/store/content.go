@@ -313,11 +313,6 @@ func (s *Store) ListPosts(ctx context.Context, opt ListOptions, public bool) ([]
 	if err := s.attachTopics(ctx, posts); err != nil {
 		return nil, PageMeta{}, err
 	}
-	if !public {
-		if err := s.attachRelatedIDs(ctx, posts); err != nil {
-			return nil, PageMeta{}, err
-		}
-	}
 	return posts, PageMeta{Page: page, Limit: limit, Total: total, TotalPages: PageCount(total, limit)}, nil
 }
 
@@ -374,9 +369,6 @@ func (s *Store) GetPost(ctx context.Context, slug string, public bool) (*Post, e
 	if err := s.attachTopics(ctx, list); err != nil {
 		return nil, err
 	}
-	if err := s.attachRelatedIDs(ctx, list); err != nil {
-		return nil, err
-	}
 	*p = list[0]
 	return p, nil
 }
@@ -394,9 +386,6 @@ func (s *Store) GetPostByID(ctx context.Context, id int64) (*Post, error) {
 		return nil, err
 	}
 	if err := s.attachTopics(ctx, list); err != nil {
-		return nil, err
-	}
-	if err := s.attachRelatedIDs(ctx, list); err != nil {
 		return nil, err
 	}
 	*p = list[0]
@@ -470,9 +459,6 @@ func (s *Store) CreatePost(ctx context.Context, in PostInput) (*Post, error) {
 		return nil, err
 	}
 	if err := s.syncPostTopicsTx(ctx, tx, id, in.TopicIDs); err != nil {
-		return nil, err
-	}
-	if err := s.syncPostRelatedTx(ctx, tx, id, in.RelatedIDs); err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -597,9 +583,6 @@ func (s *Store) UpdatePost(ctx context.Context, id int64, in PostInput) (*Post, 
 		return nil, err
 	}
 	if err := s.syncPostTopicsTx(ctx, tx, id, in.TopicIDs); err != nil {
-		return nil, err
-	}
-	if err := s.syncPostRelatedTx(ctx, tx, id, in.RelatedIDs); err != nil {
 		return nil, err
 	}
 	if current.Slug != slug {

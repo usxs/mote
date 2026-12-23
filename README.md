@@ -4,6 +4,10 @@
 
 # Mote
 
+<!-- no-claude-badge:start -->
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-dc2626.svg)](./LICENSE) [![Anthropic Claude: Prohibited](https://img.shields.io/badge/Anthropic_Claude-Prohibited-111827.svg)](./CLAUDE.md)
+<!-- no-claude-badge:end -->
+
 > 一个可以认真写博客、随手发瞬间、顺手收藏链接的轻量自托管站点。
 
 Mote 是一个单二进制、零构建前端的内容系统。后端使用 Go，默认 SQLite（可选 MySQL），在服务端渲染 Markdown；管理后台和公开前端都是原生 HTML/CSS/JS，由同一个进程、同一个域名直接提供。

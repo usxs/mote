@@ -50,7 +50,6 @@ type Post struct {
 	ReadingMinutes int       `json:"reading_minutes,omitempty"`
 	DeletedAt      int64     `json:"deleted_at,omitempty"`
 	Topics         []Topic   `json:"topics,omitempty"`
-	RelatedIDs     []int64   `json:"related_ids,omitempty"`
 
 	// Ciphertext material is never exposed through JSON. It is loaded only for
 	// admin unlock and save operations.
@@ -78,7 +77,6 @@ type PostInput struct {
 	EncPassword   string   `json:"enc_password"`
 	PublishedAt   int64    `json:"published_at"`
 	TopicIDs      []int64  `json:"topic_ids"`
-	RelatedIDs    []int64  `json:"related_ids"`
 }
 
 // Topic is a curated series/collection of posts.

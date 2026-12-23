@@ -39,7 +39,7 @@
   <link rel="preload" as="image" href="../assets/img/home.webp" type="image/webp" fetchpriority="high">
   <link rel="preload" as="font" href="../assets/mote/fonts/files/inter-latin-wght-normal.woff2" type="font/woff2" crossorigin>
   <link rel="preconnect" href="https://api.github.com" crossorigin>
-  <link rel="stylesheet" href="../assets/mote/fonts/fonts.css?v=1.0.2">
+  <link rel="stylesheet" href="../assets/mote/fonts/fonts.css?v=1.0.3">
   <link rel="stylesheet" href="../assets/site.css?v=6">
   <script src="../assets/site.js?v=2" defer></script>
   <script type="application/ld+json">
@@ -153,7 +153,7 @@
     <section class="section whats-new" id="whats-new" aria-labelledby="whats-new-title">
       <div class="wrap">
         <h2 id="whats-new-title">Version 1.0: a sturdier base for writing for the long run</h2>
-        <p class="section-lead">Version 1.0 rounds out content management, site operations and everyday polish, and 1.0.1–1.0.2 unify the self-hosted open-source typography. It is still one binary and one data directory, with no plugins required.</p>
+        <p class="section-lead">Version 1.0 rounds out content management, site operations and everyday polish, and 1.0.1–1.0.3 unify the self-hosted open-source typography, add Claude crawler blocking and a TDM reservation. It is still one binary and one data directory, with no plugins required.</p>
         <div class="grid-3">
           <article class="card feature-card">
             <span class="icon-box"><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></svg></span>
@@ -163,7 +163,7 @@
           <article class="card feature-card">
             <span class="icon-box"><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M22 2 11 13"/><path d="m22 2-7 20-4-9-9-4Z"/></svg></span>
             <h3>More complete publishing tools</h3>
-            <p>Group series into topics and link related posts manually or automatically; ALT text and broken-link checks keep content quality in view. Webhooks, IndexNow and double opt-in newsletter campaigns are toggleable modules you can enable when needed.</p>
+            <p>Group series into topics; ALT text and broken-link checks keep content quality in view. Webhooks, IndexNow and double opt-in newsletter campaigns are toggleable modules you can enable when needed.</p>
           </article>
           <article class="card feature-card">
             <span class="icon-box"><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m12 3 1.9 5.6L20 10l-6.1 1.4L12 17l-1.9-5.6L4 10l6.1-1.4Z"/><path d="M19 16v4M17 18h4M5 3v4M3 5h4"/></svg></span>
@@ -181,7 +181,7 @@
           <article class="card scene-card">
             <figure class="frame"><img src="../assets/img/post.webp" width="720" height="450" alt="Post page with a title, date and formatted body text." loading="lazy" decoding="async"></figure>
             <h3>Posts</h3>
-            <p>Write in Markdown with autosaved drafts and revision history, pinning, scheduled publishing and whole-post encryption. Posts can belong to topics and link related posts; uploaded images generate responsive WebP variants.</p>
+            <p>Write in Markdown with autosaved drafts and revision history, pinning, scheduled publishing and whole-post encryption. Posts can belong to topics; uploaded images generate responsive WebP variants.</p>
           </article>
           <article class="card scene-card">
             <figure class="frame"><img src="../assets/img/moments.webp" width="720" height="450" alt="Moments timeline showing short posts, diagrams and interaction actions." loading="lazy" decoding="async"></figure>
@@ -218,7 +218,7 @@
             </div>
             <div class="tab-panel" role="tabpanel" id="panel-admin-editor" aria-labelledby="tab-admin-editor" tabindex="0" hidden>
               <figure class="frame"><img src="../assets/img/admin-editor.webp" width="720" height="450" alt="Mote admin Markdown editor with a writing area, preview and formatting toolbar." loading="lazy" decoding="async"></figure>
-              <p class="tab-desc">Write, preview and split view, with a formatting toolbar and keyboard shortcuts. Manage topics and related posts, browse revision history or restore a local draft.</p>
+              <p class="tab-desc">Write, preview and split view, with a formatting toolbar and keyboard shortcuts. Manage post topics, browse revision history or restore a local draft.</p>
             </div>
             <div class="tab-panel" role="tabpanel" id="panel-admin-media" aria-labelledby="tab-admin-media" tabindex="0" hidden>
               <figure class="frame"><img src="../assets/img/admin-media.webp" width="720" height="450" alt="Mote admin media library showing uploaded images in a grid." loading="lazy" decoding="async"></figure>
@@ -294,7 +294,7 @@
                 <li><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg><span>Sign in</span></li>
                 <li><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg><span>Write posts, pages and moments</span></li>
                 <li><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg><span>Manage categories and tags</span></li>
-                <li><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg><span>Create topics and link related posts</span></li>
+                <li><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg><span>Create topics and organise posts</span></li>
                 <li><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg><span>Post comments</span></li>
                 <li><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg><span>Upload images</span></li>
                 <li><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg><span>Add a passkey</span></li>

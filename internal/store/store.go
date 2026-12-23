@@ -284,6 +284,15 @@ func (s *Store) Migrate(ctx context.Context) error {
 		if _, err := s.db.ExecContext(ctx, `INSERT INTO schema_migrations (version, applied_at) VALUES (14, ?)`, time.Now().Unix()); err != nil {
 			return fmt.Errorf("record schema version 14: %w", err)
 		}
+		current = 14
+	}
+	if current < 15 {
+		if err := s.migrateV15(ctx); err != nil {
+			return err
+		}
+		if _, err := s.db.ExecContext(ctx, `INSERT INTO schema_migrations (version, applied_at) VALUES (15, ?)`, time.Now().Unix()); err != nil {
+			return fmt.Errorf("record schema version 15: %w", err)
+		}
 	}
 	return nil
 }

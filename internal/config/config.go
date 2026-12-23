@@ -40,6 +40,7 @@ var reservedAdminPaths = []string{
 	"/sitemap",
 	"/sitemap.xml",
 	"/robots.txt",
+	"/.well-known",
 	"/post",
 	"/posts",
 	"/article",

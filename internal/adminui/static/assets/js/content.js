@@ -5,8 +5,8 @@ import {
   toast, confirmDialog, formModal, openModal, emptyState, errorState, loadingState, pagination, formatDate,
   textInput, formatDateTime, formatNumber, statusBadge, statusLabel, setButtonBusy, flashButtonSuccess,
   tsToLocalInput, localInputToTs, errorBox, isHttpUrl, labelTable, truncate,
-} from './core.js?v=1.0.2';
-import { openMediaLightbox } from './system.js?v=1.0.2';
+} from './core.js?v=1.0.3';
+import { openMediaLightbox } from './system.js?v=1.0.3';
 
 /* ------------------------------------------------------------------ */
 /* Local helpers                                                       */
@@ -678,7 +678,7 @@ function parsePostForm({
   titleField, titleInput, slugInput, excerptField, excerptInput, contentInput,
   coverInput, categorySelect, tagsInput, statusSelect, publishedInput,
   pinnedField, commentsField, hiddenField, encryptedField, encHintInput, encPasswordInput,
-  topicsSelect = null, relatedSelect = null,
+  topicsSelect = null,
 }, { silent = false } = {}) {
   if (!silent) {
     setFieldError(titleField, '');
@@ -726,7 +726,6 @@ function parsePostForm({
     enc_password: encPasswordInput.value,
     published_at: localInputToTs(publishedInput.value),
     topic_ids: selectedIDs(topicsSelect),
-    related_ids: selectedIDs(relatedSelect),
   };
 }
 
@@ -734,18 +733,15 @@ export async function postEditorPage({ params, ctx }) {
   let editing = Boolean(params.id);
   let postId = editing ? params.id : null;
 
-  const [categoriesRes, postRes, topicsRes, postsRes] = await Promise.all([
+  const [categoriesRes, postRes, topicsRes] = await Promise.all([
     api('/api/admin/categories'),
     editing ? api(`/api/admin/posts/${encodeURIComponent(postId)}`) : Promise.resolve(null),
     api('/api/admin/topics'),
-    api('/api/admin/posts?limit=100'),
   ]);
   const categories = Array.isArray(categoriesRes.data) ? categoriesRes.data : [];
   const topics = Array.isArray(topicsRes.data) ? topicsRes.data : [];
   let post = postRes ? postRes.data : null;
   if (editing && !post) throw new Error('文章不存在或已被删除。');
-  const relatedCandidates = (Array.isArray(postsRes.data) ? postsRes.data : [])
-    .filter((candidate) => !post || candidate.id !== post.id);
 
   const titleInput = h('input', {
     id: 'post-title-input',
@@ -822,19 +818,6 @@ export async function postEditorPage({ params, ctx }) {
   }, ...topics.map((topic) => option(String(topic.id), topic.name, selectedTopicIDs.has(Number(topic.id)))));
   const topicsField = field('所属专题', topicsSelect, {
     hint: '可多选（按住 Ctrl / ⌘）；还没有专题时可先到专题管理创建。',
-  });
-  const selectedRelatedIDs = new Set((post && Array.isArray(post.related_ids) ? post.related_ids : []).map(Number));
-  const relatedSelect = h('select', {
-    class: 'input editor-multi-select',
-    multiple: true,
-    size: String(Math.min(5, Math.max(2, relatedCandidates.length || 2))),
-    'aria-label': '手动相关文章',
-  }, ...relatedCandidates.map((candidate) => option(
-    String(candidate.id),
-    `${candidate.title || '（无标题）'} · ${candidate.status === 'published' ? '已发布' : '草稿'}`,
-    selectedRelatedIDs.has(Number(candidate.id)))));
-  const relatedField = field('手动相关文章', relatedSelect, {
-    hint: '可多选；优先展示在这里选中的文章，未选择时自动按标签与分类推荐。',
   });
 
   const statusSelect = h('select', { class: 'input' },
@@ -1161,7 +1144,7 @@ export async function postEditorPage({ params, ctx }) {
       h('div', { class: 'editor-meta-grid' },
         field('Slug', slugInput, { hint: '留空自动生成。' }),
         field('封面图', coverInput, { hint: 'http(s) 或站内路径。' })),
-      h('div', { class: 'editor-meta-grid' }, topicsField, relatedField),
+      h('div', { class: 'editor-meta-grid' }, topicsField),
       excerptField));
 
   const protectionCard = h('section', { class: 'card editor-protection' },
@@ -1274,7 +1257,6 @@ export async function postEditorPage({ params, ctx }) {
       encrypted: encryptedField.control.checked,
       enc_hint: encHintInput.value,
       topic_ids: selectedIDs(topicsSelect),
-      related_ids: selectedIDs(relatedSelect),
     };
   }
 
@@ -1295,7 +1277,6 @@ export async function postEditorPage({ params, ctx }) {
     encryptedField.control.checked = Boolean(draft.encrypted);
     if (typeof draft.enc_hint === 'string') encHintInput.value = draft.enc_hint;
     selectIDs(topicsSelect, draft.topic_ids);
-    selectIDs(relatedSelect, draft.related_ids);
     syncEncFields();
     updateContentCount();
     schedulePreview();
@@ -1380,7 +1361,7 @@ export async function postEditorPage({ params, ctx }) {
         titleField, titleInput, slugInput, excerptField, excerptInput, contentInput,
         coverInput, categorySelect, tagsInput, statusSelect, publishedInput,
         pinnedField, commentsField, hiddenField, encryptedField, encHintInput, encPasswordInput,
-        topicsSelect, relatedSelect,
+        topicsSelect,
       }, { silent: auto });
       if (statusOverride) body.status = statusOverride;
       if (body.encrypted && !body.enc_password && !(post && post.encrypted)) {

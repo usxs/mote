@@ -32,7 +32,7 @@ func updateSettings(t *testing.T, c *client, origin string, updates map[string]a
 	return settings.Site
 }
 
-func TestPostRevisionsTopicsAndRelated(t *testing.T) {
+func TestPostRevisionsAndTopics(t *testing.T) {
 	_, c := configuredInstance(t)
 	origin := "http://blog.example.com"
 
@@ -48,7 +48,7 @@ func TestPostRevisionsTopicsAndRelated(t *testing.T) {
 		t.Fatalf("decode topic: %v %+v", err, topic)
 	}
 
-	// Create a manually related target, an auto-related target, and the main post.
+	// Create the main post assigned to the topic.
 	createPost := func(body map[string]any) store.Post {
 		t.Helper()
 		code, resp, raw := c.call(http.MethodPost, "/api/admin/posts", origin, body)
@@ -61,20 +61,15 @@ func TestPostRevisionsTopicsAndRelated(t *testing.T) {
 		}
 		return p
 	}
-	manual := createPost(map[string]any{"title": "手动相关", "slug": "manual-related", "content": "manual body", "status": "published"})
-	_ = createPost(map[string]any{"title": "自动相关", "slug": "auto-related", "content": "auto body", "status": "published", "tags": []string{"shared"}})
 	main := createPost(map[string]any{
 		"title": "主文章", "slug": "main-post", "content": "first version", "status": "published",
-		"tags": []string{"shared"}, "topic_ids": []int64{topic.ID}, "related_ids": []int64{manual.ID},
+		"tags": []string{"shared"}, "topic_ids": []int64{topic.ID},
 	})
 	if len(main.Topics) != 1 || main.Topics[0].Slug != "golang" {
 		t.Fatalf("created post topics = %+v", main.Topics)
 	}
-	if len(main.RelatedIDs) != 1 || main.RelatedIDs[0] != manual.ID {
-		t.Fatalf("created post related ids = %+v", main.RelatedIDs)
-	}
 
-	// Public topic API + SSR topic page + post page topic/related sections.
+	// Public topic API + SSR topic page + post page topic section without related posts.
 	code, resp, raw = c.call(http.MethodGet, "/api/v1/topics/golang", "", nil)
 	if code != http.StatusOK || !resp.OK || !strings.Contains(string(resp.Data), "主文章") {
 		t.Fatalf("public topic: %d %s %s", code, resp.Error, raw)
@@ -84,41 +79,19 @@ func TestPostRevisionsTopicsAndRelated(t *testing.T) {
 		t.Fatalf("SSR topic page status=%d", code)
 	}
 	code, _, body = c.call(http.MethodGet, "/post/main-post", "", nil)
-	if code != http.StatusOK || !strings.Contains(string(body), `href="/topic/golang"`) || !strings.Contains(string(body), "手动相关") {
-		t.Fatalf("SSR post page missing topic or related section: status=%d", code)
+	if code != http.StatusOK || !strings.Contains(string(body), `href="/topic/golang"`) {
+		t.Fatalf("SSR post page missing topic: status=%d", code)
+	}
+	if strings.Contains(string(body), "相关文章") {
+		t.Fatalf("SSR post page should not render related posts")
 	}
 
-	// Related API prefers manual related; after clearing manual it falls back to shared tag.
-	code, resp, raw = c.call(http.MethodGet, "/api/v1/posts/main-post/related", "", nil)
-	if code != http.StatusOK || !resp.OK {
-		t.Fatalf("related manual: %d %s %s", code, resp.Error, raw)
-	}
-	var related []store.Post
-	_ = json.Unmarshal(resp.Data, &related)
-	if len(related) == 0 || related[0].Slug != "manual-related" {
-		t.Fatalf("manual related first = %+v", related)
-	}
 	code, resp, raw = c.call(http.MethodPut, "/api/admin/posts/"+jsonInt(main.ID), origin, map[string]any{
 		"title": "主文章 v2", "slug": "main-post", "content": "second version", "status": "published",
-		"tags": []string{"shared"}, "topic_ids": []int64{topic.ID}, "related_ids": []int64{},
+		"tags": []string{"shared"}, "topic_ids": []int64{topic.ID},
 	})
 	if code != http.StatusOK || !resp.OK {
 		t.Fatalf("update post: %d %s %s", code, resp.Error, raw)
-	}
-	code, resp, raw = c.call(http.MethodGet, "/api/v1/posts/main-post/related", "", nil)
-	if code != http.StatusOK || !resp.OK {
-		t.Fatalf("related auto: %d %s %s", code, resp.Error, raw)
-	}
-	related = nil
-	_ = json.Unmarshal(resp.Data, &related)
-	foundAuto := false
-	for _, p := range related {
-		if p.Slug == "auto-related" {
-			foundAuto = true
-		}
-	}
-	if !foundAuto {
-		t.Fatalf("shared-tag related did not include auto-related: %+v", related)
 	}
 
 	// Revisions: two versions exist, list is newest first, restoring the older restores content.

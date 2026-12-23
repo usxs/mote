@@ -79,7 +79,6 @@ GET /api/v1/posts/{slug}
 POST /api/v1/posts/{slug}/unlock
 GET /api/v1/posts/{slug}/comments
 POST /api/v1/posts/{slug}/comments
-GET /api/v1/posts/{slug}/related?limit=
 GET /api/v1/topics
 GET /api/v1/topics/{slug}
 GET /api/v1/categories
@@ -285,8 +284,8 @@ GET   /api/admin/link-checks          # 最近一次检查结果
 POST  /api/admin/link-checks/run      # 立即运行一次检查
 ```
 
-- 修订：文章与页面保存时自动记录版本（每对象保留最近 30 个不同版本）；列表只返回 `{id,target_type,target_id,title,created_at}`，详情额外返回 `data`（文章含标题/摘要/正文/封面/分类/标签/状态/专题/相关文章等，页面含标题/正文/状态等）。恢复加密文章返回 400 `encrypted_post`。后台编辑器还会每 60 秒把未保存内容写入浏览器 `localStorage`，刷新后可恢复或丢弃本地草稿。
-- 专题：`TopicInput` 字段 `{name,slug,description,sort}`；名称 1–60 字符，描述不超过 500 字符；slug 可由 store 自动生成；`PostInput` 新增 `topic_ids`（多选专题 ID）与 `related_ids`（手动相关文章 ID）。公开接口 `GET /api/v1/topics`、`GET /api/v1/topics/{slug}`（返回 `{topic,posts}` 与分页）以及 `GET /api/v1/posts/{slug}/related?limit=6`（`limit` 范围 1–12，手动优先，否则按共享标签/分类推荐）。
+- 修订：文章与页面保存时自动记录版本（每对象保留最近 30 个不同版本）；列表只返回 `{id,target_type,target_id,title,created_at}`，详情额外返回 `data`（文章含标题/摘要/正文/封面/分类/标签/状态/专题等，页面含标题/正文/状态等）。恢复加密文章返回 400 `encrypted_post`。后台编辑器还会每 60 秒把未保存内容写入浏览器 `localStorage`，刷新后可恢复或丢弃本地草稿。
+- 专题：`TopicInput` 字段 `{name,slug,description,sort}`；名称 1–60 字符，描述不超过 500 字符；slug 可由 store 自动生成；`PostInput` 新增 `topic_ids`（多选专题 ID）。公开接口 `GET /api/v1/topics`、`GET /api/v1/topics/{slug}`（返回 `{topic,posts}` 与分页）。
 - 媒体 ALT：`PATCH /api/admin/media/{id}/alt` 接收 `{"alt":"..."}`，服务端 trim 后最多 200 个 Unicode 字符，超出返回 400 `alt_too_long`；媒体列表与上传响应新增可选 `alt` 字段，为空时省略。
 - 链接检查：`GET /api/admin/link-checks` 返回结果列表与 `meta {enabled,external,interval_hours,last_run}`；`POST /api/admin/link-checks/run` 同步运行一次（上限 90 秒）并返回 `meta {total,broken}`。检查公开文章/页面内的站内链接（如 `/post/`、`/page/`、`/topic/`），开启外链检查后额外检查最多 80 个外链；外链使用 HEAD 请求、5 秒超时、最多 3 次重定向。演示模式只读，写操作/手动运行返回 `403 demo_restricted`。
 - 评论反垃圾：请求可带 `started_at`；后台设置新增 `comment_min_seconds`、`comment_keywords`、`comment_max_links`、`comment_rate_limit`、`comment_rate_burst` 与 `link_check_enabled`、`link_check_external`、`link_check_interval_hours`（见 [configuration.md](configuration.md)），其中 `comment_keywords` 最长 4000 字符，`comment_min_seconds`/`comment_max_links` 等越界返回 400。新增错误码 `blocked_content`（400，关键词/正则命中）、`too_many_links`（400）、`alt_too_long`（400）、`encrypted_post`（400）、`invalid_name` / `description_too_long`（400，专题校验）。
@@ -407,9 +406,10 @@ GET /feed.xml
 GET /sitemap.xml
 GET /sitemap/{n}.xml
 GET /robots.txt
+GET /.well-known/tdmrep.json
 ```
 
-绝对链接优先使用后台「SEO 设置 → Canonical 域名」，其次「站点域名」，未配置时使用请求的 Host。sitemap 只收录公开文章、页面、瞬间列表、导航、归档、分类、标签和首页，排除草稿、私密、加密文章；条目超过 2000 个时 `/sitemap.xml` 返回 sitemap index，子地图为 `/sitemap/{n}.xml`。站点私密或关闭索引时 sitemap 返回 404，robots.txt 输出 `Disallow: /`。RSS 与 sitemap 都由同一个 Mote 进程提供。
+绝对链接优先使用后台「SEO 设置 → Canonical 域名」，其次「站点域名」，未配置时使用请求的 Host。sitemap 只收录公开文章、页面、瞬间列表、导航、归档、分类、标签和首页，排除草稿、私密、加密文章；条目超过 2000 个时 `/sitemap.xml` 返回 sitemap index，子地图为 `/sitemap/{n}.xml`。robots.txt 还会为 ClaudeBot、Claude-SearchBot、Claude-User、Claude-Agent、anthropic-ai、Claude-Web、claude-code、claude-cli、claude-desktop、claude-mcp 与 anthropicbot 输出 `Disallow: /`；`/.well-known/tdmrep.json` 返回 `[{"location":"/","tdm-reservation":1}]`。站点私密或关闭索引时 sitemap 返回 404，robots.txt 输出 `Disallow: /`。RSS 与 sitemap 都由同一个 Mote 进程提供。
 
 ## 版本与更新
 

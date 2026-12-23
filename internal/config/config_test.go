@@ -79,7 +79,7 @@ func TestNormalizeAdminPath(t *testing.T) {
 		"/foo bar", "/管理", `/\foo`, "/foo/./bar",
 		"/api", "/api/v1", "/media/x", "/setup", "/setup/x", "/assets",
 		"/search", "/healthz", "/feed.xml", "/rss.xml", "/sitemap", "/sitemap/2",
-		"/robots.txt",
+		"/robots.txt", "/.well-known", "/.well-known/tdmrep.json",
 		"/post", "/posts", "/posts/2026", "/POST", "/Login", "/home",
 		"/index", "/settings", "/uploads", "/favicon.ico", "/%2e%2e/admin",
 	}

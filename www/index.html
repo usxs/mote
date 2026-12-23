@@ -40,7 +40,7 @@
   <link rel="preload" as="font" href="assets/mote/fonts/files/inter-latin-wght-normal.woff2" type="font/woff2" crossorigin>
   <link rel="preload" as="font" href="assets/mote/fonts/files/SmileySans-Oblique.ttf.woff2" type="font/woff2" crossorigin>
   <link rel="preconnect" href="https://api.github.com" crossorigin>
-  <link rel="stylesheet" href="assets/mote/fonts/fonts.css?v=1.0.2">
+  <link rel="stylesheet" href="assets/mote/fonts/fonts.css?v=1.0.3">
   <link rel="stylesheet" href="assets/site.css?v=6">
   <script src="assets/site.js?v=2" defer></script>
   <script type="application/ld+json">
@@ -154,7 +154,7 @@
     <section class="section whats-new" id="whats-new" aria-labelledby="whats-new-title">
       <div class="wrap">
         <h2 id="whats-new-title">1.0 正式版，为长期写作打好底子</h2>
-        <p class="section-lead">1.0 把内容管理、站点运营和日常体验一次补齐，1.0.1–1.0.2 又统一了自托管开源字体。仍然是一个二进制、一个数据目录，不需要额外插件。</p>
+        <p class="section-lead">1.0 把内容管理、站点运营和日常体验一次补齐，1.0.1–1.0.3 统一了自托管开源字体，并补齐 Claude 爬虫屏蔽与 TDM 保留声明。仍然是一个二进制、一个数据目录，不需要额外插件。</p>
         <div class="grid-3">
           <article class="card feature-card">
             <span class="icon-box"><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></svg></span>
@@ -164,7 +164,7 @@
           <article class="card feature-card">
             <span class="icon-box"><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M22 2 11 13"/><path d="m22 2-7 20-4-9-9-4Z"/></svg></span>
             <h3>站点能力更完整</h3>
-            <p>用专题聚合系列文章，手动关联或自动推荐相关文章；媒体 ALT 与失效链接检查补齐内容质量。Webhook、IndexNow、邮件订阅双确认与群发作为可关闭模块，按需开启。</p>
+            <p>用专题聚合系列文章；媒体 ALT 与失效链接检查补齐内容质量。Webhook、IndexNow、邮件订阅双确认与群发作为可关闭模块，按需开启。</p>
           </article>
           <article class="card feature-card">
             <span class="icon-box"><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m12 3 1.9 5.6L20 10l-6.1 1.4L12 17l-1.9-5.6L4 10l6.1-1.4Z"/><path d="M19 16v4M17 18h4M5 3v4M3 5h4"/></svg></span>
@@ -182,7 +182,7 @@
           <article class="card scene-card">
             <figure class="frame"><img src="assets/img/post.webp" width="720" height="450" alt="文章页，包含标题、日期与排版后的正文。" loading="lazy" decoding="async"></figure>
             <h3>文章</h3>
-            <p>用 Markdown 写作，支持草稿自动保存与修订历史、置顶、定时发布和整篇加密。文章可归入专题并关联相关文章，上传图片自动生成多尺寸 WebP。</p>
+            <p>用 Markdown 写作，支持草稿自动保存与修订历史、置顶、定时发布和整篇加密。文章可归入专题，上传图片自动生成多尺寸 WebP。</p>
           </article>
           <article class="card scene-card">
             <figure class="frame"><img src="assets/img/moments.webp" width="720" height="450" alt="瞬间页面的时间线，展示短内容、图表与互动操作。" loading="lazy" decoding="async"></figure>
@@ -219,7 +219,7 @@
             </div>
             <div class="tab-panel" role="tabpanel" id="panel-admin-editor" aria-labelledby="tab-admin-editor" tabindex="0" hidden>
               <figure class="frame"><img src="assets/img/admin-editor.webp" width="720" height="450" alt="Mote 后台 Markdown 编辑器，包含写作区、预览区和格式工具栏。" loading="lazy" decoding="async"></figure>
-              <p class="tab-desc">写作、预览、对照三种视图，带格式工具栏和快捷键。可管理文章专题、手动关联文章，并查看修订历史或恢复本地草稿。</p>
+              <p class="tab-desc">写作、预览、对照三种视图，带格式工具栏和快捷键。可管理文章所属专题，并查看修订历史或恢复本地草稿。</p>
             </div>
             <div class="tab-panel" role="tabpanel" id="panel-admin-media" aria-labelledby="tab-admin-media" tabindex="0" hidden>
               <figure class="frame"><img src="assets/img/admin-media.webp" width="720" height="450" alt="Mote 后台媒体库，以网格展示上传的图片。" loading="lazy" decoding="async"></figure>
@@ -273,7 +273,7 @@
           <article class="card feature-card">
             <span class="icon-box"><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 22s8-3.6 8-10V5l-8-3-8 3v7c0 6.4 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg></span>
             <h3>默认安全</h3>
-            <p>bcrypt、CSRF 校验、登录限流、两步验证、通行密钥与可自定义的管理员入口；评论还有多层反垃圾过滤。</p>
+            <p>bcrypt、CSRF 校验、登录限流、两步验证、通行密钥与可自定义的管理员入口；评论还有多层反垃圾过滤；robots.txt 屏蔽 Claude 系列爬虫，并通过 TDM 声明保留文本与数据挖掘权利。</p>
           </article>
           <article class="card feature-card">
             <span class="icon-box"><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></svg></span>
@@ -295,7 +295,7 @@
                 <li><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg><span>登录</span></li>
                 <li><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg><span>写文章、页面和瞬间</span></li>
                 <li><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg><span>管理分类与标签</span></li>
-                <li><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg><span>创建专题与关联相关文章</span></li>
+                <li><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg><span>创建专题并归类文章</span></li>
                 <li><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg><span>发表评论</span></li>
                 <li><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg><span>上传图片</span></li>
                 <li><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg><span>添加通行密钥</span></li>

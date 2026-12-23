@@ -113,10 +113,6 @@ func (s *Server) handlePublicPost(w http.ResponseWriter, r *http.Request) {
 	}
 	sc, _ := s.siteSettings()
 	applyDefaultCover(post, sc)
-	related, _ := st.RelatedPosts(r.Context(), slug, 4)
-	for i := range related {
-		applyDefaultCover(&related[i], sc)
-	}
 	locked := post.Encrypted
 	if locked {
 		post.Content = ""
@@ -127,7 +123,6 @@ func (s *Server) handlePublicPost(w http.ResponseWriter, r *http.Request) {
 	writeOK(w, post, map[string]any{
 		"comments_count":   comments,
 		"comments_enabled": sc.CommentsEnabled && post.AllowComments && !locked,
-		"related_posts":    related,
 	})
 }
 

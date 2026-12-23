@@ -372,13 +372,6 @@ func (s *Server) renderPost(r *http.Request, view seoView, sc SiteConfig) (strin
 		b.WriteString(`<div class="prose rich-content">` + post.ContentHTML + `</div>`)
 	}
 	b.WriteString(`</article>`)
-	if related, err := s.db().RelatedPosts(r.Context(), post.Slug, 4); err == nil && len(related) > 0 {
-		b.WriteString(`<section class="related-posts" aria-label="相关文章"><h2 class="related-title">相关文章</h2><div class="related-list">`)
-		for _, item := range related {
-			b.WriteString(`<a class="related-card" href="/post/` + ssrEscape(url.PathEscape(item.Slug)) + `"><span class="related-card-title">` + ssrEscape(item.Title) + `</span><span class="related-card-meta">` + ssrEscape(item.Excerpt) + `</span></a>`)
-		}
-		b.WriteString(`</div></section>`)
-	}
 	return ssrContainer(b.String()), nil
 }
 

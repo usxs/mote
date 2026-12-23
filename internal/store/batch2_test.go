@@ -25,7 +25,7 @@ func TestMigrationV13CreatesTablesAndIsIdempotent(t *testing.T) {
 		t.Fatalf("open store: %v", err)
 	}
 	var version int
-	if err := st.DB().QueryRow(`SELECT COALESCE(MAX(version), 0) FROM schema_migrations`).Scan(&version); err != nil || version != 14 {
+	if err := st.DB().QueryRow(`SELECT COALESCE(MAX(version), 0) FROM schema_migrations`).Scan(&version); err != nil || version != 15 {
 		t.Fatalf("migration version = %d, err = %v", version, err)
 	}
 	tables := []string{
@@ -65,7 +65,7 @@ func TestMigrationV13CreatesTablesAndIsIdempotent(t *testing.T) {
 		t.Fatalf("reopen store: %v", err)
 	}
 	defer st.Close()
-	if err := st.DB().QueryRow(`SELECT COALESCE(MAX(version), 0) FROM schema_migrations`).Scan(&version); err != nil || version != 14 {
+	if err := st.DB().QueryRow(`SELECT COALESCE(MAX(version), 0) FROM schema_migrations`).Scan(&version); err != nil || version != 15 {
 		t.Fatalf("migration version after upgrade = %d, err = %v", version, err)
 	}
 	for _, table := range tables {

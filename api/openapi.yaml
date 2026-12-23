@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Mote Open API
-  version: 1.0.2
+  version: 1.0.3
   description: |
     Mote 是一个自托管的博客与导航系统。本文件描述公开只读 API、评论接口和
     管理员写接口。除 `/v1/snapshot` 外，所有接口返回统一信封：
@@ -99,15 +99,6 @@ paths:
         '400': {description: 参数无效、验证码错误、关键词/正则命中（blocked_content）或链接过多（too_many_links）}
         '403': {description: 评论已关闭}
         '429': {description: 提交过快（rate_limited）或超过频率限制}
-  /v1/posts/{slug}/related:
-    get:
-      summary: 相关文章（手动关联优先，再按共享标签/分类补齐）
-      parameters:
-        - {name: slug, in: path, required: true, schema: {type: string}}
-        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 12, default: 6}}
-      responses:
-        '200': {description: OK}
-        '404': {description: 文章不存在}
   /v1/topics:
     get: {summary: 专题列表, responses: {'200': {description: OK}}}
   /v1/topics/{slug}:
@@ -874,9 +865,6 @@ components:
         topics:
           type: array
           items: {$ref: '#/components/schemas/Topic'}
-        related_ids:
-          type: array
-          items: {type: integer}
     PostInput:
       type: object
       required: [title, content]
@@ -897,7 +885,6 @@ components:
         enc_password: {type: string, maxLength: 200, description: 仅写入，不落库、不返回}
         published_at: {type: integer}
         topic_ids: {type: array, items: {type: integer}, description: 所属专题 ID；不存在的 ID 自动忽略}
-        related_ids: {type: array, items: {type: integer}, description: 手动相关文章 ID；不存在的 ID 自动忽略}
     Media:
       type: object
       properties:

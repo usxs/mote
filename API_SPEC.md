@@ -755,7 +755,6 @@ API Key：
     "topics": [
       {"id": 1, "name": "Go 实战", "slug": "go-in-action", "description": "", "sort": 0, "created_at": 1750000000, "updated_at": 1750000000}
     ],
-    "related_ids": [41, 43],
     "status": "published",
     "pinned": false,
     "allow_comments": true,
@@ -785,7 +784,6 @@ API Key：
 | `category` | object? | 分类对象，仅详情返回；无分类时省略 |
 | `tags` | array | 标签对象数组，永远存在，可为 `[]` |
 | `topics` | array? | 所属专题对象数组；无专题时省略 |
-| `related_ids` | int64[]? | 手动指定的相关文章 ID；未指定时省略，公开端按标签/分类自动推荐 |
 | `status` | string | `draft` / `published` |
 | `pinned` | bool | 是否置顶 |
 | `allow_comments` | bool | 是否允许评论 |
@@ -900,8 +898,7 @@ GET /api/admin/posts?page=1&limit=20&status=draft&category=go
   "enc_hint": "",
   "enc_password": "",
   "published_at": 0,
-  "topic_ids": [1],
-  "related_ids": [41, 43]
+  "topic_ids": [1]
 }
 ```
 
@@ -925,7 +922,6 @@ GET /api/admin/posts?page=1&limit=20&status=draft&category=go
 | `enc_password` | string | 条件 | 加密文章必填；≤200 字节；只写不读 |
 | `published_at` | int64 | 否 | Unix 秒；`status=published` 且为 0 时服务端填当前时间 |
 | `topic_ids` | int64[] | 否 | 所属专题 ID 列表；不存在的 ID 自动忽略，按输入顺序去重保存 |
-| `related_ids` | int64[] | 否 | 手动相关文章 ID 列表；不存在的 ID 与文章自身 ID 自动忽略，按输入顺序去重保存 |
 
 行为细节：
 
@@ -1830,7 +1826,7 @@ iOS 通常不需要写设置；读取 `GET /api/v1/site` 即可获得公开配�
 
 ### 3.12 修订、专题、媒体 ALT、链接检查与评论反垃圾（v1.0.0）
 
-数据库迁移 v14 新增修订历史、专题、相关文章、链接检查表和 `media.alt` 列。以下写操作需后台认证并受 CSRF 保护；演示模式下写操作返回 `403 demo_restricted`，链接检查查询仍可读取。
+数据库迁移 v14 新增修订历史、专题、链接检查表和 `media.alt` 列。以下写操作需后台认证并受 CSRF 保护；演示模式下写操作返回 `403 demo_restricted`，链接检查查询仍可读取。
 
 #### 3.12.1 文章/页面修订历史
 
@@ -1838,14 +1834,14 @@ iOS 通常不需要写设置；读取 `GET /api/v1/site` 即可获得公开配�
 |---|---|---|
 | `GET` | `/api/admin/posts/{id}/revisions` | 文章修订列表，`data` 按时间倒序，最多 30 项，仅含 `{id, target_type, target_id, title, created_at}` |
 | `GET` | `/api/admin/pages/{id}/revisions` | 页面修订列表，结构同上 |
-| `GET` | `/api/admin/revisions/{id}` | 修订详情：`{id, target_type, target_id, title, created_at, data}`；文章 `data` 含 title/excerpt/content/cover/category_id/tags/status/allow_comments/pinned/hidden/enc_hint/topic_ids/related_ids，页面 `data` 含 title/content/status/pinned/hidden |
+| `GET` | `/api/admin/revisions/{id}` | 修订详情：`{id, target_type, target_id, title, created_at, data}`；文章 `data` 含 title/excerpt/content/cover/category_id/tags/status/allow_comments/pinned/hidden/enc_hint/topic_ids，页面 `data` 含 title/content/status/pinned/hidden |
 | `POST` | `/api/admin/revisions/{id}/restore` | 恢复到该版本（空请求体）；成功返回 `{"restored": true, "post": ...}` 或 `"page": ...`；文章为加密时返回 `400 encrypted_post` |
 
 - 每次创建/更新文章或页面会保存一个内容快照；内容与最近版本相同则跳过，每个对象最多保留最近 30 个不同版本。
 - 恢复文章/页面会按当前 slug 规则检查冲突并生成新版本、触发公开页面/搜索联动；文章加密状态不支持从历史版本恢复。
 - 后台编辑器每 60 秒把未保存内容存入浏览器 `localStorage`；重新进入编辑器时可恢复或丢弃本地草稿，该草稿不会上传到服务端。
 
-#### 3.12.2 专题与相关文章
+#### 3.12.2 专题
 
 | Method | URL | 说明 |
 |---|---|---|
@@ -1854,9 +1850,8 @@ iOS 通常不需要写设置；读取 `GET /api/v1/site` 即可获得公开配�
 | `PUT` / `DELETE` | `/api/admin/topics/{id}` | 更新 / 删除专题；删除不会删除文章，仅解除关联 |
 | `GET` | `/api/v1/topics` | 公开专题列表（含文章数） |
 | `GET` | `/api/v1/topics/{slug}` | 专题详情与文章分页，`data: {topic, posts}` |
-| `GET` | `/api/v1/posts/{slug}/related?limit=6` | 相关文章列表，`limit` 1–12，默认 6；优先手动 `related_ids`，否则共享标签/分类推荐 |
 
-- `name` 去空白后 1–60 字符（空/超长返回 `400 invalid_name`），`description` ≤500 字符（`400 description_too_long`），`sort` 为整数（负数归 0）；`slug` 留空自动生成并保证唯一。文章写入使用 `PostInput.topic_ids` 与 `PostInput.related_ids`，不存在的关联 ID 自动忽略；公开专题详情 `meta` 含 `pagination` 与 `filters.tags`。
+- `name` 去空白后 1–60 字符（空/超长返回 `400 invalid_name`），`description` ≤500 字符（`400 description_too_long`），`sort` 为整数（负数归 0）；`slug` 留空自动生成并保证唯一。文章写入使用 `PostInput.topic_ids`，不存在的关联 ID 自动忽略；公开专题详情 `meta` 含 `pagination` 与 `filters.tags`。
 
 #### 3.12.3 媒体 ALT
 
@@ -2505,7 +2500,8 @@ iOS 通常不需要写设置；读取 `GET /api/v1/site` 即可获得公开配�
 | `GET` | `/<indexnow-key>.txt` | IndexNow 启用时返回纯文本 Key（`no-store`），优先于前台兜底路由 |
 | `GET` | `/feed.xml` / `/rss.xml` | RSS |
 | `GET` | `/sitemap.xml` | 站点地图 |
-| `GET` | `/robots.txt` | robots |
+| `GET` | `/robots.txt` | robots，包含 Claude 系列爬虫与代理的 `Disallow: /` |
+| `GET` | `/.well-known/tdmrep.json` | 全站文本与数据挖掘保留声明 |
 
 模块关闭时返回纯文本 404，不是 JSON 包络。
 

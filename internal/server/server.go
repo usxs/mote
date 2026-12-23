@@ -348,6 +348,7 @@ func (s *Server) buildHandler(adminPath string) http.Handler {
 	mux.HandleFunc("GET /sitemap.xml", s.handleSitemap)
 	mux.HandleFunc("GET /sitemap/{page}", s.handleSitemap)
 	mux.HandleFunc("GET /robots.txt", s.handleRobots)
+	mux.HandleFunc("GET /.well-known/tdmrep.json", s.handleTDMRep)
 
 	// Admin write API.
 	mux.HandleFunc("GET /api/admin/stats", s.requireAuth(s.handleAdminStats, false))
@@ -396,7 +397,6 @@ func (s *Server) buildHandler(adminPath string) http.Handler {
 	mux.HandleFunc("POST /api/admin/link-checks/run", s.requireAuth(s.handleAdminRunLinkChecks, true))
 	mux.HandleFunc("GET /api/v1/topics", s.handlePublicTopics)
 	mux.HandleFunc("GET /api/v1/topics/{slug}", s.handlePublicTopic)
-	mux.HandleFunc("GET /api/v1/posts/{slug}/related", s.handlePublicRelatedPosts)
 
 	mux.HandleFunc("GET /api/admin/nav", s.requireAuth(s.handleAdminNav, false))
 	mux.HandleFunc("POST /api/admin/nav/groups", s.requireAuth(s.handleAdminCreateNavGroup, true))
@@ -955,7 +955,7 @@ func (s *Server) handleFrontend(w http.ResponseWriter, r *http.Request) {
 	if root == nil {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_, _ = fmt.Fprintf(w, `<!doctype html><meta charset="utf-8"><title>Mote</title>
-<head><link rel="stylesheet" href="/assets/mote/fonts/fonts.css?v=1.0.2"><style>h1{font-family:'Smiley Sans','Inter Variable','Noto Sans SC Variable',sans-serif;font-weight:400}</style></head><body style="font-family:'Inter Variable','Noto Sans SC Variable',sans-serif;font-synthesis-weight:none;max-width:640px;margin:80px auto;padding:0 20px">
+<head><link rel="stylesheet" href="/assets/mote/fonts/fonts.css?v=1.0.3"><style>h1{font-family:'Smiley Sans','Inter Variable','Noto Sans SC Variable',sans-serif;font-weight:400}</style></head><body style="font-family:'Inter Variable','Noto Sans SC Variable',sans-serif;font-synthesis-weight:none;max-width:640px;margin:80px auto;padding:0 20px">
 <h1>Mote 已初始化</h1><p>未内置前端模板。请重新构建包含 frontend 目录的二进制。</p>
 <p><a href="%s/">进入管理后台</a></p>`, html.EscapeString(adminPath))
 		return

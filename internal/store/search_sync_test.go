@@ -286,7 +286,7 @@ func TestSearchMigrationV11InstallsIncrementalTriggers(t *testing.T) {
 	}
 	defer st.Close()
 	var version int
-	if err := st.DB().QueryRow(`SELECT COALESCE(MAX(version), 0) FROM schema_migrations`).Scan(&version); err != nil || version != 14 {
+	if err := st.DB().QueryRow(`SELECT COALESCE(MAX(version), 0) FROM schema_migrations`).Scan(&version); err != nil || version != 15 {
 		t.Fatalf("migration version = %d, err = %v", version, err)
 	}
 	var triggerCount int

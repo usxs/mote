@@ -303,10 +303,25 @@ func TestSEOMetadataAndSitemap(t *testing.T) {
 		t.Fatalf("robots status = %d", code)
 	}
 	robots := string(body)
-	for _, want := range []string{"Allow: /", "Disallow: /admin/", "Disallow: /api/", "Sitemap: https://blog.example.com/sitemap.xml"} {
+	for _, want := range []string{
+		"Allow: /", "Disallow: /admin/", "Disallow: /api/",
+		"User-agent: ClaudeBot", "User-agent: Claude-SearchBot", "User-agent: Claude-User",
+		"User-agent: Claude-Agent", "User-agent: anthropic-ai", "User-agent: Claude-Web",
+		"User-agent: claude-code", "User-agent: claude-cli", "User-agent: claude-desktop",
+		"User-agent: claude-mcp", "User-agent: anthropicbot", "Disallow: /\n",
+		"Sitemap: https://blog.example.com/sitemap.xml",
+	} {
 		if !strings.Contains(robots, want) {
 			t.Errorf("robots missing %q\n%s", want, robots)
 		}
+	}
+
+	code, _, body = c.call(http.MethodGet, "/.well-known/tdmrep.json", "", nil)
+	if code != 200 {
+		t.Fatalf("tdmrep status = %d", code)
+	}
+	if strings.TrimSpace(string(body)) != `[{"location":"/","tdm-reservation":1}]` {
+		t.Errorf("tdmrep body = %q", body)
 	}
 }
 

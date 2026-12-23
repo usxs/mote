@@ -83,7 +83,6 @@ type postRevisionPayload struct {
 	Hidden        bool     `json:"hidden"`
 	EncHint       string   `json:"enc_hint"`
 	TopicIDs      []int64  `json:"topic_ids"`
-	RelatedIDs    []int64  `json:"related_ids"`
 }
 
 func (s *Server) handleAdminRestoreRevision(w http.ResponseWriter, r *http.Request) {
@@ -123,7 +122,7 @@ func (s *Server) handleAdminRestoreRevision(w http.ResponseWriter, r *http.Reque
 			Cover: data.Cover, CategoryID: data.CategoryID, Tags: data.Tags, Status: data.Status,
 			Pinned: data.Pinned, AllowComments: &allow, Hidden: data.Hidden,
 			Encrypted: false, PublishedAt: current.PublishedAt,
-			TopicIDs: data.TopicIDs, RelatedIDs: data.RelatedIDs,
+			TopicIDs: data.TopicIDs,
 		}
 		post, err := st.UpdatePost(r.Context(), rev.TargetID, in)
 		if err != nil {
@@ -297,25 +296,6 @@ func (s *Server) handlePublicTopic(w http.ResponseWriter, r *http.Request) {
 		"pagination": meta,
 		"filters":    map[string]string{"tags": strings.Join(opt.Tags, ",")},
 	})
-}
-
-func (s *Server) handlePublicRelatedPosts(w http.ResponseWriter, r *http.Request) {
-	st := s.requireStore(w)
-	if st == nil {
-		return
-	}
-	slug := strings.TrimSpace(r.PathValue("slug"))
-	limit := queryInt(r, "limit", 6, 1, 12)
-	posts, err := st.RelatedPosts(r.Context(), slug, limit)
-	if err != nil {
-		writeStoreError(w, err)
-		return
-	}
-	sc, _ := s.siteSettings()
-	for i := range posts {
-		applyDefaultCover(&posts[i], sc)
-	}
-	writeOK(w, posts, nil)
 }
 
 // ---------------- Media ALT ----------------

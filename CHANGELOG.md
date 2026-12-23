@@ -4,9 +4,24 @@ All notable changes to Mote are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project aims
 to use [Semantic Versioning](https://semver.org/).
 
-The latest release is **v1.0.2**. An English mirror is maintained in
+The latest release is **v1.0.3**. An English mirror is maintained in
 [CHANGELOG.en.md](CHANGELOG.en.md); both files are used to build bilingual
 GitHub Release notes.
+
+## [1.0.3] - 2026-12-23
+
+### Removed
+
+- 移除相关文章功能：删除文章编辑器的「手动相关文章」选择、公开接口 `GET /api/v1/posts/{slug}/related`、文章响应中的 `related_ids` 与 `meta.related_posts`、文章页的「相关文章」区块，并通过 v15 迁移删除 `post_related` 数据表；专题功能保留。
+
+### Added
+
+- 全站 `robots.txt` 新增 ClaudeBot、Claude-SearchBot、Claude-User、Claude-Agent、anthropic-ai、Claude-Web、claude-code、claude-cli、claude-desktop、claude-mcp 与 anthropicbot 的 `Disallow: /`；新增 `GET /.well-known/tdmrep.json` 返回 `[{"location":"/","tdm-reservation":1}]`，官网同步提供静态文件。
+
+### Changed
+
+- 仓库许可证切换为 MITNC-1.0，并通过 no-claude guard 加入仓库声明、Claude Code 禁用配置、CI 守卫与文档站 robots/TDM 文件。
+- 更新 API 文档、OpenAPI 与官网中英文文案，移除相关文章说明并补充 Claude 爬虫屏蔽与 TDM 保留声明；静态资源查询串提升到 `1.0.3`。
 
 ## [1.0.2] - 2026-12-23
 
