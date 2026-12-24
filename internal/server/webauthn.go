@@ -81,12 +81,14 @@ func requestOrigin(r *http.Request) string {
 	if r.TLS != nil {
 		scheme = "https"
 	}
-	if proto := firstForwarded(r, "X-Forwarded-Proto"); proto != "" {
-		scheme = strings.ToLower(proto)
-	}
-	host := firstForwarded(r, "X-Forwarded-Host")
-	if host == "" {
-		host = r.Host
+	host := r.Host
+	if forwardedTrusted(r) {
+		if proto := firstForwarded(r, "X-Forwarded-Proto"); proto != "" {
+			scheme = strings.ToLower(proto)
+		}
+		if forwardedHost := firstForwarded(r, "X-Forwarded-Host"); forwardedHost != "" {
+			host = forwardedHost
+		}
 	}
 	if host == "" {
 		return ""

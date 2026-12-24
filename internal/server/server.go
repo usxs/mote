@@ -949,7 +949,7 @@ func (s *Server) handleFrontend(w http.ResponseWriter, r *http.Request) {
 	if root == nil {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_, _ = fmt.Fprintf(w, `<!doctype html><meta charset="utf-8"><title>Mote</title>
-<head><link rel="stylesheet" href="/assets/mote/fonts/fonts.css?v=1.0.6"><style>h1{font-family:'Smiley Sans','Inter Variable','Noto Sans SC Variable',sans-serif;font-weight:400}</style></head><body style="font-family:'Inter Variable','Noto Sans SC Variable',sans-serif;font-synthesis-weight:none;max-width:640px;margin:80px auto;padding:0 20px">
+<head><link rel="stylesheet" href="/assets/mote/fonts/fonts.css?v=1.0.7"><style>h1{font-family:'Smiley Sans','Inter Variable','Noto Sans SC Variable',sans-serif;font-weight:400}</style></head><body style="font-family:'Inter Variable','Noto Sans SC Variable',sans-serif;font-synthesis-weight:none;max-width:640px;margin:80px auto;padding:0 20px">
 <h1>Mote 已初始化</h1><p>未内置前端模板。请重新构建包含 frontend 目录的二进制。</p>
 <p><a href="%s/">进入管理后台</a></p>`, html.EscapeString(adminPath))
 		return

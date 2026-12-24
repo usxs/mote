@@ -233,6 +233,7 @@ make run          # 开发模式运行，数据写入 ./data
 | `MOTE_SETUP_TOKEN` | 空 | 可选的初始化向导访问令牌 |
 | `MOTE_DEMO` | `0` | 设为 `1` 开启演示模式：限制站点结构、菜单/主题、账号安全等高风险写操作，上传上限 10MB；内容编辑和评论仍可用，详见 [演示站](docs/demo.md) |
 | `MOTE_THEMES_DIR` | 见下文 | 外部主题目录；未设置时优先使用程序同级的 `themes/`，不可写则回退到数据目录下的 `themes/` |
+| `MOTE_TRUSTED_PROXIES` | 空 | 可信反代 IP / CIDR（逗号或空格分隔）；仅这些来源的 `X-Forwarded-For` / `X-Real-IP` 会被采信，默认不信任转发头 |
 | `TZ` | 系统时区 | 站点时区，影响发布时间和瞬间日期分组 |
 
 也可以使用命令行参数 `-data-dir` 和 `-listen`，或直接编辑 `data/config.json`。配置写入采用临时文件 + rename，权限为 `0600`。
@@ -481,7 +482,7 @@ data/
 
 ### Nginx 反向代理
 
-将站点根路径 `/` 交给 Mote，保留 `Host`、`X-Forwarded-For` 和 `X-Forwarded-Proto` 头。具体示例见 [部署文档](docs/deployment.md)。
+将站点根路径 `/` 交给 Mote，保留 `Host`、`X-Forwarded-For` 和 `X-Forwarded-Proto` 头，并把 Nginx 地址加入 `MOTE_TRUSTED_PROXIES`（如 `127.0.0.1/32`）。具体示例见 [部署文档](docs/deployment.md)。
 
 ## 发布流程（维护者）
 

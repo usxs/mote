@@ -70,7 +70,7 @@ const API = location.origin + "/api/v1";
 
 内置字体文件位于 `internal/renderassets/static/fonts/`，通过共享资源路径提供：
 
-- 样式：`/assets/mote/fonts/fonts.css?v=1.0.6`
+- 样式：`/assets/mote/fonts/fonts.css?v=1.0.7`
 - 字体文件：`/assets/mote/fonts/files/*.woff2`
 - 许可原文：`/assets/mote/fonts/licenses/*.txt`
 

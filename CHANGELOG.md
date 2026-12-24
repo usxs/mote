@@ -4,9 +4,21 @@ All notable changes to Mote are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project aims
 to use [Semantic Versioning](https://semver.org/).
 
-The latest release is **v1.0.6**. An English mirror is maintained in
+The latest release is **v1.0.7**. An English mirror is maintained in
 [CHANGELOG.en.md](CHANGELOG.en.md); both files are used to build bilingual
 GitHub Release notes.
+
+## [1.0.7] - 2026-12-24
+
+### Security
+
+- 修复客户端 IP 可被伪造的问题：默认不再信任任何转发头，新增 `MOTE_TRUSTED_PROXIES`（逗号或空格分隔的 IP / CIDR 白名单），仅来自可信反代的请求才读取 `X-Forwarded-For`（从右向左跳过可信代理）与 `X-Real-IP`，避免伪造来源地址绕过 IP 黑名单与限流；`CF-Connecting-IP` 不再作为客户端 IP 来源。
+- 修复 `X-Forwarded-Proto` / `X-Forwarded-Host` 被无条件信任的问题：`requestScheme` 与 WebAuthn `requestOrigin` 仅在来源命中 `MOTE_TRUSTED_PROXIES` 时采信转发头，未配置白名单时一律以连接 TLS 状态和 `Host` 头为准，防止 Cookie `Secure` 属性误判与 sitemap / feed 链接被投毒。
+- 升级 Go 工具链至 1.27.5，修复标准库漏洞（GO-2026-7037、GO-2026-7038、GO-2026-7039、GO-2026-7049、GO-2026-7051、GO-2026-7052）。
+
+### Changed
+
+- 更新 README、配置文档与部署文档，补充 `MOTE_TRUSTED_PROXIES` 在 Nginx、Cloudflare Tunnel 与 Docker Compose 下的配置说明；`docker-compose.yml` 增加对应环境变量示例；静态资源查询串提升到 `1.0.7`。
 
 ## [1.0.6] - 2026-12-24
 

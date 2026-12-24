@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"os"
 	"path"
 	"strconv"
 	"strings"
@@ -192,12 +193,29 @@ func normalizeOrigin(raw string) string {
 	return u.Scheme + "://" + u.Host
 }
 
+// forwardedTrusted reports whether forwarding headers (X-Forwarded-*) may be
+// honored for this request: the direct peer must match MOTE_TRUSTED_PROXIES.
+// Untrusted peers cannot influence scheme or host derivation.
+func forwardedTrusted(r *http.Request) bool {
+	trusted := trustedProxyPrefixes()
+	if len(trusted) == 0 {
+		return false
+	}
+	peer, ok := parseIP(r.RemoteAddr)
+	if !ok {
+		return false
+	}
+	return isTrustedProxy(peer, trusted)
+}
+
 func requestScheme(r *http.Request) string {
 	if r.TLS != nil {
 		return "https"
 	}
-	if proto := strings.TrimSpace(strings.Split(r.Header.Get("X-Forwarded-Proto"), ",")[0]); proto == "https" || proto == "http" {
-		return proto
+	if forwardedTrusted(r) {
+		if proto := strings.TrimSpace(strings.Split(r.Header.Get("X-Forwarded-Proto"), ",")[0]); proto == "https" || proto == "http" {
+			return proto
+		}
 	}
 	if r.URL.Scheme == "https" {
 		return "https"
@@ -209,23 +227,90 @@ func requestBaseURL(r *http.Request) string {
 	return requestScheme(r) + "://" + r.Host
 }
 
-func clientIP(r *http.Request) string {
-	for _, key := range []string{"CF-Connecting-IP", "X-Real-IP", "X-Forwarded-For"} {
-		if raw := strings.TrimSpace(r.Header.Get(key)); raw != "" {
-			first := strings.TrimSpace(strings.Split(raw, ",")[0])
-			if host, _, err := net.SplitHostPort(first); err == nil {
-				first = host
+// trustedProxyPrefixes parses MOTE_TRUSTED_PROXIES: a comma- or
+// whitespace-separated list of IP addresses and CIDR prefixes. Forwarding
+// headers are only honored when the direct peer matches this list.
+func trustedProxyPrefixes() []netip.Prefix {
+	raw := strings.TrimSpace(os.Getenv("MOTE_TRUSTED_PROXIES"))
+	if raw == "" {
+		return nil
+	}
+	var out []netip.Prefix
+	for _, part := range strings.FieldsFunc(raw, func(r rune) bool {
+		return r == ',' || r == ' ' || r == '\t' || r == '\n'
+	}) {
+		if prefix, err := netip.ParsePrefix(part); err == nil {
+			out = append(out, prefix)
+			continue
+		}
+		if addr, ok := parseIP(part); ok {
+			bits := 128
+			if addr.Is4() {
+				bits = 32
 			}
-			if first != "" {
-				return first
-			}
+			out = append(out, netip.PrefixFrom(addr, bits))
 		}
 	}
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return r.RemoteAddr
+	return out
+}
+
+func parseIP(raw string) (netip.Addr, bool) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return netip.Addr{}, false
 	}
-	return host
+	if host, _, err := net.SplitHostPort(raw); err == nil {
+		raw = host
+	}
+	addr, err := netip.ParseAddr(strings.Trim(raw, "[]"))
+	if err != nil {
+		return netip.Addr{}, false
+	}
+	if addr.Zone() != "" {
+		addr = addr.WithZone("")
+	}
+	return addr.Unmap(), true
+}
+
+func isTrustedProxy(addr netip.Addr, trusted []netip.Prefix) bool {
+	addr = addr.Unmap()
+	for _, prefix := range trusted {
+		if prefix.Contains(addr) {
+			return true
+		}
+	}
+	return false
+}
+
+func clientIP(r *http.Request) string {
+	peer, ok := parseIP(r.RemoteAddr)
+	if !ok {
+		return strings.TrimSpace(r.RemoteAddr)
+	}
+	trusted := trustedProxyPrefixes()
+	if len(trusted) == 0 || !isTrustedProxy(peer, trusted) {
+		return peer.String()
+	}
+	// The direct peer is a trusted proxy. Walk X-Forwarded-For from right to
+	// left, skipping trusted hops, so client-supplied entries on the left
+	// cannot override the address appended by the proxy.
+	if raw := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); raw != "" {
+		hops := strings.Split(raw, ",")
+		for i := len(hops) - 1; i >= 0; i-- {
+			addr, ok := parseIP(hops[i])
+			if !ok {
+				continue
+			}
+			if isTrustedProxy(addr, trusted) {
+				continue
+			}
+			return addr.String()
+		}
+	}
+	if addr, ok := parseIP(r.Header.Get("X-Real-IP")); ok {
+		return addr.String()
+	}
+	return peer.String()
 }
 
 // apiKeyDevice records what the client reports about itself. Mote mobile apps

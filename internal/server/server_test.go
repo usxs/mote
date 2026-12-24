@@ -413,6 +413,7 @@ func TestFullSetupAndContentFlow(t *testing.T) {
 
 	// A successful authenticated request from the paired app records the
 	// device description and source IP for the admin device list.
+	t.Setenv("MOTE_TRUSTED_PROXIES", "192.0.2.1/32")
 	req = httptest.NewRequest(http.MethodGet, "/api/auth/me", nil)
 	req.Host = "blog.example.com"
 	req.Header.Set("X-API-Key", mobile.Key)

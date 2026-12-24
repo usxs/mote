@@ -4,7 +4,7 @@ import {
   api, state, h, svgIcon, button, field, setFieldError, checkboxField, toast,
   confirmDialog, formModal, emptyState, iconPreview, faviconFor, safeHref,
   formatNumber, isHttpUrl,
-} from './core.js?v=1.0.6';
+} from './core.js?v=1.0.7';
 
 function option(value, label, selected = false) {
   return h('option', { value, selected }, label);

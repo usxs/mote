@@ -189,7 +189,9 @@ sitemap 和 robots.txt 由后端动态生成：
 
 ## 反代相关
 
-- 后端读取 `CF-Connecting-IP` → `X-Real-IP` → `X-Forwarded-For` 作为客户端 IP，用于限流。
+- 默认只按连接来源地址识别客户端 IP，不信任任何转发头，避免未授权客户端伪造地址绕过 IP 黑名单与限流。
+- 部署在反向代理或 Cloudflare Tunnel 后时，把直接连接 Mote 的代理地址加入 `MOTE_TRUSTED_PROXIES`（逗号或空格分隔的 IP / CIDR，例如 `127.0.0.1/32,172.17.0.0/16`）。只有来源匹配该列表的请求才会读取 `X-Forwarded-For`（从右向左跳过可信代理）和 `X-Real-IP`。
+- 反代需要覆盖 `X-Real-IP` 并追加 `X-Forwarded-For`；`CF-Connecting-IP` 不再直接采信，Cloudflare 请求同样通过 `X-Forwarded-For` 解析。Cloudflare → Nginx → Mote 时，可把 Cloudflare IP 段一并加入 `MOTE_TRUSTED_PROXIES` 以跳过边缘节点。
 - 判定 HTTPS 时读取 `X-Forwarded-Proto` / `CF-Visitor`，以便设置安全 Cookie。
 - 请让反代传递 `Host` 头；CORS 与同源判断依赖它。
 - 上传大小上限 25MB；Nginx 的 `client_max_body_size` 要大于它。

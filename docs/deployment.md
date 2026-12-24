@@ -26,6 +26,8 @@ docker run -d --name mote --restart unless-stopped \
 
 只绑定 `127.0.0.1`，让 Tunnel 访问本机，避免暴露到局域网。
 
+> Mote 默认不信任转发头。通过 Tunnel 访问时，把连接到 Mote 的 cloudflared / 容器网桥地址加入 `MOTE_TRUSTED_PROXIES`（例如同主机时 `127.0.0.1/32`，Docker 默认网桥常见为 `172.17.0.1/32`）；否则限流和 IP 黑名单会按代理地址计算。
+
 ### 2. 创建 Tunnel
 
 在 Cloudflare Zero Trust → Networks → Tunnels 新建隧道，添加 Public Hostname：
@@ -174,7 +176,8 @@ server {
 - `Host` 必须传到后端，否则 Origin 校验和生成的绝对地址会不对。
 - `X-Forwarded-Proto https` 让安全 Cookie 正确启用。
 - 上传请求体上限要大于 25MB。
-- Cloudflare 代理开启后，后端会优先读取 `CF-Connecting-IP` 作为客户端 IP。
+- 为 Mote 设置 `MOTE_TRUSTED_PROXIES=127.0.0.1/32`（Nginx 不在同机时填 Nginx 地址/网段），否则后端不会信任 `X-Real-IP` / `X-Forwarded-For`，所有访客都会按反代地址限流，IP 黑名单也无法命中。Cloudflare → Nginx → Mote 时可把 Cloudflare IP 段一并加入，以便跳过边缘节点得到真实访客 IP。
+- `CF-Connecting-IP` 不再作为客户端 IP 来源；后端只从可信代理链解析 `X-Forwarded-For`（从右向左取第一个非可信地址），并在缺失时回退 `X-Real-IP`。
 
 ## 二进制 + systemd（不使用 Docker）
 

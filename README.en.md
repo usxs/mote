@@ -232,6 +232,7 @@ Common environment variables:
 | `MOTE_SETUP_TOKEN` | empty | Optional setup-wizard access token |
 | `MOTE_DEMO` | `0` | Set to `1` for demo mode: read-only writes, smaller uploads, locked menu/theme/security settings; see [Demo mode](docs/demo.md) |
 | `MOTE_THEMES_DIR` | see below | External theme directory; prefers `themes/` next to the binary, then falls back to the data directory when unwritable |
+| `MOTE_TRUSTED_PROXIES` | empty | Trusted proxy IPs / CIDRs (comma- or space-separated); only these peers may supply `X-Forwarded-For` / `X-Real-IP`, and forwarding headers are ignored by default |
 | `TZ` | system timezone | Site timezone for publishing and moment dates |
 
 The `-data-dir` and `-listen` flags are also available. `data/config.json` can be edited directly; writes use a temporary file plus rename and mode `0600`.
@@ -481,7 +482,7 @@ To restore, stop the service, put the backup back at `MOTE_DATA_DIR`, and start 
 
 ### Nginx reverse proxy
 
-Proxy `/` to Mote and preserve `Host`, `X-Forwarded-For` and `X-Forwarded-Proto`. See [deployment](docs/deployment.md).
+Proxy `/` to Mote, preserve `Host`, `X-Forwarded-For` and `X-Forwarded-Proto`, and add the Nginx address to `MOTE_TRUSTED_PROXIES` (for example `127.0.0.1/32`). See [deployment](docs/deployment.md).
 
 ## Release process (maintainers)
 

@@ -4,7 +4,19 @@ All notable changes to Mote are documented here. This file mirrors
 [CHANGELOG.md](CHANGELOG.md); release notes are generated from both files so
 every GitHub Release is bilingual.
 
-The latest release is **v1.0.6**.
+The latest release is **v1.0.7**.
+
+## [1.0.7] - 2026-12-24
+
+### Security
+
+- Fixed client IP spoofing: forwarding headers are no longer trusted by default. Added `MOTE_TRUSTED_PROXIES` (comma- or space-separated IP / CIDR allowlist); only requests from trusted reverse proxies may supply `X-Forwarded-For` (resolved right-to-left, skipping trusted hops) and `X-Real-IP`, preventing forged sources from bypassing IP blocklists and rate limits. `CF-Connecting-IP` is no longer used as a client IP source.
+- Fixed unconditional trust of `X-Forwarded-Proto` / `X-Forwarded-Host`: `requestScheme` and the WebAuthn `requestOrigin` helper now honor forwarding headers only when the peer matches `MOTE_TRUSTED_PROXIES`; otherwise the connection TLS state and `Host` header are used, preventing wrong `Secure` cookie decisions and sitemap / feed link poisoning.
+- Upgraded the Go toolchain to 1.27.5 to fix standard library vulnerabilities (GO-2026-7037, GO-2026-7038, GO-2026-7039, GO-2026-7049, GO-2026-7051, GO-2026-7052).
+
+### Changed
+
+- Updated README, configuration docs and deployment docs with `MOTE_TRUSTED_PROXIES` guidance for Nginx, Cloudflare Tunnel and Docker Compose; added the variable example to `docker-compose.yml`; bumped static asset queries to `1.0.7`.
 
 ## [1.0.6] - 2026-12-24
 
