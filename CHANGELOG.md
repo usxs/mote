@@ -4,9 +4,19 @@ All notable changes to Mote are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project aims
 to use [Semantic Versioning](https://semver.org/).
 
-The latest release is **v1.0.7**. An English mirror is maintained in
+The latest release is **v1.0.8**. An English mirror is maintained in
 [CHANGELOG.en.md](CHANGELOG.en.md); both files are used to build bilingual
 GitHub Release notes.
+
+## [1.0.8] - 2026-12-25
+
+### Fixed
+
+- 修复站点设置中的自定义统计代码（`site.analytics`）未在前台生效的问题：公开页面渲染时在 `</body>` 前原样注入配置的统计代码，留空时不改动页面；新增 `injectAnalytics` 单元测试。
+
+### Changed
+
+- 静态资源查询串提升到 `1.0.8`。
 
 ## [1.0.7] - 2026-12-24
 

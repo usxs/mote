@@ -8,10 +8,10 @@ import {
   safeHref, setButtonBusy, flashButtonSuccess, textInput, truncate,
   passkeySupported, passkeyErrorMessage, createPasskey, credentialToJSON, labelTable,
   identifyDevice, deviceGlyph, collapsibleList,
-} from './core.js?v=1.0.7';
-import { autoBackupPanel } from './auto_backup.js?v=1.0.7';
-import { createRedirectsPanel } from './redirects.js?v=1.0.7';
-import { transferPanel, webhookSettingsPanel, indexNowSettingsPanel } from './batch2.js?v=1.0.7';
+} from './core.js?v=1.0.8';
+import { autoBackupPanel } from './auto_backup.js?v=1.0.8';
+import { createRedirectsPanel } from './redirects.js?v=1.0.8';
+import { transferPanel, webhookSettingsPanel, indexNowSettingsPanel } from './batch2.js?v=1.0.8';
 
 /* ------------------------------------------------------------------ */
 /* Shared bits                                                         */

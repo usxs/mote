@@ -4,7 +4,17 @@ All notable changes to Mote are documented here. This file mirrors
 [CHANGELOG.md](CHANGELOG.md); release notes are generated from both files so
 every GitHub Release is bilingual.
 
-The latest release is **v1.0.7**.
+The latest release is **v1.0.8**.
+
+## [1.0.8] - 2026-12-25
+
+### Fixed
+
+- Fixed custom analytics snippets configured in site settings (`site.analytics`) not being applied on the public site: the snippet is now injected verbatim before `</body>` when rendering public pages, leaving the document untouched when empty; added unit tests for `injectAnalytics`.
+
+### Changed
+
+- Bumped static asset queries to `1.0.8`.
 
 ## [1.0.7] - 2026-12-24
 

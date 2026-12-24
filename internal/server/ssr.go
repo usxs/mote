@@ -41,6 +41,21 @@ func injectMain(data []byte, body string) []byte {
 	return []byte(markup[:openEnd] + "\n" + body + "\n" + markup[closeStart:])
 }
 
+// injectAnalytics inserts the operator-supplied analytics snippet before the
+// closing body tag of the public document.
+func injectAnalytics(data []byte, snippet string) []byte {
+	snippet = strings.TrimSpace(snippet)
+	if snippet == "" {
+		return data
+	}
+	markup := string(data)
+	idx := strings.LastIndex(markup, "</body>")
+	if idx < 0 {
+		return data
+	}
+	return []byte(markup[:idx] + snippet + "\n" + markup[idx:])
+}
+
 // injectBranding fills the shell's brand placeholders so the header and footer
 // remain readable when JavaScript is disabled or /api/v1/site is unavailable.
 func injectBranding(data []byte, sc SiteConfig) []byte {
