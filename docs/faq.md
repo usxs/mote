@@ -8,7 +8,7 @@
 
 **健康检查**：`curl http://localhost:8787/healthz` 应返回 `{"ok":true,...}`。如果失败，先看进程日志。
 
-**Docker 起不来**：`docker logs mote`。数据目录权限问题常见于把宿主目录挂载到 `/data` 但 uid 不是 10001；改用命名卷，或 `chown -R 10001:10001 ./data`。
+**Docker 起不来**：`docker logs mote`。数据目录权限问题常见于把宿主目录绑定挂载到 `/data` 但属主与容器用户不一致；改用命名卷，或在宿主机执行 `chown -R 10001:10001 ./data`。想用宿主机自己的低权限账户，可在 Compose 里加 `user: "<uid>:<gid>"`（用 `id -u` / `id -g` 查看）并把 `./data` 归属改成同一用户，详见 [部署文档 · 绑定挂载与目录权限](deployment.md#绑定挂载与目录权限)。
 
 ## 跨域请求失败
 

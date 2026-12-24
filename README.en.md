@@ -158,6 +158,8 @@ Or use the Compose file in this repository:
 docker compose up -d
 ```
 
+The image runs as the non-root user `mote` (uid/gid `10001`) by default. When bind-mounting a host directory, set `user: "<uid>:<gid>"` in Compose and make the directory owned by the same user; see [Bind mounts and directory permissions](docs/deployment.md#绑定挂载与目录权限) (Chinese).
+
 ### One-command install (Linux)
 
 Run one command on a Linux server. The script detects `amd64`/`arm64`, downloads the matching release and configures systemd, falling back to GitHub proxies if a direct connection fails:

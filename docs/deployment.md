@@ -62,6 +62,45 @@ Mote 会为首页、文章、页面和列表页直接注入 title、description�
 
 非公开主机名（例如仍保留的旧 API 域名或临时预览域名）会自动返回 `X-Robots-Tag: noindex, nofollow`，`robots.txt` 输出 `Disallow: /`，不会和主站争收录。
 
+## 绑定挂载与目录权限
+
+Mote 镜像默认以非 root 用户 `mote`（uid/gid `10001:10001`）直接运行，没有 root entrypoint，因此不会自动修改挂载目录的归属。使用命名卷（`mote-data:/data`）时 Docker 会处理卷权限；改用绑定挂载宿主机目录时，需要让该目录对容器内运行用户可写。
+
+方式一：在 Compose 中指定与宿主机目录一致的 uid/gid（宿主机无需 root）：
+
+```yaml
+services:
+  mote:
+    image: ghcr.io/usxs/mote:latest
+    user: "1000:1000"          # 改成宿主机目录属主的实际 uid:gid，可用 id -u / id -g 查看
+    ports:
+      - "127.0.0.1:8787:8787"
+    volumes:
+      - ./data:/data
+    environment:
+      TZ: Asia/Shanghai
+```
+
+并确保宿主机目录归属同一用户：
+
+```bash
+mkdir -p ./data
+sudo chown -R 1000:1000 ./data
+```
+
+方式二：保持容器默认的 `10001:10001`，把宿主机目录交给该 uid/gid：
+
+```bash
+mkdir -p ./data
+sudo chown -R 10001:10001 ./data
+```
+
+注意事项：
+
+- 首次启动前完成 `chown -R`；运行中目录不可写会导致写库、上传媒体或保存配置失败。
+- 如果使用内网 HTTPS，证书目录的归属也要与运行用户一致（见下文示例中的 `chown 10001:10001`，改用 `user:` 时替换为实际 uid:gid）。
+- 不要用 `user: "0:0"` 让容器以 root 运行来绕过权限问题。
+
 ## 内网 HTTPS（可选）
 
 Mote 可以在同一个端口同时接受 HTTPS 和 HTTP：TLS 握手直接由 Mote 处理，普通 HTTP 请求返回 308 跳转到 HTTPS。这样局域网可以访问 `https://192.168.100.1:8787/admin/`，Cloudflare Tunnel 仍可继续回源到 `http://127.0.0.1:8787`。

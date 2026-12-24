@@ -159,6 +159,8 @@ docker run -d --name mote \
 docker compose up -d
 ```
 
+镜像默认以非 root 用户 `mote`（uid/gid `10001`）运行。如果绑定挂载宿主机目录，可在 Compose 中设置 `user: "<uid>:<gid>"` 并将目录归属改为同一用户，详见 [绑定挂载与目录权限](docs/deployment.md#绑定挂载与目录权限)。
+
 ### 一键安装（Linux）
 
 Linux 服务器可以执行一条命令，自动识别 `amd64` / `arm64`、下载对应 Release 二进制并配置 systemd。GitHub 直连失败时会自动切换加速节点：
