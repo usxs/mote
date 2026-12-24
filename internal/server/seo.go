@@ -393,31 +393,6 @@ func (s *Server) resolveSEO(r *http.Request, sc SiteConfig) (seoView, error) {
 			{Name: "标签：" + name, URL: view.Canonical},
 		}
 		return view, nil
-	case "topic":
-		if len(parts) != 2 {
-			return notFound(), nil
-		}
-		topic, err := st.GetTopic(r.Context(), parts[1], true)
-		if err != nil {
-			if errors.Is(err, store.ErrNotFound) {
-				return notFound(), nil
-			}
-			return view, pageErrorFrom(err)
-		}
-		view.Section = "topic"
-		view.ListName = topic.Name
-		view.ListSlug = topic.Slug
-		view.Title = "专题：" + topic.Name + pageSuffix() + " · " + sc.Title
-		view.Canonical = withPage(base + "/topic/" + url.PathEscape(topic.Slug))
-		view.Description = seoTruncate(strings.TrimSpace(topic.Description), 200)
-		if view.Description == "" {
-			view.Description = fmt.Sprintf("专题“%s”下的全部文章。", topic.Name)
-		}
-		view.Breadcrumbs = []seoBreadcrumb{
-			{Name: "首页", URL: base + "/"},
-			{Name: "专题：" + topic.Name, URL: view.Canonical},
-		}
-		return view, nil
 	}
 	return notFound(), nil
 }
@@ -575,7 +550,7 @@ func (s *Server) seoHead(view seoView, sc SiteConfig) string {
 		b.WriteString(`<script type="application/ld+json">` + jsonLD(pageLD) + "</script>\n")
 	}
 	switch view.Section {
-	case "moments", "nav", "archive", "category", "tag", "topic":
+	case "moments", "nav", "archive", "category", "tag":
 		if !view.NotFound && view.Canonical != "" {
 			collection := map[string]any{
 				"@context":   "https://schema.org",
@@ -798,27 +773,6 @@ func (s *Server) sitemapEntries(r *http.Request, sc SiteConfig) ([]sitemapEntry,
 
 	if latest <= 0 {
 		latest = time.Now().Unix()
-	}
-	topics, err := st.ListTopics(r.Context(), true)
-	if err != nil {
-		return nil, err
-	}
-	for _, topic := range topics {
-		if topic.PostCount <= 0 {
-			continue
-		}
-		perPage := sc.CategoryPerPage
-		if perPage < 1 {
-			perPage = 10
-		}
-		pages := (topic.PostCount + perPage - 1) / perPage
-		for page := 1; page <= pages && page <= 200; page++ {
-			loc := base + "/topic/" + url.PathEscape(topic.Slug)
-			if page > 1 {
-				loc += "?page=" + strconv.Itoa(page)
-			}
-			appendURL(loc, topic.UpdatedAt, "0.5")
-		}
 	}
 	if s.moduleEnabled("links") {
 		if links, err := st.PublicLinks(r.Context()); err == nil && len(links) > 0 {

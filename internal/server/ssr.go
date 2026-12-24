@@ -100,7 +100,7 @@ func (s *Server) renderMain(r *http.Request, view seoView, sc SiteConfig) (strin
 		return s.renderLinksApply(r, sc)
 	case "detection":
 		return ssrContainer(`<section class="state-page" data-page="detection"><p class="eyebrow">检测</p><h1 class="page-title">检测</h1><p class="page-lead">服务器运行状况与站点 HTTP 200 可用性一览，数据每 30 秒刷新。</p></section>`), nil
-	case "category", "tag", "topic":
+	case "category", "tag":
 		return s.renderPostListPage(r, view, sc)
 	default:
 		return s.renderHome(r, sc)
@@ -203,11 +203,6 @@ func (s *Server) renderPostListPage(r *http.Request, view seoView, sc SiteConfig
 		selectedTags = append([]string{view.ListSlug}, queryTags...)
 		tagBasePath = "/"
 		clearHref = "/tag/" + url.PathEscape(view.ListSlug)
-	} else if view.Section == "topic" {
-		opt.Limit = sc.CategoryPerPage
-		opt.Topic = view.ListSlug
-		eyebrow = "专题"
-		clearHref = r.URL.Path
 	} else {
 		opt.Category = view.ListSlug
 	}
@@ -348,13 +343,6 @@ func (s *Server) renderPost(r *http.Request, view seoView, sc SiteConfig) (strin
 		b.WriteString(`<div class="article-tags">`)
 		for _, tag := range post.Tags {
 			b.WriteString(`<a class="tag" href="/tag/` + ssrEscape(url.PathEscape(tag.Slug)) + `">` + ssrEscape(tag.Name) + `</a>`)
-		}
-		b.WriteString(`</div>`)
-	}
-	if len(post.Topics) > 0 {
-		b.WriteString(`<div class="article-topics">`)
-		for _, topic := range post.Topics {
-			b.WriteString(`<a class="topic-link" href="/topic/` + ssrEscape(url.PathEscape(topic.Slug)) + `">专题 · ` + ssrEscape(topic.Name) + `</a>`)
 		}
 		b.WriteString(`</div>`)
 	}

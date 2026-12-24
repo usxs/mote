@@ -257,12 +257,6 @@ func (s *Store) ListPosts(ctx context.Context, opt ListOptions, public bool) ([]
 			WHERE pt.post_id = p.id AND t.slug = ?)`)
 		args = append(args, tagSlug)
 	}
-	if opt.Topic != "" {
-		clauses = append(clauses, `EXISTS (
-			SELECT 1 FROM post_topics pt JOIN topics t ON t.id = pt.topic_id
-			WHERE pt.post_id = p.id AND t.slug = ?)`)
-		args = append(args, opt.Topic)
-	}
 	if q := strings.TrimSpace(opt.Query); q != "" {
 		like := "%" + strings.ToLower(q) + "%"
 		clauses = append(clauses, "(LOWER(p.title) LIKE ? OR LOWER(p.excerpt) LIKE ? OR LOWER(p.content) LIKE ?)")
@@ -308,9 +302,6 @@ func (s *Store) ListPosts(ctx context.Context, opt ListOptions, public bool) ([]
 		return nil, PageMeta{}, err
 	}
 	if err := s.attachTags(ctx, posts); err != nil {
-		return nil, PageMeta{}, err
-	}
-	if err := s.attachTopics(ctx, posts); err != nil {
 		return nil, PageMeta{}, err
 	}
 	return posts, PageMeta{Page: page, Limit: limit, Total: total, TotalPages: PageCount(total, limit)}, nil
@@ -366,9 +357,6 @@ func (s *Store) GetPost(ctx context.Context, slug string, public bool) (*Post, e
 	if err := s.attachTags(ctx, list); err != nil {
 		return nil, err
 	}
-	if err := s.attachTopics(ctx, list); err != nil {
-		return nil, err
-	}
 	*p = list[0]
 	return p, nil
 }
@@ -383,9 +371,6 @@ func (s *Store) GetPostByID(ctx context.Context, id int64) (*Post, error) {
 	}
 	list := []Post{*p}
 	if err := s.attachTags(ctx, list); err != nil {
-		return nil, err
-	}
-	if err := s.attachTopics(ctx, list); err != nil {
 		return nil, err
 	}
 	*p = list[0]
@@ -456,9 +441,6 @@ func (s *Store) CreatePost(ctx context.Context, in PostInput) (*Post, error) {
 	}
 	id, _ := res.LastInsertId()
 	if err := s.syncPostTagsTx(ctx, tx, id, in.Tags); err != nil {
-		return nil, err
-	}
-	if err := s.syncPostTopicsTx(ctx, tx, id, in.TopicIDs); err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -580,9 +562,6 @@ func (s *Store) UpdatePost(ctx context.Context, id int64, in PostInput) (*Post, 
 		return nil, err
 	}
 	if err := s.syncPostTagsTx(ctx, tx, id, in.Tags); err != nil {
-		return nil, err
-	}
-	if err := s.syncPostTopicsTx(ctx, tx, id, in.TopicIDs); err != nil {
 		return nil, err
 	}
 	if current.Slug != slug {

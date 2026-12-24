@@ -82,7 +82,6 @@ type postRevisionPayload struct {
 	Pinned        bool     `json:"pinned"`
 	Hidden        bool     `json:"hidden"`
 	EncHint       string   `json:"enc_hint"`
-	TopicIDs      []int64  `json:"topic_ids"`
 }
 
 func (s *Server) handleAdminRestoreRevision(w http.ResponseWriter, r *http.Request) {
@@ -122,7 +121,6 @@ func (s *Server) handleAdminRestoreRevision(w http.ResponseWriter, r *http.Reque
 			Cover: data.Cover, CategoryID: data.CategoryID, Tags: data.Tags, Status: data.Status,
 			Pinned: data.Pinned, AllowComments: &allow, Hidden: data.Hidden,
 			Encrypted: false, PublishedAt: current.PublishedAt,
-			TopicIDs: data.TopicIDs,
 		}
 		post, err := st.UpdatePost(r.Context(), rev.TargetID, in)
 		if err != nil {
@@ -161,141 +159,6 @@ func (s *Server) handleAdminRestoreRevision(w http.ResponseWriter, r *http.Reque
 	default:
 		s.badRequest(w, "不支持的版本类型")
 	}
-}
-
-// ---------------- Topics ----------------
-
-func readTopicInput(w http.ResponseWriter, r *http.Request) (store.TopicInput, bool) {
-	var in store.TopicInput
-	if !decodeJSON(w, r, &in, 64<<10) {
-		return in, false
-	}
-	in.Name = strings.TrimSpace(in.Name)
-	in.Slug = strings.TrimSpace(in.Slug)
-	in.Description = strings.TrimSpace(in.Description)
-	if n := len([]rune(in.Name)); n < 1 || n > 60 {
-		writeFail(w, http.StatusBadRequest, "invalid_name", "专题名称需在 1 到 60 个字符之间")
-		return in, false
-	}
-	if len([]rune(in.Description)) > 500 {
-		writeFail(w, http.StatusBadRequest, "description_too_long", "专题简介不能超过 500 个字符")
-		return in, false
-	}
-	if in.Sort < 0 {
-		in.Sort = 0
-	}
-	return in, true
-}
-
-func (s *Server) handleAdminListTopics(w http.ResponseWriter, r *http.Request) {
-	st := s.requireStore(w)
-	if st == nil {
-		return
-	}
-	items, err := st.ListTopics(r.Context(), false)
-	if err != nil {
-		writeStoreError(w, err)
-		return
-	}
-	writeOK(w, items, nil)
-}
-
-func (s *Server) handleAdminCreateTopic(w http.ResponseWriter, r *http.Request) {
-	st := s.requireStore(w)
-	if st == nil {
-		return
-	}
-	in, ok := readTopicInput(w, r)
-	if !ok {
-		return
-	}
-	item, err := st.CreateTopic(r.Context(), in)
-	if err != nil {
-		writeStoreError(w, err)
-		return
-	}
-	writeCreated(w, item)
-}
-
-func (s *Server) handleAdminUpdateTopic(w http.ResponseWriter, r *http.Request) {
-	st := s.requireStore(w)
-	if st == nil {
-		return
-	}
-	id, ok := pathID(r, "id")
-	if !ok {
-		s.badRequest(w, "专题 ID 无效")
-		return
-	}
-	in, ok := readTopicInput(w, r)
-	if !ok {
-		return
-	}
-	item, err := st.UpdateTopic(r.Context(), id, in)
-	if err != nil {
-		writeStoreError(w, err)
-		return
-	}
-	writeOK(w, item, nil)
-}
-
-func (s *Server) handleAdminDeleteTopic(w http.ResponseWriter, r *http.Request) {
-	st := s.requireStore(w)
-	if st == nil {
-		return
-	}
-	id, ok := pathID(r, "id")
-	if !ok {
-		s.badRequest(w, "专题 ID 无效")
-		return
-	}
-	if err := st.DeleteTopic(r.Context(), id); err != nil {
-		writeStoreError(w, err)
-		return
-	}
-	writeOK(w, map[string]any{"deleted": true}, nil)
-}
-
-func (s *Server) handlePublicTopics(w http.ResponseWriter, r *http.Request) {
-	st := s.requireStore(w)
-	if st == nil {
-		return
-	}
-	items, err := st.ListTopics(r.Context(), true)
-	if err != nil {
-		writeStoreError(w, err)
-		return
-	}
-	writeOK(w, items, nil)
-}
-
-func (s *Server) handlePublicTopic(w http.ResponseWriter, r *http.Request) {
-	st := s.requireStore(w)
-	if st == nil {
-		return
-	}
-	slug := strings.TrimSpace(r.PathValue("slug"))
-	topic, err := st.GetTopic(r.Context(), slug, true)
-	if err != nil {
-		writeStoreError(w, err)
-		return
-	}
-	sc, _ := s.siteSettings()
-	page := queryInt(r, "page", 1, 1, 100000)
-	limit := queryInt(r, "limit", sc.CategoryPerPage, 1, 50)
-	opt := store.ListOptions{Page: page, Limit: limit, Topic: slug, Tags: parseTagQuery(r.URL.Query().Get("tags"))}
-	posts, meta, err := st.ListPosts(r.Context(), opt, true)
-	if err != nil {
-		writeStoreError(w, err)
-		return
-	}
-	for i := range posts {
-		applyDefaultCover(&posts[i], sc)
-	}
-	writeOK(w, map[string]any{"topic": topic, "posts": posts}, map[string]any{
-		"pagination": meta,
-		"filters":    map[string]string{"tags": strings.Join(opt.Tags, ",")},
-	})
 }
 
 // ---------------- Media ALT ----------------
@@ -416,11 +279,6 @@ func (s *Server) internalLinkValid(ctx context.Context, st *store.Store, raw str
 				}
 			}
 			return false
-		}
-	case "topic":
-		if len(parts) == 2 {
-			_, err := st.GetTopic(ctx, parts[1], true)
-			return err == nil
 		}
 	case "moments", "archive", "search", "links", "nav", "detection", "probe":
 		if len(parts) == 1 || (parts[0] == "links" && len(parts) == 2 && parts[1] == "apply") {

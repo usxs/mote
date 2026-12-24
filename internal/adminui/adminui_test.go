@@ -299,8 +299,8 @@ func TestAdminBrandingUsesUploadedLogo(t *testing.T) {
 func TestAdminUsesBundledFonts(t *testing.T) {
 	index := readStatic(t, "index.html")
 	for _, want := range []string{
-		`/assets/mote/fonts/fonts.css?v=1.0.5`,
-		`assets/admin.css?v=1.0.5`,
+		`/assets/mote/fonts/fonts.css?v=1.0.6`,
+		`assets/admin.css?v=1.0.6`,
 	} {
 		if !strings.Contains(index, want) {
 			t.Errorf("admin index.html missing %q", want)

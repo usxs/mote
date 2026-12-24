@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Mote Open API
-  version: 1.0.5
+  version: 1.0.6
   description: |
     Mote 是一个自托管的博客与导航系统。本文件描述公开只读 API、评论接口和
     管理员写接口。除 `/v1/snapshot` 外，所有接口返回统一信封：
@@ -101,18 +101,6 @@ paths:
         '403': {description: 评论已关闭}
         '429': {description: 提交过快（rate_limited）或超过频率限制}
         '503': {description: 验证码校验服务暂时不可用（captcha_unavailable）}
-  /v1/topics:
-    get: {summary: 专题列表, responses: {'200': {description: OK}}}
-  /v1/topics/{slug}:
-    get:
-      summary: 专题详情及已发布文章
-      parameters:
-        - {name: slug, in: path, required: true, schema: {type: string}}
-        - {name: page, in: query, schema: {type: integer, minimum: 1}}
-        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 50}}
-      responses:
-        '200': {description: 'data 含 topic 与 posts，meta 含 pagination 与 filters'}
-        '404': {description: 专题不存在}
   /v1/categories:
     get: {summary: 分类列表, responses: {'200': {description: OK}}}
   /v1/tags:
@@ -780,31 +768,6 @@ paths:
       responses:
         '200': {description: 已恢复}
         '400': {description: '加密文章不支持恢复（encrypted_post）'}
-  /admin/topics:
-    get: {summary: 专题列表（含文章数）, responses: {'200': {description: OK}}}
-    post:
-      summary: 创建专题
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: {$ref: '#/components/schemas/TopicInput'}
-      responses:
-        '200': {description: 已创建}
-        '400': {description: 'invalid_name / description_too_long'}
-  /admin/topics/{id}:
-    parameters: [{in: path, name: id, required: true, schema: {type: integer}}]
-    put:
-      summary: 更新专题
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: {$ref: '#/components/schemas/TopicInput'}
-      responses:
-        '200': {description: 已更新}
-        '400': {description: 'invalid_name / description_too_long'}
-    delete: {summary: 删除专题（解除文章关联）, responses: {'200': {description: 已删除}}}
   /admin/media/{id}/alt:
     patch:
       summary: 更新媒体替代文本（ALT）
@@ -865,9 +828,6 @@ components:
         views: {type: integer}
         published_at: {type: integer}
         reading_minutes: {type: integer}
-        topics:
-          type: array
-          items: {$ref: '#/components/schemas/Topic'}
     PostInput:
       type: object
       required: [title, content]
@@ -887,7 +847,6 @@ components:
         enc_hint: {type: string, maxLength: 120}
         enc_password: {type: string, maxLength: 200, description: 仅写入，不落库、不返回}
         published_at: {type: integer}
-        topic_ids: {type: array, items: {type: integer}, description: 所属专题 ID；不存在的 ID 自动忽略}
     Media:
       type: object
       properties:
@@ -954,25 +913,6 @@ components:
       properties:
         subject: {type: string, maxLength: 200}
         content_md: {type: string, description: Markdown 正文，最大 256KB}
-    Topic:
-      type: object
-      properties:
-        id: {type: integer}
-        name: {type: string}
-        slug: {type: string}
-        description: {type: string}
-        sort: {type: integer}
-        post_count: {type: integer}
-        created_at: {type: integer}
-        updated_at: {type: integer}
-    TopicInput:
-      type: object
-      required: [name]
-      properties:
-        name: {type: string, maxLength: 60}
-        slug: {type: string, description: 留空自动生成并保证唯一}
-        description: {type: string, maxLength: 500}
-        sort: {type: integer, minimum: 0}
     ContentRevision:
       type: object
       properties:

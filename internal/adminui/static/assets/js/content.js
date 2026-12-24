@@ -5,8 +5,8 @@ import {
   toast, confirmDialog, formModal, openModal, emptyState, errorState, loadingState, pagination, formatDate,
   textInput, formatDateTime, formatNumber, statusBadge, statusLabel, setButtonBusy, flashButtonSuccess,
   tsToLocalInput, localInputToTs, errorBox, isHttpUrl, labelTable, truncate,
-} from './core.js?v=1.0.5';
-import { openMediaLightbox } from './system.js?v=1.0.5';
+} from './core.js?v=1.0.6';
+import { openMediaLightbox } from './system.js?v=1.0.6';
 
 /* ------------------------------------------------------------------ */
 /* Local helpers                                                       */
@@ -98,21 +98,6 @@ function writeLocalDraft(key, snapshot) {
 function clearLocalDraft(key) {
   if (!key) return;
   try { localStorage.removeItem(key); } catch (err) { /* localStorage unavailable */ }
-}
-
-function selectedIDs(select) {
-  if (!select) return [];
-  return Array.from(select.selectedOptions || [])
-    .map((option) => Number(option.value))
-    .filter((value) => Number.isFinite(value) && value > 0);
-}
-
-function selectIDs(select, values) {
-  if (!select) return;
-  const wanted = new Set((Array.isArray(values) ? values : []).map((value) => Number(value)));
-  Array.from(select.options || []).forEach((option) => {
-    option.selected = wanted.has(Number(option.value));
-  });
 }
 
 function draftBanner(slot) {
@@ -678,7 +663,6 @@ function parsePostForm({
   titleField, titleInput, slugInput, excerptField, excerptInput, contentInput,
   coverInput, categorySelect, tagsInput, statusSelect, publishedInput,
   pinnedField, commentsField, hiddenField, encryptedField, encHintInput, encPasswordInput,
-  topicsSelect = null,
 }, { silent = false } = {}) {
   if (!silent) {
     setFieldError(titleField, '');
@@ -725,7 +709,6 @@ function parsePostForm({
     enc_hint: encHintInput.value.trim(),
     enc_password: encPasswordInput.value,
     published_at: localInputToTs(publishedInput.value),
-    topic_ids: selectedIDs(topicsSelect),
   };
 }
 
@@ -733,13 +716,11 @@ export async function postEditorPage({ params, ctx }) {
   let editing = Boolean(params.id);
   let postId = editing ? params.id : null;
 
-  const [categoriesRes, postRes, topicsRes] = await Promise.all([
+  const [categoriesRes, postRes] = await Promise.all([
     api('/api/admin/categories'),
     editing ? api(`/api/admin/posts/${encodeURIComponent(postId)}`) : Promise.resolve(null),
-    api('/api/admin/topics'),
   ]);
   const categories = Array.isArray(categoriesRes.data) ? categoriesRes.data : [];
-  const topics = Array.isArray(topicsRes.data) ? topicsRes.data : [];
   let post = postRes ? postRes.data : null;
   if (editing && !post) throw new Error('文章不存在或已被删除。');
 
@@ -807,17 +788,6 @@ export async function postEditorPage({ params, ctx }) {
     type: 'text',
     value: post && Array.isArray(post.tags) ? post.tags.map((tag) => tag.name).join(', ') : '',
     placeholder: '例如：Go, 自托管, 教程',
-  });
-
-  const selectedTopicIDs = new Set((post && Array.isArray(post.topics) ? post.topics : []).map((topic) => Number(topic.id)));
-  const topicsSelect = h('select', {
-    class: 'input editor-multi-select',
-    multiple: true,
-    size: String(Math.min(4, Math.max(2, topics.length || 2))),
-    'aria-label': '所属专题',
-  }, ...topics.map((topic) => option(String(topic.id), topic.name, selectedTopicIDs.has(Number(topic.id)))));
-  const topicsField = field('所属专题', topicsSelect, {
-    hint: '可多选（按住 Ctrl / ⌘）；还没有专题时可先到专题管理创建。',
   });
 
   const statusSelect = h('select', { class: 'input' },
@@ -1144,7 +1114,6 @@ export async function postEditorPage({ params, ctx }) {
       h('div', { class: 'editor-meta-grid' },
         field('Slug', slugInput, { hint: '留空自动生成。' }),
         field('封面图', coverInput, { hint: 'http(s) 或站内路径。' })),
-      h('div', { class: 'editor-meta-grid' }, topicsField),
       excerptField));
 
   const protectionCard = h('section', { class: 'card editor-protection' },
@@ -1256,8 +1225,7 @@ export async function postEditorPage({ params, ctx }) {
       hidden: hiddenField.control.checked,
       encrypted: encryptedField.control.checked,
       enc_hint: encHintInput.value,
-      topic_ids: selectedIDs(topicsSelect),
-    };
+      };
   }
 
   function applyDraft(draft) {
@@ -1276,7 +1244,6 @@ export async function postEditorPage({ params, ctx }) {
     hiddenField.control.checked = Boolean(draft.hidden);
     encryptedField.control.checked = Boolean(draft.encrypted);
     if (typeof draft.enc_hint === 'string') encHintInput.value = draft.enc_hint;
-    selectIDs(topicsSelect, draft.topic_ids);
     syncEncFields();
     updateContentCount();
     schedulePreview();
@@ -1361,7 +1328,6 @@ export async function postEditorPage({ params, ctx }) {
         titleField, titleInput, slugInput, excerptField, excerptInput, contentInput,
         coverInput, categorySelect, tagsInput, statusSelect, publishedInput,
         pinnedField, commentsField, hiddenField, encryptedField, encHintInput, encPasswordInput,
-        topicsSelect,
       }, { silent: auto });
       if (statusOverride) body.status = statusOverride;
       if (body.encrypted && !body.enc_password && !(post && post.encrypted)) {
@@ -2727,138 +2693,6 @@ export async function recyclePage({ ctx }) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Topics                                                              */
-/* ------------------------------------------------------------------ */
-
-function openTopicModal(topic, ctx) {
-  const nameInput = textInput(topic ? topic.name : '', {
-    maxlength: '60',
-    required: true,
-    placeholder: '例如：从零搭建博客',
-    autocomplete: 'off',
-  });
-  const nameField = field('专题名称', nameInput, {
-    required: true,
-    hint: '1–60 个字符，显示在专题页与文章专题链接上。',
-  });
-  const slugInput = h('input', {
-    class: 'input mono',
-    type: 'text',
-    value: topic ? topic.slug || '' : '',
-    placeholder: '留空自动生成',
-  });
-  const descInput = h('textarea', {
-    class: 'input',
-    rows: 3,
-    maxlength: '500',
-    placeholder: '可选：介绍这个专题收录的内容。',
-  }, topic ? topic.description || '' : '');
-  const sortInput = h('input', {
-    class: 'input',
-    type: 'number',
-    min: '0',
-    step: '1',
-    value: topic ? String(topic.sort || 0) : '0',
-  });
-  const content = h('div', { class: 'form-stack' },
-    nameField,
-    field('Slug', slugInput, { hint: '专题页 URL 片段，留空自动生成。' }),
-    field('专题描述', descInput, { hint: '最多 500 个字符，可留空。' }),
-    field('排序', sortInput, { hint: '数字越小越靠前。' }));
-
-  return formModal({
-    title: topic ? '编辑专题' : '新建专题',
-    content,
-    onSubmit: async () => {
-      const name = nameInput.value.trim();
-      if (!name) {
-        setFieldError(nameField, '请输入专题名称。');
-        throw new Error('请填写专题名称。');
-      }
-      const body = {
-        name,
-        slug: slugInput.value.trim(),
-        description: descInput.value.trim(),
-        sort: Number(sortInput.value) || 0,
-      };
-      try {
-        await api(topic ? `/api/admin/topics/${encodeURIComponent(topic.id)}` : '/api/admin/topics', {
-          method: topic ? 'PUT' : 'POST',
-          body,
-        });
-        toast(topic ? '专题已更新' : '专题已创建', 'success');
-      } catch (err) {
-        toast(err.message, 'error');
-        throw err;
-      }
-      ctx.reload();
-    },
-  });
-}
-
-export async function topicsPage({ ctx }) {
-  const res = await api('/api/admin/topics');
-  const topics = Array.isArray(res.data) ? res.data : [];
-  const root = h('div', { class: 'page-stack' });
-
-  root.append(h('div', { class: 'toolbar card' },
-    h('div', { class: 'toolbar-filters' },
-      h('span', { class: 'toolbar-count' }, `共 ${formatNumber(topics.length)} 个专题`)),
-    h('div', { class: 'toolbar-actions' },
-      button('新建专题', { variant: 'primary', icon: 'plus', onClick: () => openTopicModal(null, ctx) }))));
-
-  if (!topics.length) {
-    root.append(emptyState({
-      icon: 'folder',
-      title: '还没有专题',
-      description: '专题可以把同一系列的文章聚合为一个可分享的阅读合集。',
-      action: button('新建专题', { variant: 'primary', icon: 'plus', onClick: () => openTopicModal(null, ctx) }),
-    }));
-    return root;
-  }
-
-  const table = h('table', { class: 'data-table' },
-    h('thead', {},
-      h('tr', {},
-        h('th', { scope: 'col' }, '专题'),
-        h('th', { scope: 'col' }, 'Slug'),
-        h('th', { scope: 'col', class: 'num' }, '文章数'),
-        h('th', { scope: 'col', class: 'num' }, '排序'),
-        h('th', { scope: 'col', class: 'actions-col' }, '操作'))),
-    h('tbody', {}, topics.map((topic) => {
-      const deleteBtn = rowAction('trash', '删除专题', async () => {
-        const ok = await confirmDialog({
-          title: '删除专题？',
-          message: `确定删除专题「${topic.name}」吗？专题内的文章不会被删除，仅解除关联。`,
-          confirmText: '删除专题',
-        });
-        if (!ok) return;
-        try {
-          await api(`/api/admin/topics/${encodeURIComponent(topic.id)}`, { method: 'DELETE' });
-          toast('专题已删除', 'success');
-          ctx.reload();
-        } catch (err) {
-          toast(err.message, 'error');
-        }
-      });
-      return h('tr', {},
-        h('td', {}, h('div', { class: 'cell-stack' },
-          h('div', { class: 'cell-title-line' }, cellStrong(topic.name)),
-          topic.description ? rowSub(topic.description) : null)),
-        h('td', {}, h('code', { class: 'mono' }, topic.slug || '—')),
-        h('td', { class: 'num' }, formatNumber(topic.post_count || 0)),
-        h('td', { class: 'num' }, formatNumber(topic.sort || 0)),
-        h('td', { class: 'actions-col' }, h('div', { class: 'cell-actions' },
-          rowAction('edit', '编辑专题', () => openTopicModal(topic, ctx)),
-          deleteBtn)));
-    })));
-
-  labelTable(table);
-  root.append(h('div', { class: 'card' }, h('div', { class: 'table-wrap' }, table)));
-  return root;
-}
-
-/* ------------------------------------------------------------------ */
 /* Routes                                                              */
 /* ------------------------------------------------------------------ */
 
@@ -2868,7 +2702,6 @@ export const contentRoutes = [
   { path: ['posts', 'edit', ':id'], title: '编辑文章', subtitle: '修改正文与发布设置', nav: 'posts', render: postEditorPage },
   { path: ['categories'], title: '分类', subtitle: '组织文章的分类结构', nav: 'categories', render: categoriesPage },
   { path: ['tags'], title: '标签', subtitle: '维护文章标签', nav: 'tags', render: tagsPage },
-  { path: ['topics'], title: '专题', subtitle: '组织系列文章与阅读合集', nav: 'topics', render: topicsPage },
   { path: ['moments'], title: '瞬间', subtitle: '发布短内容与图片', nav: 'moments', render: momentsPage },
   { path: ['pages'], title: '页面', subtitle: '管理关于、友链等固定页面', nav: 'pages', render: pagesPage },
   { path: ['recycle'], title: '回收站', subtitle: '恢复或永久删除已删除的内容', nav: 'recycle', render: recyclePage },

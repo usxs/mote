@@ -49,7 +49,6 @@ type Post struct {
 	UpdatedAt      int64     `json:"updated_at"`
 	ReadingMinutes int       `json:"reading_minutes,omitempty"`
 	DeletedAt      int64     `json:"deleted_at,omitempty"`
-	Topics         []Topic   `json:"topics,omitempty"`
 
 	// Ciphertext material is never exposed through JSON. It is loaded only for
 	// admin unlock and save operations.
@@ -76,27 +75,6 @@ type PostInput struct {
 	EncHint       string   `json:"enc_hint"`
 	EncPassword   string   `json:"enc_password"`
 	PublishedAt   int64    `json:"published_at"`
-	TopicIDs      []int64  `json:"topic_ids"`
-}
-
-// Topic is a curated series/collection of posts.
-type Topic struct {
-	ID          int64  `json:"id"`
-	Name        string `json:"name"`
-	Slug        string `json:"slug"`
-	Description string `json:"description"`
-	Sort        int    `json:"sort"`
-	PostCount   int    `json:"post_count,omitempty"`
-	CreatedAt   int64  `json:"created_at"`
-	UpdatedAt   int64  `json:"updated_at"`
-}
-
-// TopicInput is the writable topic shape.
-type TopicInput struct {
-	Name        string `json:"name"`
-	Slug        string `json:"slug"`
-	Description string `json:"description"`
-	Sort        int    `json:"sort"`
 }
 
 // ContentRevision stores one history snapshot of a post or page.
@@ -382,7 +360,6 @@ type ListOptions struct {
 	Category    string   // category slug
 	Tag         string   // legacy single tag slug
 	Tags        []string // tag slugs that must all match (AND)
-	Topic       string   // topic slug
 	WithContent bool     // include rendered content (feeds, exports)
 	DeletedOnly bool     // recycle-bin listing (posts only)
 }

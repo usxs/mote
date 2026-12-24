@@ -6,14 +6,14 @@ import {
   formatNumber, formatDateTime, formatRelative, safeHref, isHttpUrl,
   setButtonBusy, statusBadge, initialOf, passkeySupported, passkeyErrorMessage,
   getPasskeyAssertion, credentialToJSON,
-} from './js/core.js?v=1.0.5';
-import { contentRoutes } from './js/content.js?v=1.0.5';
-import { navRoutes } from './js/nav.js?v=1.0.5';
-import { mobileRoutes } from './js/mobile.js?v=1.0.5';
-import { systemRoutes } from './js/system.js?v=1.0.5';
-import { insightRoutes } from './js/insight.js?v=1.0.5';
-import { menuRoutes } from './js/menu.js?v=1.0.5';
-import { batch2Routes } from './js/batch2.js?v=1.0.5';
+} from './js/core.js?v=1.0.6';
+import { contentRoutes } from './js/content.js?v=1.0.6';
+import { navRoutes } from './js/nav.js?v=1.0.6';
+import { mobileRoutes } from './js/mobile.js?v=1.0.6';
+import { systemRoutes } from './js/system.js?v=1.0.6';
+import { insightRoutes } from './js/insight.js?v=1.0.6';
+import { menuRoutes } from './js/menu.js?v=1.0.6';
+import { batch2Routes } from './js/batch2.js?v=1.0.6';
 
 /* ------------------------------------------------------------------ */
 /* Helpers                                                             */
@@ -1034,7 +1034,6 @@ const NAV_SECTIONS = [
       { key: 'posts', label: '文章', icon: 'file', href: '#/posts' },
       { key: 'categories', label: '分类', icon: 'folder', href: '#/categories' },
       { key: 'tags', label: '标签', icon: 'tag', href: '#/tags' },
-      { key: 'topics', label: '专题', icon: 'folder', href: '#/topics' },
       { key: 'moments', label: '瞬间', icon: 'zap', href: '#/moments' },
       { key: 'pages', label: '页面', icon: 'page', href: '#/pages' },
       { key: 'nav', label: '导航', icon: 'compass', href: '#/nav' },

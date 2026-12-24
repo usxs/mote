@@ -388,15 +388,9 @@ func (s *Server) buildHandler(adminPath string) http.Handler {
 	mux.HandleFunc("GET /api/admin/pages/{id}/revisions", s.requireAuth(s.handleAdminListPageRevisions, false))
 	mux.HandleFunc("GET /api/admin/revisions/{id}", s.requireAuth(s.handleAdminGetRevision, false))
 	mux.HandleFunc("POST /api/admin/revisions/{id}/restore", s.requireAuth(s.handleAdminRestoreRevision, true))
-	mux.HandleFunc("GET /api/admin/topics", s.requireAuth(s.handleAdminListTopics, false))
-	mux.HandleFunc("POST /api/admin/topics", s.requireAuth(s.handleAdminCreateTopic, true))
-	mux.HandleFunc("PUT /api/admin/topics/{id}", s.requireAuth(s.handleAdminUpdateTopic, true))
-	mux.HandleFunc("DELETE /api/admin/topics/{id}", s.requireAuth(s.handleAdminDeleteTopic, true))
 	mux.HandleFunc("PATCH /api/admin/media/{id}/alt", s.requireAuth(s.handleAdminUpdateMediaAlt, true))
 	mux.HandleFunc("GET /api/admin/link-checks", s.requireAuth(s.handleAdminGetLinkChecks, false))
 	mux.HandleFunc("POST /api/admin/link-checks/run", s.requireAuth(s.handleAdminRunLinkChecks, true))
-	mux.HandleFunc("GET /api/v1/topics", s.handlePublicTopics)
-	mux.HandleFunc("GET /api/v1/topics/{slug}", s.handlePublicTopic)
 
 	mux.HandleFunc("GET /api/admin/nav", s.requireAuth(s.handleAdminNav, false))
 	mux.HandleFunc("POST /api/admin/nav/groups", s.requireAuth(s.handleAdminCreateNavGroup, true))
@@ -888,7 +882,7 @@ func isFrontendDocumentPath(p string) bool {
 	case "/", "/moments", "/nav", "/archive", "/search", "/probe", "/detection", "/links":
 		return true
 	}
-	for _, prefix := range []string{"/post/", "/page/", "/tag/", "/category/", "/topic/"} {
+	for _, prefix := range []string{"/post/", "/page/", "/tag/", "/category/"} {
 		if strings.HasPrefix(p, prefix) {
 			return true
 		}
@@ -955,7 +949,7 @@ func (s *Server) handleFrontend(w http.ResponseWriter, r *http.Request) {
 	if root == nil {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_, _ = fmt.Fprintf(w, `<!doctype html><meta charset="utf-8"><title>Mote</title>
-<head><link rel="stylesheet" href="/assets/mote/fonts/fonts.css?v=1.0.5"><style>h1{font-family:'Smiley Sans','Inter Variable','Noto Sans SC Variable',sans-serif;font-weight:400}</style></head><body style="font-family:'Inter Variable','Noto Sans SC Variable',sans-serif;font-synthesis-weight:none;max-width:640px;margin:80px auto;padding:0 20px">
+<head><link rel="stylesheet" href="/assets/mote/fonts/fonts.css?v=1.0.6"><style>h1{font-family:'Smiley Sans','Inter Variable','Noto Sans SC Variable',sans-serif;font-weight:400}</style></head><body style="font-family:'Inter Variable','Noto Sans SC Variable',sans-serif;font-synthesis-weight:none;max-width:640px;margin:80px auto;padding:0 20px">
 <h1>Mote 已初始化</h1><p>未内置前端模板。请重新构建包含 frontend 目录的二进制。</p>
 <p><a href="%s/">进入管理后台</a></p>`, html.EscapeString(adminPath))
 		return

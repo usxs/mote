@@ -4,7 +4,17 @@ All notable changes to Mote are documented here. This file mirrors
 [CHANGELOG.md](CHANGELOG.md); release notes are generated from both files so
 every GitHub Release is bilingual.
 
-The latest release is **v1.0.5**.
+The latest release is **v1.0.6**.
+
+## [1.0.6] - 2026-12-24
+
+### Removed
+
+- Removed the topics feature: dropped admin topic management (`/api/admin/topics`, its menu entry and the post editor's topic selector), public `GET /api/v1/topics` and `GET /api/v1/topics/{slug}`, the `/topic/{slug}` frontend page plus its navigation, search, SEO and `sitemap.xml` entries; post payloads and revision snapshots no longer include `topics` / `topic_ids`, the post form and internal link validation no longer support `topic:`, and the `invalid_name` / `description_too_long` error codes were removed; a v16 migration drops the `topics` and `post_topics` tables.
+
+### Changed
+
+- Updated API docs, OpenAPI, configuration docs and bilingual website copy to remove topic references; bumped static asset queries to `1.0.6`.
 
 ## [1.0.5] - 2026-12-23
 

@@ -79,8 +79,6 @@ GET /api/v1/posts/{slug}
 POST /api/v1/posts/{slug}/unlock
 GET /api/v1/posts/{slug}/comments
 POST /api/v1/posts/{slug}/comments
-GET /api/v1/topics
-GET /api/v1/topics/{slug}
 GET /api/v1/categories
 GET /api/v1/tags
 GET /api/v1/moments
@@ -214,7 +212,6 @@ POST   /api/admin/posts/{id}/unlock
 GET    /api/admin/posts/{id}/revisions
 GET    /api/admin/pages/{id}/revisions
 GET    /api/admin/revisions/{id}   POST   /api/admin/revisions/{id}/restore
-GET/POST /api/admin/topics         PUT/DELETE /api/admin/topics/{id}
 POST   /api/admin/preview
 GET/POST/PUT/DELETE /api/admin/categories[...]
 GET/POST/PUT/DELETE /api/admin/tags[...]
@@ -268,7 +265,7 @@ GET    /api/auth/sessions          DELETE /api/auth/sessions/{id}
 
 `GET/PUT /api/admin/auto-backup` 读取或保存自动备份配置与运行状态（密码/密钥不回显，修改时留空保留原值）；`POST /api/admin/auto-backup/test` 使用当前表单配置测试远程连接；`POST /api/admin/auto-backup/run` 使用已保存配置立即执行一次本地上传/备份任务；`GET/DELETE /api/admin/auto-backup/files/{name}` 下载或删除本地备份文件。演示模式下备份/恢复与自动备份接口统一返回 `403 demo_restricted`。
 
-### 内容修订、专题、媒体 ALT、链接检查与评论反垃圾
+### 内容修订、媒体 ALT、链接检查与评论反垃圾
 
 ```bash
 # 文章修订历史；页面为 /api/admin/pages/{id}/revisions
@@ -278,19 +275,15 @@ GET  /api/admin/revisions/{id}
 # 恢复到历史版本；恢复文章请用 POST /api/admin/revisions/{id}/restore（请求体省略）
 POST /api/admin/revisions/{id}/restore
 
-GET/POST   /api/admin/topics          # 专题列表/新建
-PUT/DELETE /api/admin/topics/{id}     # 编辑/删除专题
-
 PATCH /api/admin/media/{id}/alt       # {"alt":"描述文字"}，最多 200 字符
 GET   /api/admin/link-checks          # 最近一次检查结果
 POST  /api/admin/link-checks/run      # 立即运行一次检查
 ```
 
-- 修订：文章与页面保存时自动记录版本（每对象保留最近 30 个不同版本）；列表只返回 `{id,target_type,target_id,title,created_at}`，详情额外返回 `data`（文章含标题/摘要/正文/封面/分类/标签/状态/专题等，页面含标题/正文/状态等）。恢复加密文章返回 400 `encrypted_post`。后台编辑器还会每 60 秒把未保存内容写入浏览器 `localStorage`，刷新后可恢复或丢弃本地草稿。
-- 专题：`TopicInput` 字段 `{name,slug,description,sort}`；名称 1–60 字符，描述不超过 500 字符；slug 可由 store 自动生成；`PostInput` 新增 `topic_ids`（多选专题 ID）。公开接口 `GET /api/v1/topics`、`GET /api/v1/topics/{slug}`（返回 `{topic,posts}` 与分页）。
+- 修订：文章与页面保存时自动记录版本（每对象保留最近 30 个不同版本）；列表只返回 `{id,target_type,target_id,title,created_at}`，详情额外返回 `data`（文章含标题/摘要/正文/封面/分类/标签/状态等，页面含标题/正文/状态等）。恢复加密文章返回 400 `encrypted_post`。后台编辑器还会每 60 秒把未保存内容写入浏览器 `localStorage`，刷新后可恢复或丢弃本地草稿。
 - 媒体 ALT：`PATCH /api/admin/media/{id}/alt` 接收 `{"alt":"..."}`，服务端 trim 后最多 200 个 Unicode 字符，超出返回 400 `alt_too_long`；媒体列表与上传响应新增可选 `alt` 字段，为空时省略。
-- 链接检查：`GET /api/admin/link-checks` 返回结果列表与 `meta {enabled,external,interval_hours,last_run}`；`POST /api/admin/link-checks/run` 同步运行一次（上限 90 秒）并返回 `meta {total,broken}`。检查公开文章/页面内的站内链接（如 `/post/`、`/page/`、`/topic/`），开启外链检查后额外检查最多 80 个外链；外链使用 HEAD 请求、5 秒超时、最多 3 次重定向。演示模式只读，写操作/手动运行返回 `403 demo_restricted`。
-- 评论反垃圾：请求可带 `started_at`；后台设置新增 `comment_min_seconds`、`comment_keywords`、`comment_max_links`、`comment_rate_limit`、`comment_rate_burst` 与 `link_check_enabled`、`link_check_external`、`link_check_interval_hours`（见 [configuration.md](configuration.md)），其中 `comment_keywords` 最长 4000 字符，`comment_min_seconds`/`comment_max_links` 等越界返回 400。新增错误码 `blocked_content`（400，关键词/正则命中）、`too_many_links`（400）、`alt_too_long`（400）、`encrypted_post`（400）、`invalid_name` / `description_too_long`（400，专题校验）。
+- 链接检查：`GET /api/admin/link-checks` 返回结果列表与 `meta {enabled,external,interval_hours,last_run}`；`POST /api/admin/link-checks/run` 同步运行一次（上限 90 秒）并返回 `meta {total,broken}`。检查公开文章/页面内的站内链接（如 `/post/`、`/page/`），开启外链检查后额外检查最多 80 个外链；外链使用 HEAD 请求、5 秒超时、最多 3 次重定向。演示模式只读，写操作/手动运行返回 `403 demo_restricted`。
+- 评论反垃圾：请求可带 `started_at`；后台设置新增 `comment_min_seconds`、`comment_keywords`、`comment_max_links`、`comment_rate_limit`、`comment_rate_burst` 与 `link_check_enabled`、`link_check_external`、`link_check_interval_hours`（见 [configuration.md](configuration.md)），其中 `comment_keywords` 最长 4000 字符，`comment_min_seconds`/`comment_max_links` 等越界返回 400。新增错误码 `blocked_content`（400，关键词/正则命中）、`too_many_links`（400）、`alt_too_long`（400）、`encrypted_post`（400）。
 
 ### 回收站、跳转与内容导入导出
 

@@ -32,23 +32,10 @@ func updateSettings(t *testing.T, c *client, origin string, updates map[string]a
 	return settings.Site
 }
 
-func TestPostRevisionsAndTopics(t *testing.T) {
+func TestPostRevisionsAndRetiredTopics(t *testing.T) {
 	_, c := configuredInstance(t)
 	origin := "http://blog.example.com"
 
-	// Create topic through admin API.
-	code, resp, raw := c.call(http.MethodPost, "/api/admin/topics", origin, map[string]any{
-		"name": "Go 专题", "slug": "golang", "description": "Go 文章合集", "sort": 1,
-	})
-	if code != http.StatusCreated || !resp.OK {
-		t.Fatalf("create topic: %d %s %s", code, resp.Error, raw)
-	}
-	var topic store.Topic
-	if err := json.Unmarshal(resp.Data, &topic); err != nil || topic.ID == 0 || topic.Slug != "golang" {
-		t.Fatalf("decode topic: %v %+v", err, topic)
-	}
-
-	// Create the main post assigned to the topic.
 	createPost := func(body map[string]any) store.Post {
 		t.Helper()
 		code, resp, raw := c.call(http.MethodPost, "/api/admin/posts", origin, body)
@@ -63,32 +50,24 @@ func TestPostRevisionsAndTopics(t *testing.T) {
 	}
 	main := createPost(map[string]any{
 		"title": "主文章", "slug": "main-post", "content": "first version", "status": "published",
-		"tags": []string{"shared"}, "topic_ids": []int64{topic.ID},
+		"tags": []string{"shared"},
 	})
-	if len(main.Topics) != 1 || main.Topics[0].Slug != "golang" {
-		t.Fatalf("created post topics = %+v", main.Topics)
+
+	// The topics feature has been retired: API routes and public pages are gone.
+	for _, path := range []string{"/api/admin/topics", "/api/v1/topics", "/api/v1/topics/golang", "/topic/golang"} {
+		code, _, _ := c.call(http.MethodGet, path, origin, nil)
+		if code != http.StatusNotFound && code != http.StatusMethodNotAllowed {
+			t.Fatalf("retired topics route %s status = %d", path, code)
+		}
+	}
+	code, _, body := c.call(http.MethodGet, "/post/main-post", "", nil)
+	if code != http.StatusOK || strings.Contains(string(body), "/topic/") || strings.Contains(string(body), "相关文章") {
+		t.Fatalf("SSR post page should not render topics or related posts: status=%d", code)
 	}
 
-	// Public topic API + SSR topic page + post page topic section without related posts.
-	code, resp, raw = c.call(http.MethodGet, "/api/v1/topics/golang", "", nil)
-	if code != http.StatusOK || !resp.OK || !strings.Contains(string(resp.Data), "主文章") {
-		t.Fatalf("public topic: %d %s %s", code, resp.Error, raw)
-	}
-	code, _, body := c.call(http.MethodGet, "/topic/golang", "", nil)
-	if code != http.StatusOK || !strings.Contains(string(body), "主文章") || !strings.Contains(string(body), "/topic/golang") {
-		t.Fatalf("SSR topic page status=%d", code)
-	}
-	code, _, body = c.call(http.MethodGet, "/post/main-post", "", nil)
-	if code != http.StatusOK || !strings.Contains(string(body), `href="/topic/golang"`) {
-		t.Fatalf("SSR post page missing topic: status=%d", code)
-	}
-	if strings.Contains(string(body), "相关文章") {
-		t.Fatalf("SSR post page should not render related posts")
-	}
-
-	code, resp, raw = c.call(http.MethodPut, "/api/admin/posts/"+jsonInt(main.ID), origin, map[string]any{
+	code, resp, raw := c.call(http.MethodPut, "/api/admin/posts/"+jsonInt(main.ID), origin, map[string]any{
 		"title": "主文章 v2", "slug": "main-post", "content": "second version", "status": "published",
-		"tags": []string{"shared"}, "topic_ids": []int64{topic.ID},
+		"tags": []string{"shared"},
 	})
 	if code != http.StatusOK || !resp.OK {
 		t.Fatalf("update post: %d %s %s", code, resp.Error, raw)

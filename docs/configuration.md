@@ -141,7 +141,7 @@ Newsletter 与 IndexNow 的运行时配置：
 
 评论反垃圾规则在「设置 → 评论设置」维护：同一 IP 的评论提交按 `comment_rate_limit`/`comment_rate_burst` 做令牌桶限流（429 `rate_limited`）；`comment_min_seconds` 要求评论表单至少填写指定秒数（`started_at` 缺失或为 0 时不做最短时间拒绝，兼容旧客户端）；`comment_keywords` 命中返回 400 `blocked_content`；`comment_max_links` 统计正文中的 `http(s)://` 与 `www.` 链接，超限返回 400 `too_many_links`。`website` 蜜罐字段填写时静默返回成功但不落库。
 
-链接检查默认每 24 小时扫描公开文章与页面中的站内链接（`/post/`、`/page/`、`/topic/` 等），后台可手动立即检查；外部链接默认不检查，开启后每次最多检查 80 个唯一外链。服务启动约 20 秒后首次运行，之后每分钟检查是否到达 `site.link_check_interval_hours`（最小 1 小时）间隔。文章/页面修订历史保留最近 30 个不同版本（阅读数等非内容字段变化不产生新版本），数据库迁移至 v14 新增修订、专题与链接检查表及 `media.alt` 列。
+链接检查默认每 24 小时扫描公开文章与页面中的站内链接（`/post/`、`/page/` 等），后台可手动立即检查；外部链接默认不检查，开启后每次最多检查 80 个唯一外链。服务启动约 20 秒后首次运行，之后每分钟检查是否到达 `site.link_check_interval_hours`（最小 1 小时）间隔。文章/页面修订历史保留最近 30 个不同版本（阅读数等非内容字段变化不产生新版本），数据库迁移至 v14 新增修订与链接检查表及 `media.alt` 列。
 
 Newsletter 群发依赖已配置的 SMTP 邮件通知；未配置 SMTP 时无法发送确认邮件和群发。`Site.url`（站点域名）必须是公网 `http(s)` 地址才能正常生成确认/退订链接与 IndexNow 提交地址。
 

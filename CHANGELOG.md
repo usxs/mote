@@ -4,9 +4,19 @@ All notable changes to Mote are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project aims
 to use [Semantic Versioning](https://semver.org/).
 
-The latest release is **v1.0.5**. An English mirror is maintained in
+The latest release is **v1.0.6**. An English mirror is maintained in
 [CHANGELOG.en.md](CHANGELOG.en.md); both files are used to build bilingual
 GitHub Release notes.
+
+## [1.0.6] - 2026-12-24
+
+### Removed
+
+- 移除专题功能：删除后台专题管理（`/api/admin/topics` 系列接口、专题菜单与文章编辑器「所属专题」选择）、公开接口 `GET /api/v1/topics` 与 `GET /api/v1/topics/{slug}`、前台 `/topic/{slug}` 专题页及导航、搜索、SEO 与 `sitemap.xml` 中的专题入口；文章响应与修订快照不再包含 `topics` / `topic_ids`，文章表单与内部链接校验移除 `topic:` 协议，错误码移除 `invalid_name` 与 `description_too_long`；通过 v16 迁移删除 `topics` 与 `post_topics` 数据表。
+
+### Changed
+
+- 更新 API 文档、OpenAPI、配置文档与官网中英文说明，移除专题相关接口、页面与介绍；静态资源查询串提升到 `1.0.6`。
 
 ## [1.0.5] - 2026-12-23
 

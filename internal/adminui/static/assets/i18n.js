@@ -133,8 +133,6 @@
     [/^(.+) · 已发布$/, '$1 · Published'],
     [/^(.+) · 草稿$/, '$1 · Draft'],
     [/^ALT：(.+)$/, 'ALT: $1'],
-    [/^共\s*([\d,.]+)\s*个专题$/, '$1 topics'],
-    [/^确定删除专题「(.+?)」吗？专题内的文章不会被删除，仅解除关联。$/, 'Delete topic “$1”? Posts in this topic will not be deleted; only the association is removed.'],
     [/^(.+?)需为 (\d+)–(\d+) 的整数。$/, function (m, label, min, max) {
       return translateText(label) + ' must be a whole number from ' + min + ' to ' + max + '.';
     }],
