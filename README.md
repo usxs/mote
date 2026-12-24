@@ -2,10 +2,21 @@
   <img src="docs/assets/logo.svg" alt="Mote" width="96">
 </p>
 
-# Mote
+<h1 align="center">Mote</h1>
 
 <!-- no-claude-badge:start -->
-[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-dc2626.svg)](./LICENSE) [![Anthropic Claude: Prohibited](https://img.shields.io/badge/Anthropic_Claude-Prohibited-111827.svg)](./CLAUDE.md)
+<p align="center">
+  <a href="https://github.com/usxs/mote/releases/latest"><img src="https://img.shields.io/github/v/release/usxs/mote?label=release&color=9B3520" alt="Latest release"></a>
+  <img src="https://img.shields.io/github/go-mod/go-version/usxs/mote?label=go&color=00ADD8" alt="Go version">
+  <a href="https://github.com/usxs/mote/pkgs/container/mote"><img src="https://img.shields.io/badge/ghcr.io-usxs%2Fmote-2496ED?logo=docker&logoColor=white" alt="Docker image"></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MITNC--1.0-dc2626.svg" alt="License: MITNC-1.0"></a>
+  <a href="./CLAUDE.md"><img src="https://img.shields.io/badge/Anthropic_Claude-Prohibited-111827.svg" alt="Anthropic Claude: Prohibited"></a>
+</p>
+<p align="center">
+  <img src="https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20Windows-4B5563" alt="Platforms">
+  <a href="https://www.mote.blog"><img src="https://img.shields.io/badge/website-mote.blog-9B3520" alt="Website"></a>
+  <a href="https://www.mote.blog/docs/"><img src="https://img.shields.io/badge/docs-mote.blog%2Fdocs-4B5563" alt="Docs"></a>
+</p>
 <!-- no-claude-badge:end -->
 
 > 一个可以认真写博客、随手发瞬间、顺手收藏链接的轻量自托管站点。
@@ -14,7 +25,7 @@ Mote 是一个单二进制、零构建前端的内容系统。后端使用 Go，
 
 它适合想要长期写作、又不想维护一套复杂前端工具链的人：下载一个文件，或者启动一个容器，完成网页向导，就可以开始写。
 
-[English README](README.en.md) · [文档](docs/) · [API 契约](api/openapi.yaml) · [Releases](https://github.com/usxs/mote/releases)
+<p align="center"><a href="README.en.md">English README</a> · <a href="https://www.mote.blog/docs/">文档</a> · <a href="api/openapi.yaml">API 契约</a> · <a href="https://github.com/usxs/mote/releases">Releases</a></p>
 
 ## 目录
 

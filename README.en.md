@@ -2,7 +2,22 @@
   <img src="docs/assets/logo.svg" alt="Mote" width="96">
 </p>
 
-# Mote
+<h1 align="center">Mote</h1>
+
+<!-- no-claude-badge:start -->
+<p align="center">
+  <a href="https://github.com/usxs/mote/releases/latest"><img src="https://img.shields.io/github/v/release/usxs/mote?label=release&color=9B3520" alt="Latest release"></a>
+  <img src="https://img.shields.io/github/go-mod/go-version/usxs/mote?label=go&color=00ADD8" alt="Go version">
+  <a href="https://github.com/usxs/mote/pkgs/container/mote"><img src="https://img.shields.io/badge/ghcr.io-usxs%2Fmote-2496ED?logo=docker&logoColor=white" alt="Docker image"></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MITNC--1.0-dc2626.svg" alt="License: MITNC-1.0"></a>
+  <a href="./CLAUDE.md"><img src="https://img.shields.io/badge/Anthropic_Claude-Prohibited-111827.svg" alt="Anthropic Claude: Prohibited"></a>
+</p>
+<p align="center">
+  <img src="https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20Windows-4B5563" alt="Platforms">
+  <a href="https://www.mote.blog"><img src="https://img.shields.io/badge/website-mote.blog-9B3520" alt="Website"></a>
+  <a href="https://www.mote.blog/docs/"><img src="https://img.shields.io/badge/docs-mote.blog%2Fdocs-4B5563" alt="Docs"></a>
+</p>
+<!-- no-claude-badge:end -->
 
 > A lightweight self-hosted site for a serious blog, everyday moments and useful links.
 
@@ -10,7 +25,7 @@ Mote is a single-binary content system with a build-free frontend. The backend i
 
 It is for people who want to keep writing for years without maintaining a frontend toolchain: download one file or start one container, finish the web wizard, and start writing.
 
-[中文 README](README.md) · [Documentation](docs/) · [API contract](api/openapi.yaml) · [Releases](https://github.com/usxs/mote/releases)
+<p align="center"><a href="README.md">中文 README</a> · <a href="https://www.mote.blog/docs/">Documentation</a> · <a href="api/openapi.yaml">API contract</a> · <a href="https://github.com/usxs/mote/releases">Releases</a></p>
 
 ## Table of contents
 
