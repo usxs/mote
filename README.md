@@ -550,7 +550,7 @@ scripts/                部署、发布与 Release Notes 工具
 
 - 提交 Issue：<https://github.com/usxs/mote/issues>
 - 提交 Pull Request 前请先运行 `go vet ./...` 和 `go test ./...`，并保持改动聚焦。
-- 安全问题请不要公开提交可利用细节，先通过仓库维护者私下联系。
+- 安全问题请不要公开提交可利用细节，请按 [SECURITY.md](SECURITY.md) 通过 GitHub 私密漏洞报告提交。
 
 ## 许可证
 

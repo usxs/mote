@@ -550,7 +550,7 @@ scripts/                deployment, publish and release-notes tools
 
 - Issues: <https://github.com/usxs/mote/issues>
 - Before a pull request, run `go vet ./...` and `go test ./...`, and keep changes focused.
-- For security issues, do not post exploitable details publicly; contact the maintainer privately first.
+- For security issues, do not post exploitable details publicly; report them privately via GitHub following [SECURITY.md](SECURITY.md).
 
 ## License
 
