@@ -553,4 +553,4 @@ scripts/                deployment, publish and release-notes tools
 
 ## License
 
-[MIT](LICENSE) © 2026 usxs
+[MITNC-1.0](LICENSE) © 2026 usxs
