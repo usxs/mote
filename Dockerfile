@@ -26,7 +26,7 @@ RUN go build -trimpath -ldflags "-s -w \
     -o /out/mote ./cmd/mote
 
 # Bundle the official theme release so fresh containers work out of the box.
-RUN apk add --no-cache ca-certificates curl unzip \
+RUN apk add --no-cache ca-certificates curl unzip bash \
  && mkdir -p /out/themes-seed \
  && bash ./scripts/fetch-theme.sh \
       --dest /out/themes-seed \
