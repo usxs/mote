@@ -138,6 +138,10 @@ jobs:
                 -X github.com/usxs/mote/internal/version.BuildDate=${build_date}" \
               -o "dist/mote-${GOOS}-${GOARCH}${ext}" ./cmd/mote
           done
+      - name: Fetch official theme package
+        run: |
+          mkdir -p dist
+          bash ./scripts/fetch-theme.sh --zip dist/folio.zip --no-extract
       - name: Prepare release notes
         run: bash ./scripts/release-notes.sh "${GITHUB_REF_NAME}" > release-notes.md
       - uses: softprops/action-gh-release@v2

@@ -39,6 +39,16 @@ jobs:
                 -X github.com/usxs/mote/internal/version.BuildDate=${build_date}" \
               -o "dist/mote-${GOOS}-${GOARCH}${ext}" ./cmd/mote
           done
+      - name: Fetch official theme package
+        run: |
+          mkdir -p dist
+          if [ -f scripts/fetch-theme.sh ]; then
+            bash ./scripts/fetch-theme.sh --zip dist/folio.zip --no-extract
+          else
+            curl -fsSL --retry 3 --retry-delay 2 \
+              https://github.com/usxs/mote-theme-folio/releases/latest/download/folio.zip \
+              -o dist/folio.zip
+          fi
       - name: Prepare release notes
         run: bash ./scripts/release-notes.sh "${{ inputs.tag }}" > release-notes.md
       - uses: softprops/action-gh-release@v2
