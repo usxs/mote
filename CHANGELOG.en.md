@@ -4,7 +4,25 @@ All notable changes to Mote are documented here. This file mirrors
 [CHANGELOG.md](CHANGELOG.md); release notes are generated from both files so
 every GitHub Release is bilingual.
 
-The latest release is **v1.0.8**.
+The latest release is **v1.0.9**.
+
+## [1.0.9] - 2026-12-27
+
+### Changed
+
+- Extracted the built-in default theme into its own repository, Mote Folio (`usxs/mote-theme-folio`); the backend no longer embeds `frontend/` static files. All themes load from the themes directory, stale or `default` `active_theme` values fall back to `folio` or the first usable theme, and public pages return a 503 installation guide when no theme is available while the admin console remains accessible.
+- Home Hero is now a theme capability: themes declare a template and boolean setting in `theme.json` under `hero`, and the backend renders `hero.html` through generic SSR when enabled (Mote Folio uses `theme.folio.hero_enabled`). Site-level settings (footer, ICP, pagination, default cover, etc.) stay in admin Site Settings while theme settings only render the active theme's schema.
+- Admin theme management now supports one-click official theme updates (reading `repository` / `release_asset` from `theme.json`, downloading the latest GitHub Release and replacing in place while preserving theme settings) and zip upload updates. Deleting the active theme is blocked until another theme is activated, and deleting a theme no longer falls back to an embedded default.
+- Added `scripts/fetch-theme.sh` to download and safely validate the official theme package (rejecting path traversal, symlinks, oversized files and suspicious compression ratios); installers, offline bundles, Docker images and the release retry workflow now seed or validate the latest `folio.zip` consistently. On first start Docker seeds the bundled theme into the `/themes` volume without overwriting existing themes.
+- Theme HTML now references backend `fonts.css` through the `{{MOTE_ASSET_VERSION}}` placeholder so backend font upgrades are not frozen by theme caches; updated admin copy, English dictionary, OpenAPI, theme development/frontend/deployment/configuration docs and website; bumped static asset queries to `1.0.9`.
+
+### Removed
+
+- Removed the embedded default theme `frontend/`, the `FrontendFS` / `FrontendBuiltin` options and related embedded-asset tests.
+
+### Fixed
+
+- Fixed article tags in Mote Folio sitting with no spacing between them.
 
 ## [1.0.8] - 2026-12-25
 

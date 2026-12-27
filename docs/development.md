@@ -27,7 +27,7 @@ internal/adminui/       管理后台，//go:embed static
 internal/markdown/      goldmark 配置
 internal/update/        GitHub Release 检查
 internal/textutil/      slug、摘要、阅读时长等
-frontend/               官方公开前端（embed 到二进制）
+themes/                 运行时主题目录（官方主题由脚本/镜像预置，不参与编译）
 api/openapi.yaml        OpenAPI
 docs/                   MkDocs 文档
 ```
@@ -69,8 +69,8 @@ make docker      # 构建镜像
 
 - 都是原生 HTML/CSS/JS，无构建步骤；改完刷新即可。
 - 管理后台代码在 `internal/adminui/static/`，通过 `//go:embed` 打包，改完需重新编译。
-- 公开前端在 `frontend/`，根包 `embed.go` 通过 `//go:embed all:frontend` 打包；`all:` 前缀保证 `_headers`、`functions/_middleware.js` 这类下划线文件也被包含。
-- 主题 ZIP 由 `internal/server/zip.go` 生成，会注入 `assets/config.js`。
+- 公开前端不在后端仓库内：官方主题在独立仓库 [usxs/mote-theme-folio](https://github.com/usxs/mote-theme-folio) 维护，后端只负责按主题目录读取并做 SSR 注入。本地开发可运行 `bash scripts/fetch-theme.sh` 将官方主题拉到 `themes/`；发版时脚本/镜像/工作流会自动拉取 `folio.zip` 预置。
+- 主题目录中的 `assets/config.js` 由后端动态生成，不需要手动创建。
 
 ## 版本注入
 

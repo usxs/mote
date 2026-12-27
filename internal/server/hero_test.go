@@ -1,9 +1,10 @@
 package server
 
 import (
-	"os"
 	"strings"
 	"testing"
+
+	"github.com/usxs/mote/internal/version"
 )
 
 func TestInjectBrandingLogoPlaceholders(t *testing.T) {
@@ -35,11 +36,17 @@ func TestInjectBrandingLogoPlaceholders(t *testing.T) {
 	}
 }
 
-func TestIndexFooterBrandingUsesSiteLogo(t *testing.T) {
-	tpl, err := os.ReadFile("../../frontend/index.html")
-	if err != nil {
-		t.Fatal(err)
+func TestInjectBrandingFillsAssetVersion(t *testing.T) {
+	tpl := []byte(`<link rel="stylesheet" href="/assets/mote/fonts/fonts.css?v={{MOTE_ASSET_VERSION}}">`)
+	got := string(injectBranding(tpl, SiteConfig{Title: "Mote"}))
+	want := `/assets/mote/fonts/fonts.css?v=` + version.Version
+	if !strings.Contains(got, want) || strings.Contains(got, "{{MOTE_") {
+		t.Fatalf("asset version placeholder not replaced: %s", got)
 	}
+}
+
+func TestIndexFooterBrandingUsesSiteLogo(t *testing.T) {
+	tpl := []byte(`<span class="footer-logo" id="footer-logo"{{MOTE_BRAND_LOGO_ATTR}}><img id="footer-logo-img" src="{{MOTE_BRAND_LOGO_URL}}" alt=""></span><span class="footer-mark" id="footer-mark" aria-hidden="true"{{MOTE_BRAND_MARK_ATTR}}>{{MOTE_SITE_MARK}}</span>`)
 	got := string(injectBranding(tpl, SiteConfig{Title: "StarSpace", Logo: "/media/logo.png"}))
 	for _, want := range []string{
 		`class="footer-logo" id="footer-logo">`,
@@ -61,8 +68,15 @@ func TestIndexFooterBrandingUsesSiteLogo(t *testing.T) {
 	}
 }
 
+const testHeroTemplate = `<section class="home-hero" id="home-hero" aria-label="站点介绍">
+  <a class="home-hero-logo{{MOTE_HERO_LOGO_CLASS}}" href="#home-posts" aria-label="查看文章列表">{{MOTE_HERO_LOGO_CONTENT}}</a>
+  <h1 class="home-hero-title">{{MOTE_SITE_TITLE}}</h1>
+  <p class="home-hero-tagline"{{MOTE_SITE_DESCRIPTION_ATTR}}>{{MOTE_SITE_DESCRIPTION}}</p>
+  <a class="home-hero-scroll" href="#home-posts">向下滚动阅读</a>
+</section>`
+
 func TestSSRHomeHeroUsesSiteTitleDescriptionAndLogo(t *testing.T) {
-	got := ssrHomeHero(SiteConfig{
+	got := renderThemeHero([]byte(testHeroTemplate), SiteConfig{
 		Title:       `A <B> & C`,
 		Description: `D & E`,
 		Logo:        "media/logo.png",
@@ -80,11 +94,14 @@ func TestSSRHomeHeroUsesSiteTitleDescriptionAndLogo(t *testing.T) {
 		}
 	}
 
-	withoutLogo := ssrHomeHero(SiteConfig{Title: "Mote"})
+	withoutLogo := renderThemeHero([]byte(testHeroTemplate), SiteConfig{Title: "Mote"})
 	if !strings.Contains(withoutLogo, `class="home-hero-logo" href="#home-posts" aria-label="查看文章列表">M</a>`) {
 		t.Fatalf("logo-less hero should use the site initial: %s", withoutLogo)
 	}
 	if strings.Contains(withoutLogo, "home-hero-logo--image") || strings.Contains(withoutLogo, "<img") {
 		t.Fatalf("logo-less hero should not render an image: %s", withoutLogo)
+	}
+	if !strings.Contains(withoutLogo, `<p class="home-hero-tagline" hidden></p>`) {
+		t.Fatalf("hero without description should hide the tagline: %s", withoutLogo)
 	}
 }

@@ -6,10 +6,14 @@
 #   MOTE_VERSION=v0.8.0 scripts/package-release.sh
 #
 # Outputs to dist/release-<version>/:
-#   *.tar.gz                 Linux amd64/arm64 offline installer bundles
+#   *.tar.gz                 Linux amd64/arm64 offline installer bundles (with Folio theme)
 #   raw/mote-<os>-<arch>     standalone binaries for every release platform
-#   <theme>-<version>.zip    installable packages for local themes/
+#   folio.zip                official Mote Folio theme package
 #   SHA256SUMS
+#
+# The official theme is fetched from usxs/mote-theme-folio's latest release.
+# Set MOTE_THEME_VERSION to pin a tag, or MOTE_THEME_ZIP=/path/folio.zip to use
+# a local package (useful offline).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -31,6 +35,8 @@ LDFLAGS="-s -w \
 
 rm -rf "$OUT"
 mkdir -p "$RAW"
+THEME_STAGE="$(mktemp -d "${TMPDIR:-/tmp}/mote-themes.XXXXXX")"
+trap 'rm -rf "$THEME_STAGE"' EXIT
 
 build() {
   local goos=$1 goarch=$2 ext="" name
@@ -46,35 +52,20 @@ build() {
 }
 
 echo "==> Version ${VERSION} (${COMMIT})"
+echo "==> Fetch official theme"
+bash scripts/fetch-theme.sh --zip "${OUT}/folio.zip" --dest "$THEME_STAGE"
+
+THEME_DIRS=()
+for dir in "${THEME_STAGE}"/*/; do
+  [ -f "${dir}theme.json" ] || continue
+  THEME_DIRS+=("${dir%/}")
+done
+[ "${#THEME_DIRS[@]}" -gt 0 ] || { echo "No theme was fetched" >&2; exit 1; }
+
 echo "==> Build binaries"
 for target in linux/amd64 linux/arm64 darwin/arm64 darwin/amd64 windows/amd64; do
   build "${target%/*}" "${target#*/}"
 done
-
-THEME_DIRS=()
-if [ -d themes ]; then
-  for dir in themes/*/; do
-    [ -f "${dir}theme.json" ] || continue
-    THEME_DIRS+=("${dir%/}")
-  done
-fi
-
-if [ "${#THEME_DIRS[@]}" -gt 0 ]; then
-  echo "==> Build local theme packages"
-  for dir in "${THEME_DIRS[@]}"; do
-    theme_id="$(basename "$dir")"
-    theme_version="$(sed -n 's/^[[:space:]]*"version":[[:space:]]*"\([^"]*\)".*/\1/p' "${dir}/theme.json" | head -n 1)"
-    theme_version="${theme_version:-dev}"
-    theme_zip="${OUT}/${theme_id}-${theme_version}.zip"
-    (
-      cd "$dir"
-      zip -q -r "$theme_zip" . -x '*.DS_Store'
-    )
-    printf '  %-40s ok\n' "$(basename "$theme_zip")"
-  done
-else
-  echo "==> No local themes found; skipping theme packages"
-fi
 
 echo "==> Build offline Linux installer bundles"
 for arch in amd64 arm64; do
@@ -83,12 +74,10 @@ for arch in amd64 arm64; do
   mkdir -p "$dir"
   cp "${RAW}/mote-linux-${arch}" "${dir}/mote-linux-${arch}"
   cp scripts/install.sh "${dir}/install.sh"
-  if [ "${#THEME_DIRS[@]}" -gt 0 ]; then
-    mkdir -p "${dir}/themes"
-    for theme in "${THEME_DIRS[@]}"; do
-      cp -R "$theme" "${dir}/themes/"
-    done
-  fi
+  mkdir -p "${dir}/themes"
+  for theme in "${THEME_DIRS[@]}"; do
+    cp -R "$theme" "${dir}/themes/"
+  done
   {
     cat <<EOF
 Mote ${VERSION} (linux/${arch})
@@ -101,11 +90,7 @@ Mote ${VERSION} (linux/${arch})
 安装脚本会优先使用同目录的 mote-linux-${arch}。默认安装到 /opt/mote，
 数据在 /var/lib/mote。安装完成后访问 http://<服务器地址>:8787/ 并完成初始化。
 EOF
-    if [ "${#THEME_DIRS[@]}" -gt 0 ]; then
-      echo "包内的 themes/ 目录会在首次安装时复制到主题目录，不会覆盖已有主题。"
-    else
-      echo "此离线包不包含外部主题，可在后台「系统 → 主题管理」上传安装。"
-    fi
+    echo "包内的 themes/ 目录会在首次安装时复制到主题目录，不会覆盖已有主题。"
   } > "${dir}/INSTALL.txt"
   tar -C "$OUT" -czf "${OUT}/${name}.tar.gz" "$name"
   rm -rf "$dir"
@@ -115,10 +100,7 @@ done
 echo "==> Write checksums"
 (
   cd "$OUT"
-  checksum_files=(raw/* ./*.tar.gz)
-  for file in ./*.zip; do
-    [ -e "$file" ] && checksum_files+=("$file")
-  done
+  checksum_files=(raw/* ./*.tar.gz ./*.zip)
   if command -v sha256sum >/dev/null 2>&1; then
     sha256sum "${checksum_files[@]}" > SHA256SUMS
   else

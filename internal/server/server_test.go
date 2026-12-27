@@ -6,6 +6,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -48,10 +50,113 @@ func newTestServerAt(t *testing.T, adminPath string) *server.Server {
 	return newTestServerWithDemo(t, adminPath, false)
 }
 
+const testThemeIndexHTML = `<!doctype html>
+<html lang="zh-CN" data-seo-lang>
+<head>
+  <meta charset="utf-8">
+  <!--seo:start-->
+  <title>博客</title>
+  <!--seo:end-->
+  <link rel="stylesheet" href="/assets/style.css">
+</head>
+<body>
+<header>
+  <a class="brand" href="/">
+    <span class="brand-logo" id="brand-logo"{{MOTE_BRAND_LOGO_ATTR}}>
+      <img id="brand-logo-img" src="{{MOTE_BRAND_LOGO_URL}}" alt="{{MOTE_SITE_TITLE}}" width="36" height="36">
+    </span>
+    <span class="brand-mark" id="brand-mark" aria-hidden="true"{{MOTE_BRAND_MARK_ATTR}}>{{MOTE_SITE_MARK}}</span>
+    <span class="brand-name" id="brand-name">{{MOTE_SITE_TITLE}}</span>
+    <span class="brand-tagline" id="brand-tagline">{{MOTE_SITE_DESCRIPTION}}</span>
+  </a>
+</header>
+<main id="main"></main>
+<footer>
+  <span class="footer-logo" id="footer-logo"{{MOTE_BRAND_LOGO_ATTR}}>
+    <img id="footer-logo-img" src="{{MOTE_BRAND_LOGO_URL}}" alt="" width="30" height="30">
+  </span>
+  <span class="footer-mark" id="footer-mark" aria-hidden="true"{{MOTE_BRAND_MARK_ATTR}}>{{MOTE_SITE_MARK}}</span>
+  <span id="footer-name">{{MOTE_SITE_TITLE}}</span>
+  <p class="footer-desc" id="footer-desc">{{MOTE_SITE_DESCRIPTION}}</p>
+  <section class="footer-newsletter" id="footer-newsletter"{{MOTE_NEWSLETTER_FORM_ATTR}}></section>
+</footer>
+<script src="/assets/app.js"></script>
+</body>
+</html>`
+
+const testThemeErrorHTML = `<!doctype html>
+<html lang="zh-CN" data-seo-lang>
+<head>
+  <!--seo:start--><title>fallback</title><!--seo:end-->
+</head>
+<body>
+<header>
+  <span class="brand-logo" id="brand-logo"{{MOTE_BRAND_LOGO_ATTR}}>
+    <img id="brand-logo-img" src="{{MOTE_BRAND_LOGO_URL}}" alt="{{MOTE_SITE_TITLE}}">
+  </span>
+  <span class="brand-mark" id="brand-mark" aria-hidden="true"{{MOTE_BRAND_MARK_ATTR}}>{{MOTE_SITE_MARK}}</span>
+</header>
+<main id="main">
+  <a class="state-brand" href="/">
+    <img class="state-brand-logo" src="{{MOTE_BRAND_LOGO_URL}}" alt=""{{MOTE_BRAND_LOGO_ATTR}}>
+    <span class="state-brand-mark" aria-hidden="true"{{MOTE_BRAND_MARK_ATTR}}>{{MOTE_SITE_MARK}}</span>
+  </a>
+  <p>HTTP {{MOTE_ERROR_CODE}} {{MOTE_ERROR_TITLE}} {{MOTE_ERROR_MESSAGE}}</p>
+</main>
+</body>
+</html>`
+
+const testThemeHeroHTML = `<section class="home-hero" id="home-hero" aria-label="站点介绍">
+  <a class="home-hero-logo{{MOTE_HERO_LOGO_CLASS}}" href="#home-posts" aria-label="查看文章列表">{{MOTE_HERO_LOGO_CONTENT}}</a>
+  <h1 class="home-hero-title">{{MOTE_SITE_TITLE}}</h1>
+  <p class="home-hero-tagline"{{MOTE_SITE_DESCRIPTION_ATTR}}>{{MOTE_SITE_DESCRIPTION}}</p>
+  <a class="home-hero-scroll" href="#home-posts">向下滚动阅读</a>
+</section>`
+
+const testThemeMetadata = `{
+  "id": "folio",
+  "name": "Mote Folio",
+  "version": "1.0.0",
+  "author": "Mote Test",
+  "repository": "usxs/mote-theme-folio",
+  "release_asset": "folio.zip",
+  "hero": {"template": "hero.html", "setting": "hero_enabled"},
+  "settings": [{
+    "key": "hero",
+    "label": "Hero",
+    "fields": [{
+      "key": "hero_enabled", "label": "Enable hero", "type": "boolean", "default": true
+    }]
+  }]
+}`
+
+func seedTestTheme(t *testing.T, themesDir string) {
+	t.Helper()
+	dir := filepath.Join(themesDir, "folio")
+	if err := os.MkdirAll(filepath.Join(dir, "assets"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]string{
+		"theme.json":       testThemeMetadata,
+		"index.html":       testThemeIndexHTML,
+		"error.html":       testThemeErrorHTML,
+		"hero.html":        testThemeHeroHTML,
+		"assets/app.js":    "console.log(1)",
+		"assets/style.css": "body{}",
+	}
+	for name, data := range files {
+		if err := os.WriteFile(filepath.Join(dir, filepath.FromSlash(name)), []byte(data), 0o644); err != nil {
+			t.Fatalf("write fixture theme %s: %v", name, err)
+		}
+	}
+}
+
 func newTestServerWithDemo(t *testing.T, adminPath string, demo bool) *server.Server {
 	t.Helper()
 	t.Setenv("MOTE_DATA_DIR", t.TempDir())
-	t.Setenv("MOTE_THEMES_DIR", t.TempDir())
+	themesDir := t.TempDir()
+	seedTestTheme(t, themesDir)
+	t.Setenv("MOTE_THEMES_DIR", themesDir)
 	t.Setenv("MOTE_LISTEN", "127.0.0.1:0")
 	t.Setenv("MOTE_ADMIN_PATH", adminPath)
 	if demo {
@@ -71,19 +176,7 @@ func newTestServerWithDemo(t *testing.T, adminPath string, demo bool) *server.Se
 		"assets/admin.css": &fstest.MapFile{Data: []byte("body{}"), Mode: 0o444},
 		"assets/admin.js":  &fstest.MapFile{Data: []byte("console.log('admin')"), Mode: 0o444},
 	}
-	frontFS := fstest.MapFS{
-		"index.html": &fstest.MapFile{Data: []byte(`<!doctype html>
-<html lang="zh-CN" data-seo-lang>
-<head>
-  <!--seo:start-->
-  <title>博客</title>
-  <!--seo:end-->
-</head>
-<body><span id="brand-name">{{MOTE_SITE_TITLE}}</span><main id="main"></main></body>
-</html>`), Mode: 0o444},
-		"assets/app.js": &fstest.MapFile{Data: []byte("console.log(1)"), Mode: 0o444},
-	}
-	srv, err := server.New(server.Options{Config: cfg, AdminFS: adminFS, FrontendFS: frontFS})
+	srv, err := server.New(server.Options{Config: cfg, AdminFS: adminFS})
 	if err != nil {
 		t.Fatalf("server: %v", err)
 	}

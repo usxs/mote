@@ -4,9 +4,27 @@ All notable changes to Mote are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project aims
 to use [Semantic Versioning](https://semver.org/).
 
-The latest release is **v1.0.8**. An English mirror is maintained in
+The latest release is **v1.0.9**. An English mirror is maintained in
 [CHANGELOG.en.md](CHANGELOG.en.md); both files are used to build bilingual
 GitHub Release notes.
+
+## [1.0.9] - 2026-12-27
+
+### Changed
+
+- 内置默认主题拆分为独立仓库 Mote Folio（`usxs/mote-theme-folio`），后端不再内嵌 `frontend/` 静态文件；所有主题统一从主题目录加载，`active_theme` 失效或仍为 `default` 时自动回退到 `folio` 或首个可用主题，没有可用主题时公开页面返回 503 引导安装，后台仍可管理。
+- 首页 Hero 改为主题能力声明：主题在 `theme.json` 的 `hero` 中指定模板与布尔开关，后端按主题设置通用 SSR 注入 `hero.html`（Mote Folio 使用 `theme.folio.hero_enabled`）；站点级设置（页脚、备案、分页、默认封面等）保留在后台「站点设置」，主题设置只展示当前主题 schema。
+- 后台主题管理支持官方主题一键更新（读取 `theme.json` 的 `repository` / `release_asset` 拉取 GitHub 最新 Release 并原地替换，保留主题设置）与上传 zip 覆盖更新；当前启用主题禁止删除，必须先切换再删除，删除后不再自动回退到内置主题。
+- 新增 `scripts/fetch-theme.sh` 下载并安全校验官方主题包（拒绝路径穿越、符号链接、异常体积与压缩比），安装脚本、离线包、Docker 镜像与重试发布流程统一预置/校验最新 `folio.zip`；Docker 首次启动将镜像内置主题播种到 `/themes` 卷且不覆盖已有主题。
+- 主题 HTML 使用 `{{MOTE_ASSET_VERSION}}` 占位符引用后端 `fonts.css`，避免后端字体升级被主题缓存冻结；更新后台文案与中英文词典、OpenAPI、主题开发/前端/部署/配置文档与官网；静态资源查询串提升到 `1.0.9`。
+
+### Removed
+
+- 移除后端内嵌默认主题 `frontend/`、`FrontendFS` / `FrontendBuiltin` 配置及相关内嵌资源测试。
+
+### Fixed
+
+- 修复 Mote Folio 文章标签之间紧贴、缺少间距的问题。
 
 ## [1.0.8] - 2026-12-25
 

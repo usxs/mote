@@ -95,7 +95,7 @@ mote admin set-password --data-dir ./data --stdin
 
 ## 前端可以完全自定义吗
 
-可以。前端只是静态文件，调用同源 `/api/v1`。用官方模板改，或让 AI 按 `/api/v1/ai-prompt.md` 生成一套，替换仓库的 `frontend/` 后重新构建二进制；后端无需改动。站点域名在后台设置，不需要改前端代码。
+可以。前端主题是独立于后端的静态文件目录，调用同源 `/api/v1`，放在主题目录后由后台热切换即可，无需重新构建或升级后端。官方主题 **Mote Folio** 在 [usxs/mote-theme-folio](https://github.com/usxs/mote-theme-folio) 单独维护；也可以直接修改官方主题或让 AI 按 `/api/v1/ai-prompt.md` 生成一套，打包 `.zip` 后在后台 **系统 → 主题管理** 安装或更新。站点域名、分页和页脚等站点级设置在后台维护，不需要改前端代码。
 
 ## 数据目录可以放在网络盘吗
 

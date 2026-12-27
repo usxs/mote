@@ -137,10 +137,6 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("admin assets: %w", err)
 	}
-	frontendFS, err := fs.Sub(mote.Frontend, "frontend")
-	if err != nil {
-		return fmt.Errorf("frontend assets: %w", err)
-	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -154,7 +150,6 @@ func run() error {
 		Config:        cfg,
 		Store:         st,
 		AdminFS:       adminFS,
-		FrontendFS:    frontendFS,
 		OpenAPI:       mote.OpenAPI,
 		Updater:       updater,
 		SetupToken:    os.Getenv("MOTE_SETUP_TOKEN"),

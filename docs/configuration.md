@@ -113,7 +113,7 @@ user:password@tcp(127.0.0.1:3306)/mote?charset=utf8mb4&parseTime=false&loc=Local
 | `site.timezone` | IANA 时区，默认 `Asia/Shanghai` |
 | `site.seo` | SEO 设置（JSON），见下文「SEO 设置」 |
 | `site.recycle_retention_days` | 回收站自动清理保留天数，默认 `30`；`0` 表示不自动清理；有效范围 0–3650 |
-| `site.newsletter_form_enabled` | 是否在默认主题页脚显示 Newsletter 订阅表单，默认 `false`（关闭）；同时需开启 `newsletter` 模块 |
+| `site.newsletter_form_enabled` | 是否在官方主题页脚显示 Newsletter 订阅表单，默认 `false`（关闭）；同时需开启 `newsletter` 模块 |
 
 模块管理开关保存在 `modules.<id>` 设置中：
 

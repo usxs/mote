@@ -693,7 +693,6 @@ type systemInfo struct {
 	Database         string `json:"database"`
 	DatabaseSummary  any    `json:"database_summary"`
 	DataDir          string `json:"data_dir"`
-	FrontendBuiltin  bool   `json:"frontend_builtin"`
 	Repo             string `json:"repo"`
 	UpdateEnabled    bool   `json:"update_enabled"`
 	RestorePending   bool   `json:"restore_pending"`
@@ -712,7 +711,6 @@ func (s *Server) systemInfo() systemInfo {
 		Database:        cfg.Database.Driver,
 		DatabaseSummary: cfg.DBSummary(),
 		DataDir:         cfg.DataDir,
-		FrontendBuiltin: s.frontend != nil,
 		Repo:            "https://github.com/usxs/mote",
 		UpdateEnabled:   s.updater.Enabled(),
 		ServerTime:      time.Now().Unix(),

@@ -385,7 +385,7 @@ func TestShellBrandingIsServerRendered(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("home status = %d", code)
 	}
-	if !strings.Contains(string(body), `<span id="brand-name">Mote Test</span>`) {
+	if !strings.Contains(string(body), `id="brand-name">Mote Test</span>`) {
 		t.Fatalf("shell branding was not injected: %s", body)
 	}
 }

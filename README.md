@@ -73,7 +73,7 @@ Mote 是一个单二进制、零构建前端的内容系统。后端使用 Go，
 ### 模块、主题与友链
 
 - **内置模块开关**：友链、探针、站点监测、数据统计默认开启，可在 **后台 → 系统 → 模块管理** 单独关闭。关闭后侧边栏与前台导航入口同步隐藏，相关页面和 API 返回 404；站点监测的后台调度器会取消并等待退出，重新开启时自动恢复，不会空转。
-- **可换主题**：内置默认主题始终作为兜底；放在 `themes/<theme-id>/` 的外部主题会被自动识别。后台 **系统 → 主题管理** 在同一页支持热切换、上传 `.zip` 安装、删除外部主题以及配置当前主题的设置，切换无需重启。主题可在 `theme.json` 中声明设置表单，由该页面自动渲染。
+- **可换主题**：前台主题不再内嵌在后端仓库，默认预置官方主题 **Mote Folio**（独立仓库 [usxs/mote-theme-folio](https://github.com/usxs/mote-theme-folio)，前端发版无需升级后端）。放在 `themes/<theme-id>/` 的主题会被自动识别。后台 **系统 → 主题管理** 支持热切换、上传 `.zip` 安装或更新、一键更新带 GitHub 仓库声明的官方主题、删除未启用主题以及配置当前主题的设置，切换无需重启。站点始终保留一个启用主题；分页、默认封面、页脚等站点级设置仍在后台站点设置中维护。
 - **友链系统**：前台 `/links` 展示已审核友链，提供带验证码/限流/蜜罐的申请表单；后台支持按状态筛选、通过、拒绝、编辑、排序和主动新增。公开接口只返回已通过数据且不包含站长邮箱。
 - **头像降级**：友链图标为空或加载失败时，自动显示与主题一致的首字色块，支持中英文和 Emoji。
 
@@ -141,17 +141,18 @@ docker run -d --name mote \
 
 打开 <http://localhost:8787/>，首次访问会跳转到固定初始化入口 <http://localhost:8787/setup>。`ghcr.io/usxs/mote` 同时提供 `linux/amd64` 与 `linux/arm64` 镜像，并按版本、`latest` 与 `sha-*` 打标签。
 
-容器内 `/usr/local/bin` 只读，外部主题默认写入 `/data/themes`；也可以显式挂载并设置 `MOTE_THEMES_DIR`：
+镜像内置官方主题 Mote Folio，容器启动时会把预置主题复制到 `/themes`（不覆盖已有主题）。建议同时挂载独立的主题卷 `/themes`，以便保留后台更新的主题文件和自行上传的主题：
 
 ```bash
 docker run -d --name mote \
   -p 8787:8787 \
   -v mote-data:/data \
   -v mote-themes:/themes \
-  -e MOTE_THEMES_DIR=/themes \
   -e TZ=Asia/Shanghai \
   ghcr.io/usxs/mote:latest
 ```
+
+`MOTE_THEMES_DIR` 默认为 `/themes`，也可显式传入其他容器内路径。主题目录与站点数据分开备份。
 
 也可以使用仓库内的 Compose 配置：
 
@@ -173,7 +174,7 @@ curl -fsSL https://raw.githubusercontent.com/usxs/mote/main/scripts/install.sh -
 
 如果 `raw.githubusercontent.com` 无法访问，可在地址前加加速节点前缀，例如 `https://ghproxy.net/https://raw.githubusercontent.com/usxs/mote/main/scripts/install.sh`。
 
-本地可用 `scripts/package-release.sh` 生成离线安装包。`install.sh` 会优先使用同目录的二进制，并在首次安装时把包内 `themes/` 复制到主题目录，不覆盖已有主题。
+脚本安装时会把最新官方主题 `folio.zip` 预置到主题目录（可用 `MOTE_THEME_REPO`、`MOTE_THEME_VERSION`、`MOTE_THEME_ASSET` 覆盖）；下载失败不会阻断后端安装，可稍后在后台手动上传或点击更新。本地可用 `scripts/package-release.sh` 生成离线安装包：会自动拉取官方主题并携带 `themes/`，`install.sh` 优先使用同目录的二进制，首次安装时复制包内主题且不覆盖已有主题。
 
 ### 下载二进制
 
@@ -234,7 +235,7 @@ make run          # 开发模式运行，数据写入 ./data
 | `MOTE_UPDATE_TOKEN` | 空 | 可选的 GitHub Token，提高 API 限额 |
 | `MOTE_SETUP_TOKEN` | 空 | 可选的初始化向导访问令牌 |
 | `MOTE_DEMO` | `0` | 设为 `1` 开启演示模式：限制站点结构、菜单/主题、账号安全等高风险写操作，上传上限 10MB；内容编辑和评论仍可用，详见 [演示站](docs/demo.md) |
-| `MOTE_THEMES_DIR` | 见下文 | 外部主题目录；未设置时优先使用程序同级的 `themes/`，不可写则回退到数据目录下的 `themes/` |
+| `MOTE_THEMES_DIR` | 见下文 | 主题目录；未设置时优先使用程序同级的 `themes/`，不可写则回退到数据目录下的 `themes/` |
 | `MOTE_TRUSTED_PROXIES` | 空 | 可信反代 IP / CIDR（逗号或空格分隔）；仅这些来源的 `X-Forwarded-For` / `X-Real-IP` 会被采信，默认不信任转发头 |
 | `TZ` | 系统时区 | 站点时区，影响发布时间和瞬间日期分组 |
 
@@ -288,7 +289,7 @@ make run          # 开发模式运行，数据写入 ./data
 
 ### 主题目录与规范
 
-Mote 始终内置一套默认主题作为兜底。外部主题按以下顺序查找：
+Mote 后端不再内置前台页面，所有主题都是主题目录中的独立文件夹。官方默认主题 **Mote Folio** 在单独仓库 [usxs/mote-theme-folio](https://github.com/usxs/mote-theme-folio) 维护与发版；发布安装包、Docker 镜像和安装脚本时会把最新 `folio.zip` 预置到主题目录，后端与主题可分别升级。主题按以下顺序查找：
 
 1. 环境变量 `MOTE_THEMES_DIR` 指定的目录；
 2. 程序同级的 `themes/`（存在或可创建时）；
@@ -301,6 +302,7 @@ themes/
 └── paper/
     ├── theme.json
     ├── index.html
+    ├── hero.html        # 可选：首页 Hero 模板
     ├── error.html       # 可选：独立错误页
     ├── preview.png
     └── assets/
@@ -317,24 +319,28 @@ themes/
   "version": "1.0.0",
   "author": "your-name",
   "description": "一个米色纸张质感的极简主题",
-  "preview": "preview.png"
+  "preview": "preview.png",
+  "repository": "usxs/mote-theme-folio",
+  "release_asset": "folio.zip"
 }
 ```
 
 规则：
 
-- `id` 必须与目录名一致，只能包含小写字母、数字、点、下划线和短横线，且不能是 `default`。
+- `id` 必须与目录名一致，只能包含小写字母、数字、点、下划线和短横线。
 - 根目录必须包含 `theme.json` 和 `index.html`；`name` 为空时显示 ID，`version` 为空时视为 `1.0.0`。
 - 公开站点是服务端渲染的 MPA：主题是 HTML/CSS/JS 外壳，Mote 把完整页面 HTML 注入 `<main id="main">`。
 - `index.html` 必须包含 `<main id="main">` 和 `<!--seo:start-->...<!--seo:end-->`；标题、description、canonical、OG 和正文都由服务端生成。
 - 主题 JS 只做主题切换、菜单、评论、灯箱等增强；不要 fetch 页面数据、替换 `#main` 或用 JS 设置 title/meta。
 - 可选 `error.html` 用于 401/404/500/503 等错误页；Mote 返回真实状态码和 `X-Robots-Tag: noindex`。
+- 可选 `hero` 声明首页 Hero 模板与开关设置项；后端按通用占位符渲染，没有该声明或关闭开关时不输出 Hero。
 - `/assets/config.js` 由后端按当前站点动态生成；主题可以引入它读取站点名称、版本和超时配置。
-- 外部主题的静态资源使用 `no-cache`，切换主题或更新文件后刷新即可生效；默认主题继续使用长缓存。
+- 主题静态资源使用 `no-cache`，切换主题或更新文件后刷新即可生效。
+- 当前启用主题按 `active_theme` 设置解析；未设置、主题缺失或损坏时，优先回退到 `folio`，否则回退到按 ID 排序的首个可用主题，且不会改写已保存的选择。没有任何可用主题时，公开页面返回 503 并提示到后台安装或启用主题；后台仍可正常操作。
 
-完整的主题开发指南（目录规范、`theme.json`、设置 schema、SSR/SEO 注入、错误页契约和公开 API）：[docs/theme-development.md](docs/theme-development.md)。
+完整的主题开发指南（目录规范、`theme.json`、设置 schema、Hero、SSR/SEO 注入、错误页契约和公开 API）：[docs/theme-development.md](docs/theme-development.md)。
 
-在 **后台 → 系统 → 主题管理** 中可以查看、激活和删除外部主题，也可以上传 `.zip` 安装。上传包可以是主题根目录，或只包含一个主题目录的外层目录。安装会校验 Zip Slip 路径穿越、绝对路径、符号链接、文件数量和解压体积；默认限制为压缩包 30MB、单文件 10MB、解压总量 80MB、最多 1000 个文件。删除当前激活主题后自动回退到内置默认主题。
+在 **后台 → 系统 → 主题管理** 中可以查看、激活、上传 `.zip` 安装或更新主题、删除未启用主题。上传包可以是主题根目录，或只包含一个主题目录的外层目录；同 ID 的包会原子替换现有主题（包括当前启用主题），`theme.<id>.*` 中的设置不会丢失。安装会校验 Zip Slip 路径穿越、绝对路径、符号链接、文件数量和解压体积；默认限制为压缩包 30MB、单文件 10MB、解压总量 80MB、最多 1000 个文件。声明了 `repository`（GitHub `owner/repo`）的主题会显示“检查更新”，后端读取最新 Release 中由 `release_asset`（默认 `<id>.zip`）指定的资产并替换主题目录；没有声明仓库或更新失败时可手动上传 zip。当前启用的主题不能直接删除（需先启用其他主题），站点必须至少保留一个启用主题。
 
 ### 主题设置
 
@@ -394,10 +400,10 @@ themes/
 
 - 每个主题最多 20 个分组、160 个字段；字段 `key` 只能使用小写字母、数字和下划线，且以字母开头。
 分组和字段的 `label` 会直接显示在后台。
-- 外部主题的值保存在设置表的 `theme.<theme-id>.<field-key>`，由后端按 schema 校验；主题升级后失效的旧值会回退到字段默认值。
+- 主题设置的值保存在设置表的 `theme.<theme-id>.<field-key>`，由后端按 schema 校验；主题升级后失效的旧值会回退到字段默认值。
 - `GET /api/v1/theme` 返回当前主题信息和带值的设置分组，主题前端可在启动时读取并缓存到本地。
-- `GET/PUT /api/admin/theme-settings` 供后台读写；PUT 请求体为 `{"theme_id":"...","values":{...}}`，只能保存当前激活主题，切换后提交旧主题会返回 409。
-- 内置默认主题的设置也使用同一页面：列表与分页、文章封面、页脚三项会映射回原有的 `site.*` 设置，保存后既有设置接口和前台读取逻辑保持兼容。
+- `GET/PUT /api/admin/theme-settings` 供后台读写；PUT 请求体为 `{"theme_id":"...","values":{...}}`，只能保存当前激活主题，切换后提交旧主题会返回 409。没有任何可用主题时返回 `404 theme_not_found`。
+- 站点级设置不归主题所有：每页文章数、默认封面、页脚版权与备案信息等在后台 **设置 → 系统设置** 中维护，保存在 `site.*`。官方主题的 Hero 开关保存在 `theme.folio.hero_enabled`；旧站点未保存该值时沿用原 `site.hero_enabled`。
 
 ## 通知模板与双语界面
 
@@ -450,10 +456,10 @@ data/
 ├── config.json     # 初始化状态、数据库、管理员入口与退役入口
 ├── mote.db         # SQLite（MySQL 模式下不存在）
 ├── uploads/        # 媒体文件（所有分组平铺保存），映射到 /media/<文件名>
-└── themes/         # 外部主题回退目录（未使用 MOTE_THEMES_DIR 或程序同级目录时）
+└── themes/         # 主题回退目录（未使用 MOTE_THEMES_DIR 或程序同级目录时）
 ```
 
-外部主题不一定在数据目录内：如果使用了 `MOTE_THEMES_DIR` 或程序同级的 `themes/`，请把主题目录一起纳入备份。模块开关、当前激活主题等配置保存在数据库中。
+主题目录不一定在数据目录内：如果使用了 `MOTE_THEMES_DIR` 或程序同级的 `themes/`，请把主题目录一起纳入备份。模块开关、当前激活主题和主题设置保存在数据库中。
 
 后台 **设置 → 系统 → 备份与恢复** 可以直接下载完整备份（`manifest.json`、当前数据库快照和 `uploads/`），也可以上传备份包，重启服务后自动恢复。恢复包不包含 `config.json`、主题目录和二进制，因此不会覆盖监听地址、数据库连接和管理员入口；数据库驱动需与当前实例一致。应用恢复前的数据会保留在数据目录的 `.pre-restore-*` 文件夹中。
 
@@ -504,7 +510,8 @@ data/
    - 要求中英文 CHANGELOG 中都存在对应小节；
    - 运行 `go vet` 和完整测试；
    - 构建 Linux/macOS/Windows 二进制；
-   - 构建并推送 `linux/amd64`、`linux/arm64` 的 `ghcr.io/usxs/mote` 镜像；
+   - 从 `usxs/mote-theme-folio` 拉取最新官方主题包 `folio.zip` 并上传为 Release 资产；
+   - 构建并推送 `linux/amd64`、`linux/arm64` 的 `ghcr.io/usxs/mote` 镜像（镜像内预置官方主题）；
    - 用中英文 CHANGELOG 生成对照版 Release Notes 并创建 GitHub Release；Release Notes 自动附带对应版本的 `docker pull` 命令。`main` 分支和手动触发的镜像构建仍由 `docker-publish` 工作流负责。
 
 测试、构建或说明缺失时不会发布。发布前请确认 tag 指向正确的 `main` 提交。
@@ -518,7 +525,7 @@ make build          # ./bin/mote
 make docker         # 构建镜像
 ```
 
-前端与后台没有 Node 构建步骤。修改默认主题 `frontend/` 或后台 `internal/adminui/static/` 后重新编译；只调整站点外观时，可直接在 `themes/` 中开发外部主题并在后台热切换，无需重新编译。新增 Go 代码后请运行 `go test ./...`；修改原生 JS 可用 `node --check` 做语法检查。
+前端与后台没有 Node 构建步骤。后台代码在 `internal/adminui/static/`，修改后重新编译；站点外观由主题仓库或 `themes/` 中的独立主题提供，使用 `scripts/fetch-theme.sh` 可拉取官方主题到本地主题目录，在后台热切换后无需重新编译后端。新增 Go 代码后请运行 `go test ./...`；修改原生 JS 可用 `node --check` 做语法检查。
 
 ## 项目结构
 
@@ -527,14 +534,13 @@ cmd/mote/               入口与启动参数
 internal/config/        配置读写、初始化状态、管理员入口校验
 internal/store/         SQLite/MySQL 数据层、迁移与 CRUD
 internal/server/        HTTP API、模块开关、主题切换、调度器、RSS、向导与入口路由
-internal/theme/         外部主题发现、Zip 安装校验与安全路径检查
+internal/theme/         主题发现、Zip 安装/更新校验与安全路径检查
 internal/notify/        SMTP、Bark 与通知模板渲染
 internal/i18n/          内嵌英文语言包与语言环境检测
 internal/adminui/       内嵌管理后台（零构建）
 internal/markdown/      Markdown 渲染
 internal/update/        GitHub Release 更新检查
-frontend/               内置默认主题（零构建，后端嵌入托管）
-themes/                 可选的外部主题目录（运行时读取，不参与编译）
+themes/                 主题目录（运行时读取，不参与编译；官方主题由脚本/镜像预置）
 api/openapi.yaml        OpenAPI 3.1 契约
 docs/                   文档与演示截图
 scripts/                部署、发布与 Release Notes 工具
@@ -546,7 +552,7 @@ scripts/                部署、发布与 Release Notes 工具
 - `GET /api/v1/ai-prompt` / `.md`：可直接交给 AI 的前端实现提示词，包含页面与接口约定。
 - 管理端使用 `/api/admin/*`，认证使用 `/api/auth/*`；统一 `{ok,data,meta}` 信封和稳定错误码。
 - 公开页面由服务端渲染，API 主要用于评论、搜索建议和外部客户端，不参与首屏正文。
-- 默认主题内嵌在二进制中；需要自定义外观时，优先通过 `themes/` 外部主题热切换，无需重新编译。若仍要替换默认主题源码，修改 `frontend/` 后重新构建即可，后端接口不需要改动。
+- 主题不再内嵌在二进制中。官方主题源码在 [usxs/mote-theme-folio](https://github.com/usxs/mote-theme-folio) 单独维护；也可在 `themes/` 中放置或上传自定义主题，热切换与更新均无需重新编译后端。
 
 ## 贡献与问题反馈
 

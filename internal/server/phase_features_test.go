@@ -337,8 +337,15 @@ func TestThemeHotSwitch(t *testing.T) {
 	}
 
 	code, resp, _ = c.call(http.MethodDelete, "/api/admin/themes/hot", "http://blog.example.com", nil)
+	if code != http.StatusConflict || resp.Error == nil || resp.Error.Code != "theme_active" {
+		t.Fatalf("delete active theme: %d %+v", code, resp.Error)
+	}
+	if code, resp, _ := c.call(http.MethodPost, "/api/admin/themes/folio/activate", "http://blog.example.com", nil); code != http.StatusOK || !resp.OK {
+		t.Fatalf("activate folio: %d %+v", code, resp.Error)
+	}
+	code, resp, _ = c.call(http.MethodDelete, "/api/admin/themes/hot", "http://blog.example.com", nil)
 	if code != http.StatusOK || !resp.OK {
-		t.Fatalf("delete theme: %d %+v", code, resp.Error)
+		t.Fatalf("delete inactive theme: %d %+v", code, resp.Error)
 	}
 	code, _, body = c.call(http.MethodGet, "/", "", nil)
 	if code != http.StatusOK || strings.Contains(string(body), "HOT-THEME-MARKER") {

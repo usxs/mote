@@ -21,6 +21,9 @@
 #   MOTE_USER=mote
 #   MOTE_PORT=8787
 #   MOTE_PROXIES="https://ghproxy.net/ https://gh-proxy.com/"
+#   MOTE_THEME_REPO=usxs/mote-theme-folio
+#   MOTE_THEME_VERSION=latest
+#   MOTE_THEME_ASSET=folio.zip
 #
 set -Eeuo pipefail
 
@@ -37,6 +40,9 @@ MOTE_COMMAND="${MOTE_COMMAND:-/usr/local/bin/mote}"
 THEMES_DIR="${INSTALL_DIR}/themes"
 SERVICE_FILE="/etc/systemd/system/${SERVICE}.service"
 VERSION="${MOTE_VERSION:-latest}"
+THEME_REPO="${MOTE_THEME_REPO:-usxs/mote-theme-folio}"
+THEME_VERSION="${MOTE_THEME_VERSION:-latest}"
+THEME_ASSET="${MOTE_THEME_ASSET:-folio.zip}"
 EXPECTED_SHA256="${MOTE_SHA256:-}"
 SCRIPT_DIR=""
 if [ -n "${BASH_SOURCE[0]:-}" ] && [ -f "${BASH_SOURCE[0]}" ]; then
@@ -89,6 +95,9 @@ Mote 安装脚本（Linux + systemd）
   MOTE_SHA256        可选，下载文件的 SHA-256，用于手工校验
   MOTE_LOCAL_BINARY  可选，使用本地二进制而不是从 GitHub 下载
   MOTE_THEMES_SOURCE 可选，安装时复制该目录下尚未安装的主题
+  MOTE_THEME_REPO    官方主题仓库，默认 usxs/mote-theme-folio
+  MOTE_THEME_VERSION 官方主题版本标签，默认 latest
+  MOTE_THEME_ASSET   官方主题 Release 资产名，默认 folio.zip
   MOTE_BACKUP_DIR    backup 命令的保存目录，默认 /root（不可写时用 /tmp）
   MOTE_COMMAND       快捷命令路径，默认 /usr/local/bin/mote
 EOF
@@ -117,6 +126,9 @@ need_root() {
       MOTE_SHA256="$EXPECTED_SHA256" \
       MOTE_LOCAL_BINARY="${MOTE_LOCAL_BINARY:-}" \
       MOTE_THEMES_SOURCE="${MOTE_THEMES_SOURCE:-}" \
+      MOTE_THEME_REPO="$THEME_REPO" \
+      MOTE_THEME_VERSION="$THEME_VERSION" \
+      MOTE_THEME_ASSET="$THEME_ASSET" \
       MOTE_BACKUP_DIR="${MOTE_BACKUP_DIR:-}" \
       MOTE_COMMAND="$MOTE_COMMAND" \
       bash "$0" "$@"
@@ -346,9 +358,174 @@ seed_bundled_themes() {
   done
 }
 
+download_theme_zip() {
+  local dest=$1 direct proxies proxy url
+  if [ "$THEME_VERSION" = "latest" ]; then
+    direct="https://github.com/${THEME_REPO}/releases/latest/download/${THEME_ASSET}"
+  else
+    local theme_version="$THEME_VERSION"
+    case "$theme_version" in
+      v*) ;;
+      *) theme_version="v${theme_version}" ;;
+    esac
+    direct="https://github.com/${THEME_REPO}/releases/download/${theme_version}/${THEME_ASSET}"
+  fi
+  if [ -n "${MOTE_PROXIES:-}" ]; then
+    read -r -a proxies <<< "$MOTE_PROXIES"
+  else
+    proxies=(
+      "https://ghproxy.net/"
+      "https://gh-proxy.com/"
+      "https://ghfast.top/"
+      "https://gh.llkk.cc/"
+    )
+  fi
+  local candidates=("$direct")
+  for proxy in "${proxies[@]}"; do
+    [ -n "$proxy" ] || continue
+    candidates+=("${proxy%/}/${direct}")
+  done
+  local index=0
+  for url in "${candidates[@]}"; do
+    if [ "$index" -gt 0 ]; then
+      warn "主题直连失败，尝试加速节点 ${index}/${#proxies[@]}: $url"
+    fi
+    rm -f "$dest"
+    if fetch_url "$url" "$dest" && [ -s "$dest" ]; then
+      return 0
+    fi
+    index=$((index + 1))
+  done
+  rm -f "$dest"
+  return 1
+}
+
+extract_theme_zip_safe() {
+  local zip=$1 extract_dir=$2
+  mkdir -p "$extract_dir"
+  if command -v python3 >/dev/null 2>&1; then
+    python3 - "$zip" "$extract_dir" <<'PY'
+import pathlib, sys, zipfile
+zip_path, out_dir = sys.argv[1], pathlib.Path(sys.argv[2])
+try:
+    zf = zipfile.ZipFile(zip_path)
+except Exception as exc:
+    print(f'invalid zip: {exc}', file=sys.stderr)
+    sys.exit(1)
+total = 0
+count = 0
+with zf:
+    for info in zf.infolist():
+        name = info.filename
+        if name.startswith('/') or '\\' in name or any(part == '..' for part in name.split('/')):
+            print(f'unsafe path in theme zip: {name}', file=sys.stderr)
+            sys.exit(1)
+        mode = (info.external_attr >> 16) & 0o170000
+        if mode == 0o120000:
+            print(f'symlink not allowed in theme zip: {name}', file=sys.stderr)
+            sys.exit(1)
+        if info.is_dir():
+            continue
+        count += 1
+        if count > 1000 or info.file_size > 10 << 20:
+            print('theme zip exceeds size or file limits', file=sys.stderr)
+            sys.exit(1)
+        total += info.file_size
+        if total > 80 << 20:
+            print('theme zip exceeds size limits', file=sys.stderr)
+            sys.exit(1)
+    zf.extractall(out_dir)
+PY
+    return $?
+  fi
+  command -v unzip >/dev/null 2>&1 || return 1
+  local listing entry_count total_uncompressed unsafe_entry
+  listing="$(unzip -Z1 "$zip")" || return 1
+  entry_count="$(printf '%s\n' "$listing" | sed '/^$/d' | wc -l | tr -d ' ')"
+  if [ "$entry_count" -eq 0 ] || [ "$entry_count" -gt 1000 ]; then
+    return 1
+  fi
+  if printf '%s\n' "$listing" | grep -Eq '(^/|(^|/)\.\.(/|$)|\\)|:'; then
+    return 1
+  fi
+  if ! unzip -Z -l "$zip" | awk '$1 ~ /^l/ { exit 2 } $1 ~ /^[-d]/ && ($4 + 0) > 10485760 { exit 3 }'; then
+    return 1
+  fi
+  total_uncompressed="$(unzip -Z -t "$zip" 2>/dev/null | sed -n 's/^[0-9][0-9]* files*, \([0-9][0-9]*\) bytes uncompressed.*/\1/p' | head -n 1)"
+  case "$total_uncompressed" in
+    ''|*[!0-9]*) return 1 ;;
+  esac
+  [ "$total_uncompressed" -le 83886080 ] || return 1
+  unzip -q "$zip" -d "$extract_dir" || return 1
+  unsafe_entry="$(find "$extract_dir" \( -type l -o \( ! -type f ! -type d \) \) -print -quit)"
+  [ -z "$unsafe_entry" ]
+}
+
+ensure_official_theme() {
+  if [ -f "${THEMES_DIR}/folio/theme.json" ] && [ "$THEME_REPO" = "usxs/mote-theme-folio" ]; then
+    return 0
+  fi
+  local tmpdir zip extract_dir root theme_id target
+  tmpdir="$(mktemp -d "${TMPDIR:-/tmp}/mote-theme.XXXXXX")"
+  zip="${tmpdir}/theme.zip"
+  extract_dir="${tmpdir}/extract"
+  info "获取官方主题 ${THEME_REPO} ${THEME_VERSION}/${THEME_ASSET} ..."
+  if ! download_theme_zip "$zip"; then
+    rm -rf "$tmpdir"
+    warn "官方主题下载失败；跳过主题预置。安装后可在后台「系统 → 主题管理」上传 ${THEME_ASSET}"
+    return 0
+  fi
+  if ! extract_theme_zip_safe "$zip" "$extract_dir"; then
+    rm -rf "$tmpdir"
+    warn "官方主题包校验或解压失败；跳过主题预置"
+    return 0
+  fi
+  local candidates=()
+  if [ -f "${extract_dir}/theme.json" ]; then
+    candidates=("$extract_dir")
+  else
+    local child
+    while IFS= read -r child; do
+      if [ -f "${child}/theme.json" ]; then
+        candidates+=("$child")
+      fi
+    done < <(find "$extract_dir" -mindepth 1 -maxdepth 1 -type d ! -name '__MACOSX')
+  fi
+  local root=""
+  if [ "${#candidates[@]}" -eq 1 ]; then
+    root="${candidates[0]}"
+  fi
+  if [ -z "$root" ] || [ ! -f "${root}/index.html" ]; then
+    rm -rf "$tmpdir"
+    warn "官方主题包缺少有效的 theme.json 或 index.html；跳过主题预置"
+    return 0
+  fi
+  if command -v python3 >/dev/null 2>&1; then
+    theme_id="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8")).get("id",""))' "${root}/theme.json" 2>/dev/null || true)"
+  fi
+  if [ -z "${theme_id:-}" ]; then
+    theme_id="$(sed -n 's/^[[:space:]]*"id":[[:space:]]*"\([^"]*\)".*/\1/p' "${root}/theme.json" | head -n 1)"
+  fi
+  if ! printf '%s' "$theme_id" | grep -Eq '^[a-z0-9][a-z0-9._-]{0,63}$' || [ "$theme_id" = "." ] || [ "$theme_id" = ".." ]; then
+    rm -rf "$tmpdir"
+    warn "官方主题包 theme.json 中的 id 无效；跳过主题预置"
+    return 0
+  fi
+  target="${THEMES_DIR}/${theme_id}"
+  if [ -e "$target" ]; then
+    rm -rf "$tmpdir"
+    return 0
+  fi
+  mkdir -p "$THEMES_DIR"
+  mv "$root" "$target"
+  rm -rf "$tmpdir"
+  ok "已预置官方主题 ${theme_id}"
+}
+
 write_service() {
   mkdir -p "$INSTALL_DIR" "$THEMES_DIR" "$DATA_DIR"
   seed_bundled_themes
+  ensure_official_theme
   chown -R "$RUN_USER:$RUN_GROUP" "$THEMES_DIR" "$DATA_DIR"
   chmod 0750 "$DATA_DIR" "$THEMES_DIR"
   cat > "$SERVICE_FILE" <<EOF

@@ -73,7 +73,7 @@ It is for people who want to keep writing for years without maintaining a fronte
 ### Modules, themes and links
 
 - **Built-in module switches**: links, probe, site monitoring and analytics are on by default and can be disabled individually in **Admin → System → Modules**. Disabling hides the sidebar and public navigation entries, and the related pages and APIs return 404. The monitoring scheduler cancels in-flight checks and waits for them to finish, then resumes automatically when re-enabled, so nothing is left running in the background.
-- **Swappable themes**: the built-in default theme is always the fallback; external themes in `themes/<theme-id>/` are discovered automatically. **System → Themes** supports live switching, `.zip` installation, deleting external themes and configuring the active theme's settings on one page, with no restart. A theme can declare a settings form in `theme.json`, which the page renders automatically.
+- **Swappable themes**: the public frontend is no longer embedded in the backend repository; the official default theme **Mote Folio** lives in its own repository ([usxs/mote-theme-folio](https://github.com/usxs/mote-theme-folio)) so frontend releases do not require a backend upgrade. Themes in `themes/<theme-id>/` are discovered automatically. **System → Themes** supports live switching, `.zip` install/update, one-click updates for official themes that declare a GitHub repository, deleting non-active themes and configuring the active theme's settings on one page, with no restart. At least one theme must stay enabled; site-level settings such as pagination, default cover and footer remain under site settings.
 - **Link directory**: the public `/links` page lists approved links and provides an application form with captcha, rate limiting and a honeypot. The admin can filter by status, approve, reject, edit, reorder and add links. Public APIs only return approved entries and never expose the owner's email.
 - **Avatar fallback**: when a link icon is empty or fails to load, Mote shows a themed letter avatar that supports Chinese, English and emoji.
 
@@ -140,17 +140,18 @@ docker run -d --name mote \
 
 Open <http://localhost:8787/>. The first visit redirects to the fixed setup entry at <http://localhost:8787/setup>. `ghcr.io/usxs/mote` publishes `linux/amd64` and `linux/arm64` images with version, `latest` and `sha-*` tags.
 
-Inside the container `/usr/local/bin` is read-only, so external themes default to `/data/themes`. You can also mount a dedicated theme volume and set `MOTE_THEMES_DIR`:
+The image ships with the official Mote Folio theme and seeds it into `/themes` on startup without overwriting existing themes. Mount a dedicated theme volume at `/themes` so admin-updated theme files and uploaded themes persist:
 
 ```bash
 docker run -d --name mote \
   -p 8787:8787 \
   -v mote-data:/data \
   -v mote-themes:/themes \
-  -e MOTE_THEMES_DIR=/themes \
   -e TZ=Asia/Shanghai \
   ghcr.io/usxs/mote:latest
 ```
+
+`MOTE_THEMES_DIR` defaults to `/themes` in the image; you can still set another container path explicitly. Back up the theme directory separately from site data.
 
 Or use the Compose file in this repository:
 
@@ -172,7 +173,7 @@ After installation, run `mote` to reopen the install and maintenance menu: insta
 
 If `raw.githubusercontent.com` is unreachable, prefix the URL with a proxy, for example `https://ghproxy.net/https://raw.githubusercontent.com/usxs/mote/main/scripts/install.sh`.
 
-Run `scripts/package-release.sh` locally to build offline packages. `install.sh` prefers a binary next to it and copies bundled `themes/` into the theme directory on first install without overwriting existing themes.
+The installer seeds the latest official theme `folio.zip` into the theme directory (override with `MOTE_THEME_REPO`, `MOTE_THEME_VERSION` and `MOTE_THEME_ASSET`). A download failure does not block the backend install; upload or update the theme later from the admin. Run `scripts/package-release.sh` locally to build offline packages: it fetches the official theme and bundles `themes/`, and `install.sh` prefers a binary next to it and copies bundled themes on first install without overwriting existing ones.
 
 ### Binary
 
@@ -233,7 +234,7 @@ Common environment variables:
 | `MOTE_UPDATE_TOKEN` | empty | Optional GitHub token for a higher API limit |
 | `MOTE_SETUP_TOKEN` | empty | Optional setup-wizard access token |
 | `MOTE_DEMO` | `0` | Set to `1` for demo mode: read-only writes, smaller uploads, locked menu/theme/security settings; see [Demo mode](docs/demo.md) |
-| `MOTE_THEMES_DIR` | see below | External theme directory; prefers `themes/` next to the binary, then falls back to the data directory when unwritable |
+| `MOTE_THEMES_DIR` | see below | Theme directory; prefers `themes/` next to the binary, then falls back to the data directory when unwritable |
 | `MOTE_TRUSTED_PROXIES` | empty | Trusted proxy IPs / CIDRs (comma- or space-separated); only these peers may supply `X-Forwarded-For` / `X-Real-IP`, and forwarding headers are ignored by default |
 | `TZ` | system timezone | Site timezone for publishing and moment dates |
 
@@ -287,7 +288,7 @@ Module state lives in the database, not the config file. Disabling a module neve
 
 ### Theme directory and rules
 
-Mote always ships a built-in default theme as a fallback. External themes are discovered in this order:
+The Mote backend no longer embeds a public frontend; every theme is a standalone directory. The official default theme **Mote Folio** is maintained and released in its own repository, [usxs/mote-theme-folio](https://github.com/usxs/mote-theme-folio). Release bundles, Docker images and the install script seed the latest `folio.zip` into the theme directory, letting backend and theme upgrade independently. Themes are discovered in this order:
 
 1. the directory set by `MOTE_THEMES_DIR`;
 2. `themes/` next to the binary (when present or creatable);
@@ -300,6 +301,7 @@ themes/
 └── paper/
     ├── theme.json
     ├── index.html
+    ├── hero.html        # optional: home hero template
     ├── error.html       # optional: standalone error page
     ├── preview.png
     └── assets/
@@ -316,24 +318,28 @@ Example `theme.json`:
   "version": "1.0.0",
   "author": "your-name",
   "description": "A minimal paper-textured theme",
-  "preview": "preview.png"
+  "preview": "preview.png",
+  "repository": "usxs/mote-theme-folio",
+  "release_asset": "folio.zip"
 }
 ```
 
 Rules:
 
-- `id` must match the directory name, contain only lowercase letters, digits, dots, underscores and hyphens, and must not be `default`.
+- `id` must match the directory name and contain only lowercase letters, digits, dots, underscores and hyphens.
 - The root must contain `theme.json` and `index.html`; an empty `name` falls back to the ID, and an empty `version` is treated as `1.0.0`.
 - The public site is a server-rendered MPA: a theme is an HTML/CSS/JS shell, and Mote injects the full page HTML into `<main id="main">`.
 - `index.html` must contain `<main id="main">` and `<!--seo:start-->...<!--seo:end-->`; the title, description, canonical, OG tags and body are all generated on the server.
 - Theme JS should only add enhancements such as theme switching, menus, comments and lightboxes; do not fetch page data, replace `#main`, or set title/meta with JS.
 - An optional `error.html` handles 401/404/500/503 and other errors; Mote returns the real status code and `X-Robots-Tag: noindex`.
+- An optional `hero` declaration references a home hero template and boolean setting; the backend renders it using generic placeholders and omits it when undeclared or disabled.
 - `/assets/config.js` is generated by the backend for the current site; themes can load it to read the site name, version and timeout settings.
-- External theme assets use `no-cache`; refresh after switching themes or updating files. The default theme keeps long-lived caching.
+- Theme assets use `no-cache`; refresh after switching themes or updating files.
+- The active theme resolves from `active_theme`; when it is empty, missing or broken, Mote falls back to `folio` when installed, otherwise to the first usable theme sorted by ID, without rewriting the stored choice. When no usable theme exists, public pages return 503 with a hint to install or enable a theme, while the admin stays usable.
 
-Full theme development guide (directory layout, `theme.json`, settings schema, SSR/SEO injection, error-page contract and public API): [docs/theme-development.md](docs/theme-development.md).
+Full theme development guide (directory layout, `theme.json`, settings schema, hero, SSR/SEO injection, error-page contract and public API): [docs/theme-development.md](docs/theme-development.md).
 
-**Admin → System → Themes** lists, activates and deletes external themes, and installs `.zip` packages. A package may be the theme root or a wrapper directory containing one theme. Installation rejects Zip Slip path traversal, absolute paths, symlinks, too many files and oversized archives. Default limits: 30 MB archive, 10 MB per file, 80 MB extracted, 1000 files. Deleting the active theme falls back to the built-in default.
+**Admin → System → Themes** lists and activates themes, installs or updates `.zip` packages and deletes non-active themes. A package may be the theme root or a wrapper directory containing one theme; a package with an existing ID atomically replaces that theme (including the active one) while preserving `theme.<id>.*` settings. Installation rejects Zip Slip path traversal, absolute paths, symlinks, too many files and oversized archives. Default limits: 30 MB archive, 10 MB per file, 80 MB extracted, 1000 files. Themes that declare `repository` (GitHub `owner/repo`) expose a one-click update that downloads the latest Release asset named by `release_asset` (default `<id>.zip`); without a repository or when the update fails, upload a zip manually. The active theme cannot be deleted directly (switch to another theme first), so at least one enabled theme is always kept.
 
 ### Theme settings
 
@@ -392,10 +398,10 @@ Supported field types:
 | `color` | `#RGB` or `#RRGGBB` hex color |
 
 - A theme may declare up to 20 groups and 160 fields. Field keys use lowercase letters, digits and underscores and must start with a letter; group and field labels are shown in the admin.
-- External theme values are stored as `theme.<theme-id>.<field-key>` in the settings table and validated against the schema. Values that become invalid after a theme update fall back to the field default.
-- `GET /api/v1/theme` returns the active theme and its groups with values, so the theme frontend can load and cache them at boot.
-- `GET/PUT /api/admin/theme-settings` reads and writes the form. The PUT body is `{"theme_id":"...","values":{...}}` and only accepts the active theme; a stale theme ID returns 409.
-- The built-in default theme uses the same page. Its list/pagination, cover and footer fields map back to the existing `site.*` settings, so existing settings APIs and frontend readers stay compatible.
+- Theme setting values are stored as `theme.<theme-id>.<field-key>` in the settings table and validated against the schema. Values that become invalid after a theme update fall back to the field default.
+- `GET /api/v1/theme` returns the active theme and its groups with values, so the theme frontend can load them at boot.
+- `GET/PUT /api/admin/theme-settings` reads and writes the form. The PUT body is `{"theme_id":"...","values":{...}}` and only accepts the active theme; a stale theme ID returns 409. When no theme is usable it returns `404 theme_not_found`.
+- Site-level settings are not owned by themes: posts per page, default cover, footer copyright and registration details live under **Settings → System settings** in `site.*`. The official theme's hero toggle is stored as `theme.folio.hero_enabled`; legacy sites without that value fall back to `site.hero_enabled`.
 
 ## Notification templates and bilingual UI
 
@@ -451,7 +457,7 @@ data/
 └── themes/         # fallback when MOTE_THEMES_DIR or binary themes/ is not used
 ```
 
-External themes are not necessarily inside the data directory. If you use `MOTE_THEMES_DIR` or `themes/` next to the binary, include that directory in backups. Module switches and the active theme live in the database.
+Themes are not necessarily inside the data directory. If you use `MOTE_THEMES_DIR` or `themes/` next to the binary, include that directory in backups. Module switches, the active theme and theme settings live in the database.
 
 **Admin → System → Backup & restore** downloads a complete backup (`manifest.json`, a snapshot of the current database and `uploads/`), or uploads a backup package. An uploaded package is staged and applied on the next service start, before the database opens.
 
@@ -504,7 +510,8 @@ Formal releases are driven only by Git tags; ordinary commits do not create a re
    - require matching Chinese and English CHANGELOG sections;
    - run `go vet` and the full test suite;
    - build Linux/macOS/Windows binaries;
-   - build and push `ghcr.io/usxs/mote` images for `linux/amd64` and `linux/arm64`;
+   - fetch the latest official theme `folio.zip` from `usxs/mote-theme-folio` and upload it as a Release asset;
+   - build and push `ghcr.io/usxs/mote` images for `linux/amd64` and `linux/arm64` (with the official theme seeded in the image);
    - create a GitHub Release with bilingual notes generated from both changelogs; the notes include the matching `docker pull` command. The `docker-publish` workflow still handles `main` builds and manual runs.
 
 If tests, builds or notes are missing, no release is published. Confirm the tag points to the intended `main` commit first.
@@ -518,7 +525,7 @@ make build          # ./bin/mote
 make docker         # build the image
 ```
 
-The frontend and admin have no Node build step. Edit `frontend/` or `internal/adminui/static/` and rebuild the binary. When changing only the site appearance, develop an external theme in `themes/` and hot-switch it in the admin without rebuilding. Run `go test ./...` after Go changes and `node --check` for native JS changes.
+The frontend and admin have no Node build step. The admin lives in `internal/adminui/static/`; rebuild the binary after changing it. Site appearance comes from the standalone theme repository or themes in `themes/`; use `scripts/fetch-theme.sh` to fetch the official theme locally and hot-switch it in the admin without rebuilding the backend. Run `go test ./...` after Go changes and `node --check` for native JS changes.
 
 ## Repository layout
 
@@ -527,14 +534,13 @@ cmd/mote/               entrypoint and flags
 internal/config/        config, setup state, admin-entry validation
 internal/store/         SQLite/MySQL data layer, migrations, CRUD
 internal/server/        HTTP API, module switches, themes, scheduler, RSS, setup and routing
-internal/theme/         external theme discovery, Zip install validation and safe paths
+internal/theme/         theme discovery, Zip install/update validation and safe paths
 internal/notify/        SMTP, Bark and notification template rendering
 internal/i18n/          embedded English language pack and language detection
 internal/adminui/       embedded build-free admin console
 internal/markdown/      Markdown renderer
 internal/update/        GitHub Release checker
-frontend/               built-in default theme (build-free, embedded by the backend)
-themes/                 optional external themes (read at runtime, not compiled)
+themes/                 theme directory (read at runtime, not compiled; seeded by scripts/image)
 api/openapi.yaml        OpenAPI 3.1 contract
 docs/                   documentation and demo screenshots
 scripts/                deployment, publish and release-notes tools
@@ -546,7 +552,7 @@ scripts/                deployment, publish and release-notes tools
 - `GET /api/v1/ai-prompt` / `.md` — a ready-to-paste prompt for AI-assisted frontend work, including page and API conventions.
 - Admin APIs live under `/api/admin/*`; authentication under `/api/auth/*`; responses use a consistent `{ok,data,meta}` envelope with stable error codes.
 - Public pages are server-rendered; the API mainly serves comments, search suggestions and external clients, and does not supply above-the-fold content.
-- The default theme is embedded in the binary. To customize the appearance, prefer hot-switching an external theme in `themes/` without rebuilding. If you still need to replace the default theme source, edit `frontend/` and rebuild; the backend contract does not change.
+- Themes are no longer embedded in the binary. The official theme is maintained separately at [usxs/mote-theme-folio](https://github.com/usxs/mote-theme-folio); you can also place or upload custom themes in `themes/` and hot-switch or update them without rebuilding the backend.
 
 ## Contributing and support
 

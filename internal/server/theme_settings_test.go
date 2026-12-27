@@ -140,17 +140,24 @@ func TestThemeSettingsFlow(t *testing.T) {
 		t.Fatalf("stale theme status = %d", code)
 	}
 
-	code, resp, _ = c.call(http.MethodPost, "/api/admin/themes/default/activate", "http://blog.example.com", nil)
-	if code != http.StatusOK || !resp.OK {
-		t.Fatalf("activate default: %d %+v", code, resp.Error)
+	code, resp, _ = c.call(http.MethodDelete, "/api/admin/themes/settings-demo", "http://blog.example.com", nil)
+	if code != http.StatusConflict || resp.Error == nil || resp.Error.Code != "theme_active" {
+		t.Fatalf("delete active theme: %d %+v", code, resp.Error)
 	}
-	code, resp, _ = c.call(http.MethodPut, "/api/admin/theme-settings", "http://blog.example.com", map[string]any{
-		"theme_id": "default",
-		"values":   map[string]any{"posts_per_page": 9, "footer": "测试页脚"},
+
+	code, resp, _ = c.call(http.MethodPost, "/api/admin/themes/folio/activate", "http://blog.example.com", nil)
+	if code != http.StatusOK || !resp.OK {
+		t.Fatalf("activate folio: %d %+v", code, resp.Error)
+	}
+	code, resp, _ = c.call(http.MethodDelete, "/api/admin/themes/folio", "http://blog.example.com", nil)
+	if code != http.StatusConflict || resp.Error == nil || resp.Error.Code != "theme_active" {
+		t.Fatalf("delete active folio theme: %d %+v", code, resp.Error)
+	}
+
+	updateSettings(t, c, "http://blog.example.com", map[string]any{
+		"posts_per_page": 9,
+		"footer":         "测试页脚",
 	})
-	if code != http.StatusOK || !resp.OK {
-		t.Fatalf("save default theme settings: %d %+v", code, resp.Error)
-	}
 	code, resp, _ = c.call(http.MethodGet, "/api/admin/settings", "", nil)
 	if code != http.StatusOK || !resp.OK {
 		t.Fatalf("get site settings: %d %+v", code, resp.Error)
@@ -165,6 +172,6 @@ func TestThemeSettingsFlow(t *testing.T) {
 		t.Fatal(err)
 	}
 	if settings.Site.PostsPerPage != 9 || settings.Site.Footer != "测试页脚" {
-		t.Fatalf("default theme did not persist to site settings: %+v", settings.Site)
+		t.Fatalf("site settings did not persist: %+v", settings.Site)
 	}
 }

@@ -193,7 +193,7 @@ curl -X POST https://www.example.com/api/v1/newsletter/subscribe \
 - 确认邮件中的链接先进入 `GET /newsletter/confirm?token=...` 落地页（不会消费 token），再由页面 `POST /api/v1/newsletter/confirm` 提交 `token`（JSON 或表单）完成确认；token 48 小时后过期（`410 token_expired`），重复使用返回 `400 invalid_token`。
 - `GET /newsletter/unsubscribe?token=...` 为退订确认落地页；`POST /newsletter/unsubscribe` 使用邮件中的 token 执行退订。群发邮件带有 `List-Unsubscribe` 与 `List-Unsubscribe-Post` 头。
 - 订阅功能需要已配置 SMTP 且站点 URL 为公网地址；否则返回 `503 newsletter_unavailable`。无效邮箱返回 `400 invalid_email`，超限返回 `429 too_many_requests`。
-- 仅 `active` 订阅者会被群发；未开启 `site.newsletter_form_enabled` 时内置主题页脚不显示订阅表单。
+- 仅 `active` 订阅者会被群发；未开启 `site.newsletter_form_enabled` 时官方主题页脚不显示订阅表单。
 
 ### IndexNow Key 文件
 

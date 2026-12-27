@@ -50,9 +50,6 @@ echo "== 1/4 测试与敏感信息扫描 =="
 bash ./scripts/check-secrets.sh
 go test ./...
 go vet ./...
-if command -v node >/dev/null 2>&1; then
-  node --check frontend/assets/app.js
-fi
 git diff --check
 
 echo "== 2/4 提交并推送 =="

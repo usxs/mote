@@ -429,7 +429,7 @@ func rfc3339(unix int64) string {
 }
 
 // seoHead renders the complete metadata block that replaces the static fallback
-// between the seo markers in frontend/index.html.
+// between the seo markers in the active theme's index.html.
 func (s *Server) seoHead(view seoView, sc SiteConfig) string {
 	var b strings.Builder
 	esc := html.EscapeString

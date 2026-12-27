@@ -13,6 +13,8 @@ import (
 
 	"github.com/usxs/mote/internal/store"
 	"github.com/usxs/mote/internal/textutil"
+	"github.com/usxs/mote/internal/theme"
+	"github.com/usxs/mote/internal/version"
 )
 
 // injectMain replaces the boot screen inside the SPA shell with crawler-visible
@@ -84,6 +86,7 @@ func injectBranding(data []byte, sc SiteConfig) []byte {
 		"{{MOTE_BRAND_LOGO_URL}}", html.EscapeString(logoURL),
 		"{{MOTE_BRAND_MARK_ATTR}}", markAttr,
 		"{{MOTE_NEWSLETTER_FORM_ATTR}}", newsletterAttr,
+		"{{MOTE_ASSET_VERSION}}", html.EscapeString(version.Version),
 	)
 	return []byte(replacer.Replace(string(data)))
 }
@@ -122,47 +125,60 @@ func (s *Server) renderMain(r *http.Request, view seoView, sc SiteConfig) (strin
 	}
 }
 
-func (s *Server) showHomeHero(r *http.Request, sc SiteConfig) bool {
-	return sc.HeroEnabled &&
-		!s.activeThemeIsExternal() &&
-		r.URL.Path == "/" &&
-		r.URL.RawQuery == "" &&
-		ssrPageNumber(r) == 1
+// showHomeHero reports whether the active theme declares a home hero and the
+// current request is a clean first page of the site. The optional boolean
+// setting referenced by the theme controls whether the hero is enabled.
+func (s *Server) showHomeHero(r *http.Request, t theme.Theme) bool {
+	if t.Hero == nil || strings.TrimSpace(t.Hero.Template) == "" {
+		return false
+	}
+	if r.URL.Path != "/" || r.URL.RawQuery != "" || ssrPageNumber(r) != 1 {
+		return false
+	}
+	enabled, ok := s.themeBooleanSetting(t, t.Hero.Setting)
+	return ok && enabled
 }
 
-// ssrHomeHero renders the same welcome composition as the once-per-visitor
-// client hero. It is visible without JavaScript, for reduced-motion visitors
-// and as the first paint before app.js mounts the scroll morph.
-func ssrHomeHero(sc SiteConfig) string {
+// homeHeroHTML renders the active theme's hero template with backend-provided
+// site branding. Themes own the markup; the backend only fills safe values.
+func (s *Server) homeHeroHTML(r *http.Request, sc SiteConfig, t theme.Theme) string {
+	if !s.showHomeHero(r, t) {
+		return ""
+	}
+	tpl, err := t.ReadFile(t.Hero.Template)
+	if err != nil {
+		return ""
+	}
+	return renderThemeHero(tpl, sc)
+}
+
+func renderThemeHero(tpl []byte, sc SiteConfig) string {
 	title := strings.TrimSpace(sc.Title)
 	if title == "" {
 		title = "Mote"
 	}
 	description := strings.TrimSpace(sc.Description)
 	logo := ssrAssetHref(sc.Logo)
-	var b strings.Builder
-	b.WriteString(`<section class="home-hero" id="home-hero" aria-label="站点介绍">`)
-	b.WriteString(`<div class="home-hero-ring" aria-hidden="true"></div>`)
-	b.WriteString(`<div class="home-hero-inner">`)
-	b.WriteString(`<a class="home-hero-logo`)
+	logoClass := ""
+	logoContent := ssrEscape(textutil.Initial(title))
 	if logo != "" {
-		b.WriteString(` home-hero-logo--image`)
+		logoClass = " home-hero-logo--image"
+		logoContent = `<img src="` + ssrEscape(logo) + `" alt="` + ssrEscape(title) + `" decoding="async">`
 	}
-	b.WriteString(`" href="#home-posts" aria-label="查看文章列表">`)
-	if logo != "" {
-		b.WriteString(`<img src="` + ssrEscape(logo) + `" alt="` + ssrEscape(title) + `" decoding="async">`)
-	} else {
-		b.WriteString(ssrEscape(textutil.Initial(title)))
-	}
-	b.WriteString(`</a>`)
-	b.WriteString(`<h1 class="home-hero-title">` + ssrEscape(title) + `</h1>`)
+	descAttr := " hidden"
 	if description != "" {
-		b.WriteString(`<p class="home-hero-tagline">` + ssrEscape(description) + `</p>`)
+		descAttr = ""
 	}
-	b.WriteString(`</div>`)
-	b.WriteString(`<a class="home-hero-scroll" href="#home-posts">向下滚动阅读</a>`)
-	b.WriteString(`</section>`)
-	return b.String()
+	replacer := strings.NewReplacer(
+		"{{MOTE_SITE_TITLE}}", ssrEscape(title),
+		"{{MOTE_SITE_DESCRIPTION}}", ssrEscape(description),
+		"{{MOTE_SITE_DESCRIPTION_ATTR}}", descAttr,
+		"{{MOTE_SITE_MARK}}", ssrEscape(textutil.Initial(title)),
+		"{{MOTE_SITE_LOGO_URL}}", ssrEscape(logo),
+		"{{MOTE_HERO_LOGO_CLASS}}", logoClass,
+		"{{MOTE_HERO_LOGO_CONTENT}}", logoContent,
+	)
+	return replacer.Replace(string(tpl))
 }
 
 func (s *Server) renderHome(r *http.Request, sc SiteConfig) (string, error) {
@@ -196,8 +212,10 @@ func (s *Server) renderHome(r *http.Request, sc SiteConfig) (string, error) {
 		tags, _ = st.ListTags(r.Context(), true)
 	}
 	layout := `<div class="home-layout"><section class="post-column" aria-label="文章列表">` + body + `</section>` + s.renderSidebar(categories, tags, "home", "", sc, selectedTags, "/") + `</div>`
-	if s.showHomeHero(r, sc) {
-		return ssrHomeHero(sc) + `<div class="container" id="home-posts">` + layout + `</div>`, nil
+	if t, ok := s.activeTheme(); ok {
+		if hero := s.homeHeroHTML(r, sc, t); hero != "" {
+			return hero + `<div class="container" id="home-posts">` + layout + `</div>`, nil
+		}
 	}
 	return ssrContainer(layout), nil
 }

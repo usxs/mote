@@ -25,8 +25,7 @@ func initializedClient(t *testing.T) (*server.Server, *client) {
 		t.Fatalf("config: %v", err)
 	}
 	adminFS := fstest.MapFS{"index.html": &fstest.MapFile{Data: []byte("<html>admin</html>")}}
-	frontFS := fstest.MapFS{"index.html": &fstest.MapFile{Data: []byte("<html>front</html>")}}
-	srv, err := server.New(server.Options{Config: cfg, AdminFS: adminFS, FrontendFS: frontFS})
+	srv, err := server.New(server.Options{Config: cfg, AdminFS: adminFS})
 	if err != nil {
 		t.Fatalf("server: %v", err)
 	}

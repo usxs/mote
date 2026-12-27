@@ -116,7 +116,7 @@ func TestSettingsTabsStayOnPageAfterReload(t *testing.T) {
 	}
 }
 
-func TestSitePayloadPreservesThemeOwnedFields(t *testing.T) {
+func TestSitePayloadPersistsSiteOwnedFields(t *testing.T) {
 	system := readStatic(t, "assets/js/system.js")
 	start := strings.Index(system, "function sitePayload() {")
 	if start < 0 {
@@ -128,14 +128,18 @@ func TestSitePayloadPreservesThemeOwnedFields(t *testing.T) {
 	}
 	body := system[start : start+end]
 	for _, fragment := range []string{
-		"footer: site.footer || ''",
-		"copyright: site.copyright || ''",
-		"icp: site.icp || ''",
-		"default_cover: Boolean(site.default_cover)",
+		"footer: footerInput.value.trim()",
+		"copyright: copyrightInput.value.trim()",
+		"icp: icpInput.value.trim()",
+		"posts_per_page: readIntegerInput(postsPerPageInput)",
+		"archive_per_page: readIntegerInput(archivePerPageInput)",
+		"category_per_page: readIntegerInput(categoryPerPageInput)",
+		"tag_per_page: readIntegerInput(tagPerPageInput)",
+		"default_cover: defaultCover.control.checked",
 		"hero_enabled: Boolean(site.hero_enabled)",
 	} {
 		if !strings.Contains(body, fragment) {
-			t.Errorf("sitePayload would reset theme-owned field %q", fragment)
+			t.Errorf("sitePayload missing site-owned field %q", fragment)
 		}
 	}
 }
@@ -299,8 +303,8 @@ func TestAdminBrandingUsesUploadedLogo(t *testing.T) {
 func TestAdminUsesBundledFonts(t *testing.T) {
 	index := readStatic(t, "index.html")
 	for _, want := range []string{
-		`/assets/mote/fonts/fonts.css?v=1.0.8`,
-		`assets/admin.css?v=1.0.8`,
+		`/assets/mote/fonts/fonts.css?v=1.0.9`,
+		`assets/admin.css?v=1.0.9`,
 	} {
 		if !strings.Contains(index, want) {
 			t.Errorf("admin index.html missing %q", want)

@@ -3,16 +3,36 @@ package server
 import (
 	"context"
 	"errors"
-	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
-	"testing/fstest"
 
 	"github.com/usxs/mote/internal/store"
+	"github.com/usxs/mote/internal/theme"
 )
+
+func newThemeErrorServer(t *testing.T, errorHTML string) *Server {
+	t.Helper()
+	dir := t.TempDir()
+	themeDir := filepath.Join(dir, "folio")
+	if err := os.MkdirAll(themeDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]string{
+		"theme.json": `{"id":"folio","name":"Folio","version":"1.0.0"}`,
+		"index.html": `<!doctype html><html><body><main id="main"></main></body></html>`,
+		"error.html": errorHTML,
+	}
+	for name, data := range files {
+		if err := os.WriteFile(filepath.Join(themeDir, name), []byte(data), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return &Server{themes: theme.NewManager(dir)}
+}
 
 func TestPageErrorFrom(t *testing.T) {
 	tests := []struct {
@@ -36,10 +56,7 @@ func TestPageErrorFrom(t *testing.T) {
 }
 
 func TestWriteErrorPageUsesRealStatusAndErrorTemplate(t *testing.T) {
-	front := fstest.MapFS{
-		"error.html": &fstest.MapFile{Data: []byte(`<!doctype html><html lang="zh-CN" data-seo-lang><head><!--seo:start--><title>fallback</title><!--seo:end--></head><body><main id="main">HTTP {{MOTE_ERROR_CODE}} {{MOTE_ERROR_TITLE}} {{MOTE_ERROR_MESSAGE}}</main></body></html>`), Mode: fs.FileMode(0o444)},
-	}
-	s := &Server{frontend: front}
+	s := newThemeErrorServer(t, `<!doctype html><html lang="zh-CN" data-seo-lang><head><!--seo:start--><title>fallback</title><!--seo:end--></head><body><main id="main">HTTP {{MOTE_ERROR_CODE}} {{MOTE_ERROR_TITLE}} {{MOTE_ERROR_MESSAGE}}</main></body></html>`)
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "https://example.com/post/missing", nil)
 	s.writeErrorPage(rec, req, SiteConfig{Title: "测试站", Language: "zh-CN", SiteURL: "https://example.com"}, http.StatusNotFound, "", "")
@@ -74,7 +91,11 @@ func TestRenderHomeWithoutStoreIs503(t *testing.T) {
 }
 
 func TestWriteErrorPageUsesUploadedBrandLogo(t *testing.T) {
-	s := &Server{frontend: os.DirFS("../../frontend")}
+	s := newThemeErrorServer(t, `<!doctype html><html lang="zh-CN" data-seo-lang><head><!--seo:start--><title>fallback</title><!--seo:end--></head><body>
+<span class="brand-logo" id="brand-logo"{{MOTE_BRAND_LOGO_ATTR}}><img id="brand-logo-img" src="{{MOTE_BRAND_LOGO_URL}}" alt="{{MOTE_SITE_TITLE}}"></span>
+<span class="brand-mark" id="brand-mark" aria-hidden="true"{{MOTE_BRAND_MARK_ATTR}}>{{MOTE_SITE_MARK}}</span>
+<a class="state-brand" href="/"><img class="state-brand-logo" src="{{MOTE_BRAND_LOGO_URL}}" alt=""{{MOTE_BRAND_LOGO_ATTR}}><span class="state-brand-mark" aria-hidden="true"{{MOTE_BRAND_MARK_ATTR}}>{{MOTE_SITE_MARK}}</span></a>
+<main id="main">HTTP {{MOTE_ERROR_CODE}} {{MOTE_ERROR_TITLE}} {{MOTE_ERROR_MESSAGE}}</main></body></html>`)
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "https://example.com/missing", nil)
 	s.writeErrorPage(rec, req, SiteConfig{

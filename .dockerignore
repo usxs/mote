@@ -12,4 +12,3 @@ docs/
 *.log
 .DS_Store
 node_modules/
-frontend/config.js

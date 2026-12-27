@@ -11,9 +11,6 @@ mote.exe
 *.db-shm
 *.db-wal
 
-# Local frontend config injected during deploy previews
-frontend/config.js
-frontend/assets/config.js
 
 # Local deployment credentials (never commit)
 /.env

@@ -58,7 +58,7 @@ func TestHomeHeroCanBeDisabledFromThemeSettings(t *testing.T) {
 	}
 
 	code, resp, _ = c.call(http.MethodPut, "/api/admin/theme-settings", "http://blog.example.com", map[string]any{
-		"theme_id": "default",
+		"theme_id": "folio",
 		"values":   map[string]any{"hero_enabled": false},
 	})
 	if code != http.StatusOK || !resp.OK {
@@ -89,12 +89,12 @@ func TestHomeHeroCanBeDisabledFromThemeSettings(t *testing.T) {
 	if err := json.Unmarshal(resp.Data, &settings); err != nil {
 		t.Fatal(err)
 	}
-	if settings.Site.HeroEnabled {
-		t.Fatal("hero_enabled was not persisted to site settings")
+	if !settings.Site.HeroEnabled {
+		t.Fatal("legacy site.hero_enabled should not be rewritten by theme settings")
 	}
 
 	code, resp, _ = c.call(http.MethodPut, "/api/admin/theme-settings", "http://blog.example.com", map[string]any{
-		"theme_id": "default",
+		"theme_id": "folio",
 		"values":   map[string]any{"hero_enabled": true},
 	})
 	if code != http.StatusOK || !resp.OK {
@@ -141,6 +141,6 @@ func TestHomeHeroIsSkippedForExternalThemes(t *testing.T) {
 		t.Fatalf("external home output missing: %s", body)
 	}
 	if strings.Contains(string(body), `id="home-hero"`) || strings.Contains(string(body), `has-hero`) {
-		t.Fatalf("external theme should not get the built-in hero: %s", body)
+		t.Fatalf("theme without a hero declaration should not get a hero: %s", body)
 	}
 }

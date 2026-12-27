@@ -5,8 +5,8 @@ import {
   toast, confirmDialog, formModal, openModal, emptyState, errorState, loadingState,
   formatDateTime, formatDate, formatNumber, formatRelative, statusBadge, statusLabel,
   isHttpUrl, setButtonBusy, textInput, truncate,
-} from './core.js?v=1.0.8';
-import { themeSettingsPage } from './system.js?v=1.0.8';
+} from './core.js?v=1.0.9';
+import { themeSettingsPage } from './system.js?v=1.0.9';
 
 /* ------------------------------------------------------------------ */
 /* Shared bits                                                         */
@@ -810,20 +810,20 @@ function themePreview(theme) {
   }
   return h('div', { class: 'theme-preview theme-preview-fallback' },
     h('span', { class: 'theme-fallback-mark' }, theme.name ? theme.name.slice(0, 1) : 'T'),
-    h('span', { class: 'theme-fallback-label' }, theme.external ? '外部主题' : '内置默认'));
+    h('span', { class: 'theme-fallback-label' }, '暂无预览'));
 }
 
 export async function themesPage({ ctx }) {
   const demo = Boolean(state.demo || (state.me && state.me.demo));
   const root = h('div', { class: 'page-stack' }, loadingState('正在扫描主题目录…'));
   const fileInput = h('input', { type: 'file', accept: '.zip,application/zip', class: 'input', disabled: demo });
-  const uploadBtn = button('上传并安装', { icon: 'upload', variant: 'primary', disabled: demo });
+  const uploadBtn = button('上传并安装 / 更新', { icon: 'upload', variant: 'primary', disabled: demo });
 
   const load = async () => {
     try {
       const res = await api('/api/admin/themes');
       const themes = Array.isArray(res.data.themes) ? res.data.themes : [];
-      const active = res.data.active || 'default';
+      const active = res.data.active || '';
       const grid = h('div', { class: 'theme-grid' }, themes.map((theme) => {
         const isActive = theme.id === active;
         return h('article', { class: `theme-card ${isActive ? 'is-active' : ''}`.trim() },
@@ -831,8 +831,7 @@ export async function themesPage({ ctx }) {
           h('div', { class: 'theme-body' },
             h('div', { class: 'theme-title-row' },
               h('h3', { class: 'theme-name' }, theme.name || theme.id),
-              isActive ? h('span', { class: 'chip chip-accent' }, '当前使用') : null,
-              !theme.external ? h('span', { class: 'chip chip-muted' }, '内置') : null),
+              isActive ? h('span', { class: 'chip chip-accent' }, '当前使用') : null),
             h('p', { class: 'theme-desc' }, theme.description || '未提供描述'),
             h('p', { class: 'theme-meta' },
               `v${theme.version || '0.0.0'}`,
@@ -853,14 +852,36 @@ export async function themesPage({ ctx }) {
                     } catch (err) { toast(err.message, 'error'); } finally { setButtonBusy(btn, false); }
                   },
                 }),
-              theme.external ? button('删除', {
-                icon: 'trash', size: 'sm', variant: 'ghost', disabled: demo,
+              theme.repository ? button('在线更新', {
+                icon: 'refresh', size: 'sm', disabled: demo,
+                title: demo ? '演示站主题为只读体验' : `从 GitHub 仓库 ${theme.repository} 更新主题`,
+                onClick: async (event) => {
+                  const btn = event.currentTarget;
+                  const ok = await confirmDialog({
+                    title: '在线更新主题',
+                    message: `将从 GitHub 仓库「${theme.repository}」下载最新 Release 并原子替换主题文件，主题设置会保留。`,
+                    confirmText: '开始更新',
+                  });
+                  if (!ok) return;
+                  setButtonBusy(btn, true, '更新中…');
+                  try {
+                    const out = await api(`/api/admin/themes/${encodeURIComponent(theme.id)}/update`, { method: 'POST' });
+                    const version = out.data && out.data.latest_version;
+                    toast(`主题「${theme.name}」已更新${version ? `至 v${version}` : ''}`, 'success');
+                    await load();
+                  } catch (err) { toast(err.message, 'error'); } finally { setButtonBusy(btn, false); }
+                },
+              }) : null,
+              button('删除', {
+                icon: 'trash', size: 'sm', variant: 'ghost', disabled: demo || isActive,
+                title: isActive ? '当前启用的主题不能删除，请先切换到其他主题' : (demo ? '演示站主题为只读体验' : '删除主题'),
                 onClick: async () => {
-                  const ok = await confirmDialog({ title: '删除主题', message: `确定删除外部主题「${theme.name}」吗？`, confirmText: '删除' });
+                  if (isActive) return;
+                  const ok = await confirmDialog({ title: '删除主题', message: `确定删除主题「${theme.name}」吗？`, confirmText: '删除' });
                   if (!ok) return;
                   try { await api(`/api/admin/themes/${encodeURIComponent(theme.id)}`, { method: 'DELETE' }); toast('主题已删除', 'success'); await load(); } catch (err) { toast(err.message, 'error'); }
                 },
-              }) : null)));
+              }))));
       }));
 
       uploadBtn.onclick = async () => {
@@ -873,7 +894,8 @@ export async function themesPage({ ctx }) {
         setButtonBusy(uploadBtn, true, '上传中…');
         try {
           const out = await api('/api/admin/themes/install', { method: 'POST', body: form });
-          toast(`主题「${(out.data && out.data.name) || '已安装'}」安装完成`, 'success');
+          const name = (out.data && out.data.name) || '主题';
+          toast(out.data && out.data.replaced ? `主题「${name}」已更新` : `主题「${name}」安装完成`, 'success');
           fileInput.value = '';
           await load();
         } catch (err) {
@@ -887,9 +909,9 @@ export async function themesPage({ ctx }) {
       root.replaceChildren(
         demo ? h('div', { class: 'notice notice-warning' }, svgIcon('info'),
           h('span', {}, '演示站的主题为只读体验，不能上传、切换或删除主题。')) : null,
-        card('主题', '主题按目录存放，切换立即生效。内置默认主题始终作为兜底，不会因外部主题损坏而无法启动。', grid),
+        card('主题', '主题按目录存放，切换立即生效。必须保留一个启用的主题，启用中的主题需先切换后才能删除；已安装主题损坏或缺失时会自动回退到可用主题。', grid),
         settings,
-        card('安装外部主题', '上传 .zip 包，根目录或单层包装目录中需包含 theme.json 与 index.html；服务端已做 Zip Slip 路径穿越校验。', [
+        card('安装或更新主题', '上传 .zip 包，根目录或单层包装目录中需包含 theme.json 与 index.html；上传同名主题包会原子更新主题文件并保留主题设置。服务端已做 Zip Slip 路径穿越校验。', [
           h('div', { class: 'theme-upload' }, field('主题包', fileInput), uploadBtn),
           h('pre', { class: 'code-block' }, `{\n  "id": "paper",\n  "name": "Paper",\n  "version": "1.0.0",\n  "author": "you",\n  "description": "A quiet reading theme.",\n  "preview": "preview.png"\n}`),
           h('p', { class: 'field-hint' }, `主题目录：${res.data.dir || '数据目录/themes'}`),

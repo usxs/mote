@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Mote Open API
-  version: 1.0.8
+  version: 1.0.9
   description: |
     Mote 是一个自托管的博客与导航系统。本文件描述公开只读 API、评论接口和
     管理员写接口。除 `/v1/snapshot` 外，所有接口返回统一信封：
@@ -228,24 +228,36 @@ paths:
       summary: 保存模块开关（关闭后相关路由返回 404、后台任务停止且保留数据）
       responses: {'200': {description: OK}}
   /admin/themes:
-    get: {summary: 已安装主题与当前激活主题, responses: {'200': {description: OK}}}
+    get: {summary: 已安装主题、当前激活主题与主题目录, responses: {'200': {description: OK}}}
   /admin/themes/{id}/activate:
     post:
       summary: 热切换激活主题
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
-      responses: {'200': {description: OK}}
+      responses: {'200': {description: OK}, '404': {description: 主题不存在或已损坏}}
   /admin/themes/{id}:
     delete:
-      summary: 删除外部主题（内置默认主题不可删除）
+      summary: 删除未启用的主题
+      description: 当前启用的主题不能直接删除，需先切换到其他主题。
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
-      responses: {'200': {description: OK}, '400': {description: 不能删除内置主题}}
+      responses: {'200': {description: OK}, '404': {description: 主题不存在}, '409': {description: 'theme_active：当前启用的主题不能删除'}}
+  /admin/themes/{id}/update:
+    post:
+      summary: 从 GitHub Release 更新主题
+      description: 读取 theme.json 的 repository 与 release_asset（默认 id.zip），下载最新正式 Release 资产并原子替换主题目录，保留 theme.<id>.* 设置。也可使用 MOTE_UPDATE_TOKEN 访问私有仓库或提高限流额度。
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        '200': {description: 更新成功，返回 theme、active、latest_version、release_version}
+        '400': {description: theme_update_unavailable / theme_update_invalid}
+        '404': {description: theme_not_found}
+        '502': {description: theme_update_failed}
   /admin/themes/install:
     post:
-      summary: 上传 .zip 安装外部主题
-      description: multipart/form-data 字段名 file；执行 Zip Slip、符号链接、数量与体积校验。
-      responses: {'201': {description: OK}, '409': {description: 主题已存在}}
+      summary: 上传 .zip 安装或更新主题
+      description: multipart/form-data 字段名 file；执行 Zip Slip、符号链接、数量与体积校验。新主题返回 201，同 ID 已有主题会原子替换并返回 200（replaced=true），主题设置保留。上传包可以是主题根目录或仅包含一个主题目录的外层目录。
+      responses: {'200': {description: 更新已有主题}, '201': {description: 安装新主题}, '400': {description: 主题包无效}, '409': {description: theme_exists}}
   /admin/links:
     get:
       summary: 后台友链列表（含邮箱和状态筛选）

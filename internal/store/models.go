@@ -271,7 +271,7 @@ type Media struct {
 }
 
 // MediaGroup is a folder-like bucket for uploaded media. UUID doubles as the
-// public path segment; the built-in default group uses the reserved value
+// public path segment; the legacy built-in group uses the reserved value
 // "default".
 type MediaGroup struct {
 	ID        int64  `json:"id"`

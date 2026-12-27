@@ -34,7 +34,6 @@ type Options struct {
 	Config        *config.Config
 	Store         *store.Store
 	AdminFS       fs.FS
-	FrontendFS    fs.FS
 	OpenAPI       []byte
 	Updater       *update.Checker
 	SetupToken    string
@@ -59,7 +58,6 @@ type Server struct {
 	adminFS          fs.FS
 	adminPath        string
 	retiredAdminPath map[string]struct{}
-	frontend         fs.FS
 	openapi          []byte
 	updater          *update.Checker
 	setupTok         string
@@ -85,7 +83,9 @@ type Server struct {
 	setupMu            sync.Mutex
 	startedAt          time.Time
 
-	themes *theme.Manager
+	themes          *theme.Manager
+	themeAPIBase    string
+	themeHTTPClient *http.Client
 
 	monitorSyncMu sync.Mutex
 	monitorCancel context.CancelFunc
@@ -153,7 +153,6 @@ func New(opt Options) (*Server, error) {
 		adminFS:           opt.AdminFS,
 		adminPath:         adminPath,
 		retiredAdminPath:  retired,
-		frontend:          opt.FrontendFS,
 		openapi:           opt.OpenAPI,
 		updater:           opt.Updater,
 		setupTok:          strings.TrimSpace(opt.SetupToken),
@@ -172,6 +171,7 @@ func New(opt Options) (*Server, error) {
 		webhookRetryBase:  defaultWebhookRetryBase,
 		startedAt:         time.Now(),
 		themes:            theme.NewManager(opt.Config.ThemesDir()),
+		themeHTTPClient:   &http.Client{Timeout: 60 * time.Second},
 	}
 	if err := os.MkdirAll(s.uploads, 0o755); err != nil {
 		return nil, fmt.Errorf("create uploads dir: %w", err)
@@ -451,6 +451,7 @@ func (s *Server) buildHandler(adminPath string) http.Handler {
 	mux.HandleFunc("GET /api/admin/themes", s.requireAuth(s.handleAdminThemes, false))
 	mux.HandleFunc("POST /api/admin/themes/install", s.requireAuth(s.handleAdminThemeInstall, true))
 	mux.HandleFunc("POST /api/admin/themes/{id}/activate", s.requireAuth(s.handleAdminThemeActivate, true))
+	mux.HandleFunc("POST /api/admin/themes/{id}/update", s.requireAuth(s.handleAdminThemeUpdate, true))
 	mux.HandleFunc("DELETE /api/admin/themes/{id}", s.requireAuth(s.handleAdminTheme, true))
 	mux.HandleFunc("GET /api/admin/themes/{id}/preview", s.requireAuth(s.handleAdminThemePreview, false))
 	mux.HandleFunc("GET /api/admin/theme-settings", s.requireAuth(s.handleAdminGetThemeSettings, false))
@@ -916,7 +917,6 @@ func (s *Server) handleRenderAssets(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleFrontend(w http.ResponseWriter, r *http.Request) {
 	cfg := s.configSnapshot()
-	adminPath := s.adminPathNow()
 	if !cfg.Initialized {
 		http.Redirect(w, r, "/setup", http.StatusFound)
 		return
@@ -947,11 +947,11 @@ func (s *Server) handleFrontend(w http.ResponseWriter, r *http.Request) {
 	}
 	root := s.activeFrontendRoot()
 	if root == nil {
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_, _ = fmt.Fprintf(w, `<!doctype html><meta charset="utf-8"><title>Mote</title>
-<head><link rel="stylesheet" href="/assets/mote/fonts/fonts.css?v=1.0.8"><style>h1{font-family:'Smiley Sans','Inter Variable','Noto Sans SC Variable',sans-serif;font-weight:400}</style></head><body style="font-family:'Inter Variable','Noto Sans SC Variable',sans-serif;font-synthesis-weight:none;max-width:640px;margin:80px auto;padding:0 20px">
-<h1>Mote 已初始化</h1><p>未内置前端模板。请重新构建包含 frontend 目录的二进制。</p>
-<p><a href="%s/">进入管理后台</a></p>`, html.EscapeString(adminPath))
+		sc, err := s.siteSettings()
+		if err != nil {
+			sc = defaultSiteConfig()
+		}
+		s.writeErrorPage(w, r, sc, http.StatusServiceUnavailable, "站点暂不可用", "尚未安装或启用任何主题，请登录管理后台安装并启用主题。")
 		return
 	}
 	rel := path.Clean("/" + r.URL.Path)
@@ -1028,7 +1028,7 @@ func (s *Server) handleFrontend(w http.ResponseWriter, r *http.Request) {
 		data = injectMain(data, main)
 		data = injectBranding(data, sc)
 		data = injectAnalytics(data, sc.Analytics)
-		if s.showHomeHero(r, sc) {
+		if t, ok := s.activeTheme(); ok && s.homeHeroHTML(r, sc, t) != "" {
 			data = bytes.Replace(data, []byte("<body>"), []byte(`<body class="has-hero">`), 1)
 		}
 		data = injectMenu(data, s.visibleMenu())

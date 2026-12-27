@@ -23,7 +23,7 @@ fi
 bad_name() {
   case "$1" in
     .env.example|.env.deploy.example|.env.sample) return 1 ;;
-    .env|.env.*|*.pem|*.key|id_rsa*|id_ed25519*|id_ecdsa*|.deploy/*|.wrangler/*|frontend/assets/config.js|frontend/config.js) return 0 ;;
+    .env|.env.*|*.pem|*.key|id_rsa*|id_ed25519*|id_ecdsa*|.deploy/*|.wrangler/*) return 0 ;;
   esac
   return 1
 }

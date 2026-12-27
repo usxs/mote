@@ -1,6 +1,5 @@
-// Package theme discovers and installs external frontend themes. The binary
-// always embeds a default theme, so a missing or broken themes directory can
-// never make the site unrenderable.
+// Package theme discovers, installs and updates frontend themes stored as
+// directories in the configured themes directory.
 package theme
 
 import (
@@ -18,8 +17,6 @@ import (
 )
 
 const (
-	// DefaultID is the built-in theme identifier.
-	DefaultID = "default"
 	// MetadataFile is the manifest expected in every theme.
 	MetadataFile = "theme.json"
 
@@ -38,9 +35,10 @@ var settingKeyPattern = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
 var (
 	ErrNotFound     = errors.New("theme not found")
 	ErrExists       = errors.New("theme already exists")
-	ErrBuiltin      = errors.New("built-in theme cannot be removed")
 	ErrInvalidTheme = errors.New("invalid theme package")
 	idPattern       = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
+	repoPattern     = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
+	assetPattern    = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*\.zip$`)
 )
 
 // SettingOption is one choice in a select setting.
@@ -75,17 +73,49 @@ type SettingGroup struct {
 	Fields      []Setting `json:"fields"`
 }
 
+// HeroConfig declares an optional home hero template owned by the theme.
+// The server only injects it on a clean home page when the optional boolean
+// setting is enabled. Template uses generic branding placeholders.
+type HeroConfig struct {
+	Template string `json:"template"`
+	Setting  string `json:"setting,omitempty"`
+}
+
 // Theme describes one installed theme.
 type Theme struct {
-	ID          string         `json:"id"`
-	Name        string         `json:"name"`
-	Version     string         `json:"version"`
-	Author      string         `json:"author"`
-	Description string         `json:"description"`
-	Preview     string         `json:"preview"`
-	Settings    []SettingGroup `json:"settings,omitempty"`
-	External    bool           `json:"external"`
-	Path        string         `json:"-"`
+	ID           string         `json:"id"`
+	Name         string         `json:"name"`
+	Version      string         `json:"version"`
+	Author       string         `json:"author"`
+	Description  string         `json:"description"`
+	Preview      string         `json:"preview"`
+	Repository   string         `json:"repository,omitempty"`
+	ReleaseAsset string         `json:"release_asset,omitempty"`
+	Hero         *HeroConfig    `json:"hero,omitempty"`
+	Settings     []SettingGroup `json:"settings,omitempty"`
+	External     bool           `json:"external"`
+	Path         string         `json:"-"`
+}
+
+// ReadFile reads a file inside the theme directory after rejecting traversal
+// and absolute paths.
+func (t Theme) ReadFile(rel string) ([]byte, error) {
+	clean, err := safeRelativePath(rel)
+	if err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(t.Path) == "" {
+		return nil, ErrNotFound
+	}
+	return os.ReadFile(filepath.Join(t.Path, filepath.FromSlash(clean)))
+}
+
+// ReleaseAssetName returns the GitHub release asset used for one-click updates.
+func (t Theme) ReleaseAssetName() string {
+	if strings.TrimSpace(t.ReleaseAsset) != "" {
+		return strings.TrimSpace(t.ReleaseAsset)
+	}
+	return t.ID + ".zip"
 }
 
 // Manager owns the external themes directory.
@@ -102,20 +132,9 @@ func NewManager(dir string) *Manager {
 // Dir returns the external themes root.
 func (m *Manager) Dir() string { return m.dir }
 
-// Default returns the embedded theme descriptor.
-func Default() Theme {
-	return Theme{
-		ID:          DefaultID,
-		Name:        "Mote Default",
-		Version:     "1.0.0",
-		Author:      "Mote",
-		Description: "内置默认主题，二进制自带，无需外部文件。",
-	}
-}
-
-// List returns the built-in theme first, then valid external themes.
+// List returns installed themes sorted by display name.
 func (m *Manager) List() []Theme {
-	out := []Theme{Default()}
+	out := []Theme{}
 	entries, err := os.ReadDir(m.dir)
 	if err != nil {
 		return out
@@ -130,20 +149,25 @@ func (m *Manager) List() []Theme {
 		}
 		out = append(out, t)
 	}
-	sort.Slice(out[1:], func(i, j int) bool { return out[1+i].Name < out[1+j].Name })
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Name == out[j].Name {
+			return out[i].ID < out[j].ID
+		}
+		return out[i].Name < out[j].Name
+	})
 	return out
 }
 
 // Get resolves a theme id to its descriptor.
 func (m *Manager) Get(id string) (Theme, error) {
-	if id == "" || id == DefaultID {
-		return Default(), nil
+	if !validID(id) {
+		return Theme{}, ErrNotFound
 	}
 	return m.load(id)
 }
 
 func (m *Manager) load(id string) (Theme, error) {
-	if !validID(id) || id == DefaultID {
+	if !validID(id) {
 		return Theme{}, ErrNotFound
 	}
 	dir := filepath.Join(m.dir, id)
@@ -154,14 +178,17 @@ func (m *Manager) load(id string) (Theme, error) {
 	if !validID(t.ID) || t.ID != id {
 		return Theme{}, fmt.Errorf("%w: theme.json 的 id 必须与目录名一致", ErrInvalidTheme)
 	}
+	if err := validateThemeFiles(dir, t); err != nil {
+		return Theme{}, err
+	}
 	t.External = true
 	t.Path = dir
 	return t, nil
 }
 
-// DirOf returns the directory of an external theme.
+// DirOf returns the directory of an installed theme.
 func (m *Manager) DirOf(id string) (string, bool) {
-	if !validID(id) || id == DefaultID {
+	if !validID(id) {
 		return "", false
 	}
 	dir := filepath.Join(m.dir, id)
@@ -171,11 +198,8 @@ func (m *Manager) DirOf(id string) (string, bool) {
 	return dir, true
 }
 
-// Remove deletes an external theme directory.
+// Remove deletes a theme directory. Callers decide whether the theme is active.
 func (m *Manager) Remove(id string) error {
-	if id == DefaultID {
-		return ErrBuiltin
-	}
 	if !validID(id) {
 		return ErrNotFound
 	}
@@ -190,93 +214,76 @@ func (m *Manager) Remove(id string) error {
 // validated against Zip Slip before anything is written, and only regular files
 // are accepted.
 func (m *Manager) InstallZip(archive io.ReaderAt, size int64) (Theme, error) {
-	if size <= 0 || size > maxArchiveSize {
-		return Theme{}, fmt.Errorf("%w: 压缩包需小于 30MB", ErrInvalidTheme)
-	}
-	zr, err := zip.NewReader(archive, size)
+	return m.installZip(archive, size, false, "")
+}
+
+// InstallZipUpdate installs an uploaded theme zip, replacing an existing theme
+// with the same id atomically. It reports whether an existing theme was
+// replaced, which lets the admin console offer manual updates without asking
+// operators to delete the active theme first.
+func (m *Manager) InstallZipUpdate(archive io.ReaderAt, size int64) (Theme, bool, error) {
+	root, staging, err := m.extractZip(archive, size)
 	if err != nil {
-		return Theme{}, fmt.Errorf("%w: 无法读取 zip", ErrInvalidTheme)
+		return Theme{}, false, err
 	}
-	if len(zr.File) == 0 || len(zr.File) > maxThemeFiles {
-		return Theme{}, fmt.Errorf("%w: 文件数量异常", ErrInvalidTheme)
+	defer os.RemoveAll(staging)
+	t, err := validateExtracted(root)
+	if err != nil {
+		return Theme{}, false, err
 	}
-	tmp, err := os.MkdirTemp(m.dir, ".install-")
+	target := filepath.Join(m.dir, t.ID)
+	replaced := false
+	if info, err := os.Stat(target); err == nil && info.IsDir() {
+		replaced = true
+	} else if err == nil {
+		return Theme{}, false, ErrExists
+	}
+	if err := m.commitExtracted(root, t, target, replaced); err != nil {
+		return Theme{}, false, err
+	}
+	t.External = true
+	t.Path = target
+	return t, replaced, nil
+}
+
+func (m *Manager) installZip(archive io.ReaderAt, size int64, replace bool, expectedID string) (Theme, error) {
+	root, staging, err := m.extractZip(archive, size)
 	if err != nil {
 		return Theme{}, err
 	}
-	defer os.RemoveAll(tmp)
-
-	var total int64
-	for _, f := range zr.File {
-		name := strings.ReplaceAll(f.Name, "\\", "/")
-		if name == "" || strings.HasPrefix(name, "/") || strings.Contains(name, "\x00") {
-			return Theme{}, fmt.Errorf("%w: 非法路径", ErrInvalidTheme)
-		}
-		clean := path.Clean(name)
-		if clean == "." {
-			continue
-		}
-		if clean == ".." || strings.HasPrefix(clean, "../") || path.IsAbs(clean) || strings.Contains(clean, ":") {
-			return Theme{}, fmt.Errorf("%w: 非法路径 %s", ErrInvalidTheme, name)
-		}
-		if f.Mode()&os.ModeSymlink != 0 {
-			return Theme{}, fmt.Errorf("%w: 不允许符号链接", ErrInvalidTheme)
-		}
-		target := filepath.Join(tmp, filepath.FromSlash(clean))
-		if !strings.HasPrefix(target, tmp+string(os.PathSeparator)) {
-			return Theme{}, fmt.Errorf("%w: 非法路径", ErrInvalidTheme)
-		}
-		if f.FileInfo().IsDir() {
-			if err := os.MkdirAll(target, 0o755); err != nil {
-				return Theme{}, err
-			}
-			continue
-		}
-		if f.UncompressedSize64 > maxThemeFileSize {
-			return Theme{}, fmt.Errorf("%w: 单个文件超过 10MB", ErrInvalidTheme)
-		}
-		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-			return Theme{}, err
-		}
-		rc, err := f.Open()
-		if err != nil {
-			return Theme{}, err
-		}
-		dst, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
-		if err != nil {
-			rc.Close()
-			return Theme{}, err
-		}
-		written, copyErr := io.Copy(dst, io.LimitReader(rc, maxThemeFileSize+1))
-		closeErr := dst.Close()
-		rc.Close()
-		if copyErr != nil {
-			return Theme{}, copyErr
-		}
-		if closeErr != nil {
-			return Theme{}, closeErr
-		}
-		if written > maxThemeFileSize {
-			return Theme{}, fmt.Errorf("%w: 单个文件超过 10MB", ErrInvalidTheme)
-		}
-		total += written
-		if total > maxThemeTotal {
-			return Theme{}, fmt.Errorf("%w: 解压后体积过大", ErrInvalidTheme)
-		}
-	}
-
-	root, err := findThemeRoot(tmp)
+	defer os.RemoveAll(staging)
+	t, err := validateExtracted(root)
 	if err != nil {
 		return Theme{}, err
 	}
+	if expectedID != "" && t.ID != expectedID {
+		return Theme{}, fmt.Errorf("%w: 主题包 id 与已安装主题不一致", ErrInvalidTheme)
+	}
+	target := filepath.Join(m.dir, t.ID)
+	if _, err := os.Stat(target); err == nil {
+		if !replace {
+			return Theme{}, ErrExists
+		}
+	} else if replace {
+		return Theme{}, ErrNotFound
+	}
+	if err := m.commitExtracted(root, t, target, replace); err != nil {
+		return Theme{}, err
+	}
+	t.External = true
+	t.Path = target
+	return t, nil
+}
+
+func validateExtracted(root string) (Theme, error) {
 	t, err := readTheme(root)
 	if err != nil {
 		return Theme{}, err
 	}
-	if !validID(t.ID) || t.ID == DefaultID {
+	if !validID(t.ID) {
 		return Theme{}, fmt.Errorf("%w: 主题 id 只能包含小写字母、数字、点、下划线或短横线", ErrInvalidTheme)
 	}
-	if _, err := os.Stat(filepath.Join(root, "index.html")); err != nil {
+	if info, err := os.Stat(filepath.Join(root, "index.html")); err != nil || info.IsDir() {
 		return Theme{}, fmt.Errorf("%w: 缺少 index.html", ErrInvalidTheme)
 	}
 	if t.Preview != "" {
@@ -284,24 +291,152 @@ func (m *Manager) InstallZip(archive io.ReaderAt, size int64) (Theme, error) {
 			return Theme{}, fmt.Errorf("%w: preview 路径非法", ErrInvalidTheme)
 		}
 	}
-	target := filepath.Join(m.dir, t.ID)
-	if _, err := os.Stat(target); err == nil {
-		return Theme{}, ErrExists
+	if err := validateThemeFiles(root, t); err != nil {
+		return Theme{}, err
 	}
-	if root == tmp {
-		// Rename the temp directory itself.
-		if err := os.Rename(tmp, target); err != nil {
-			return Theme{}, err
-		}
-		// The deferred cleanup now targets a missing path, which is harmless.
-	} else {
-		if err := os.Rename(root, target); err != nil {
-			return Theme{}, err
-		}
-	}
-	t.External = true
-	t.Path = target
 	return t, nil
+}
+
+func (m *Manager) commitExtracted(root string, t Theme, target string, replace bool) error {
+	if !replace {
+		return os.Rename(root, target)
+	}
+	backup, err := os.MkdirTemp(m.dir, ".backup-")
+	if err != nil {
+		return err
+	}
+	_ = os.Remove(backup)
+	if err := os.Rename(target, backup); err != nil {
+		return err
+	}
+	if err := os.Rename(root, target); err != nil {
+		_ = os.Rename(backup, target)
+		return err
+	}
+	_ = os.RemoveAll(backup)
+	return nil
+}
+
+// ReplaceZip atomically replaces an installed theme with a zip of the same id.
+// The previous directory is restored if the swap fails.
+func (m *Manager) ReplaceZip(archive io.ReaderAt, size int64, expectedID string) (Theme, error) {
+	if !validID(expectedID) {
+		return Theme{}, ErrNotFound
+	}
+	target := filepath.Join(m.dir, expectedID)
+	if info, err := os.Stat(target); err != nil || !info.IsDir() {
+		return Theme{}, ErrNotFound
+	}
+	return m.installZip(archive, size, true, expectedID)
+}
+
+func validateThemeFiles(root string, t Theme) error {
+	if t.Hero != nil {
+		tpl, err := safeRelativePath(t.Hero.Template)
+		if err != nil {
+			return fmt.Errorf("%w: hero.template 路径非法", ErrInvalidTheme)
+		}
+		info, err := os.Stat(filepath.Join(root, filepath.FromSlash(tpl)))
+		if err != nil || info.IsDir() {
+			return fmt.Errorf("%w: 缺少 Hero 模板 %s", ErrInvalidTheme, tpl)
+		}
+	}
+	return nil
+}
+
+func (m *Manager) extractZip(archive io.ReaderAt, size int64) (string, string, error) {
+	if size <= 0 || size > maxArchiveSize {
+		return "", "", fmt.Errorf("%w: 压缩包需小于 30MB", ErrInvalidTheme)
+	}
+	zr, err := zip.NewReader(archive, size)
+	if err != nil {
+		return "", "", fmt.Errorf("%w: 无法读取 zip", ErrInvalidTheme)
+	}
+	if len(zr.File) == 0 || len(zr.File) > maxThemeFiles {
+		return "", "", fmt.Errorf("%w: 文件数量异常", ErrInvalidTheme)
+	}
+	tmp, err := os.MkdirTemp(m.dir, ".install-")
+	if err != nil {
+		return "", "", err
+	}
+	cleanup := func() { _ = os.RemoveAll(tmp) }
+	var total int64
+	for _, f := range zr.File {
+		name := strings.ReplaceAll(f.Name, "\\", "/")
+		if name == "" || strings.HasPrefix(name, "/") || strings.Contains(name, "\x00") {
+			cleanup()
+			return "", "", fmt.Errorf("%w: 非法路径", ErrInvalidTheme)
+		}
+		clean := path.Clean(name)
+		if clean == "." {
+			continue
+		}
+		if clean == ".." || strings.HasPrefix(clean, "../") || path.IsAbs(clean) || strings.Contains(clean, ":") {
+			cleanup()
+			return "", "", fmt.Errorf("%w: 非法路径 %s", ErrInvalidTheme, name)
+		}
+		if f.Mode()&os.ModeSymlink != 0 {
+			cleanup()
+			return "", "", fmt.Errorf("%w: 不允许符号链接", ErrInvalidTheme)
+		}
+		target := filepath.Join(tmp, filepath.FromSlash(clean))
+		if !strings.HasPrefix(target, tmp+string(os.PathSeparator)) {
+			cleanup()
+			return "", "", fmt.Errorf("%w: 非法路径", ErrInvalidTheme)
+		}
+		if f.FileInfo().IsDir() {
+			if err := os.MkdirAll(target, 0o755); err != nil {
+				cleanup()
+				return "", "", err
+			}
+			continue
+		}
+		if f.UncompressedSize64 > maxThemeFileSize {
+			cleanup()
+			return "", "", fmt.Errorf("%w: 单个文件超过 10MB", ErrInvalidTheme)
+		}
+		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+			cleanup()
+			return "", "", err
+		}
+		rc, err := f.Open()
+		if err != nil {
+			cleanup()
+			return "", "", err
+		}
+		dst, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+		if err != nil {
+			rc.Close()
+			cleanup()
+			return "", "", err
+		}
+		written, copyErr := io.Copy(dst, io.LimitReader(rc, maxThemeFileSize+1))
+		closeErr := dst.Close()
+		rc.Close()
+		if copyErr != nil {
+			cleanup()
+			return "", "", copyErr
+		}
+		if closeErr != nil {
+			cleanup()
+			return "", "", closeErr
+		}
+		if written > maxThemeFileSize {
+			cleanup()
+			return "", "", fmt.Errorf("%w: 单个文件超过 10MB", ErrInvalidTheme)
+		}
+		total += written
+		if total > maxThemeTotal {
+			cleanup()
+			return "", "", fmt.Errorf("%w: 解压后体积过大", ErrInvalidTheme)
+		}
+	}
+	root, err := findThemeRoot(tmp)
+	if err != nil {
+		cleanup()
+		return "", "", err
+	}
+	return root, tmp, nil
 }
 
 func findThemeRoot(tmp string) (string, error) {
@@ -345,14 +480,48 @@ func readTheme(dir string) (Theme, error) {
 	t.Author = strings.TrimSpace(t.Author)
 	t.Description = strings.TrimSpace(t.Description)
 	t.Preview = strings.TrimSpace(t.Preview)
+	t.Repository = strings.TrimSpace(t.Repository)
+	t.ReleaseAsset = strings.TrimSpace(t.ReleaseAsset)
 	if t.Name == "" {
 		t.Name = t.ID
 	}
 	if t.Version == "" {
 		t.Version = "1.0.0"
 	}
+	if t.Repository != "" && !repoPattern.MatchString(t.Repository) {
+		return Theme{}, fmt.Errorf("%w: repository 需为 owner/repo", ErrInvalidTheme)
+	}
+	if t.ReleaseAsset != "" && !assetPattern.MatchString(t.ReleaseAsset) {
+		return Theme{}, fmt.Errorf("%w: release_asset 文件名无效", ErrInvalidTheme)
+	}
 	if err := normalizeSettings(t.Settings); err != nil {
 		return Theme{}, err
+	}
+	if t.Hero != nil {
+		t.Hero.Template = strings.TrimSpace(t.Hero.Template)
+		t.Hero.Setting = strings.TrimSpace(t.Hero.Setting)
+		if t.Hero.Template == "" {
+			return Theme{}, fmt.Errorf("%w: hero.template 不能为空", ErrInvalidTheme)
+		}
+		if _, err := safeRelativePath(t.Hero.Template); err != nil {
+			return Theme{}, fmt.Errorf("%w: hero.template 路径非法", ErrInvalidTheme)
+		}
+		if t.Hero.Setting != "" {
+			found := false
+			for _, g := range t.Settings {
+				for _, f := range g.Fields {
+					if f.Key == t.Hero.Setting {
+						if f.Type != "boolean" {
+							return Theme{}, fmt.Errorf("%w: hero.setting 必须引用布尔设置项", ErrInvalidTheme)
+						}
+						found = true
+					}
+				}
+			}
+			if !found {
+				return Theme{}, fmt.Errorf("%w: hero.setting 引用了不存在的设置项", ErrInvalidTheme)
+			}
+		}
 	}
 	return t, nil
 }

@@ -20,11 +20,14 @@ Mote 采用单域名同源架构：页面、管理后台、开放 API、媒体�
 docker run -d --name mote --restart unless-stopped \
   -p 127.0.0.1:8787:8787 \
   -v mote-data:/data \
+  -v mote-themes:/themes \
   -e TZ=Asia/Shanghai \
   ghcr.io/usxs/mote:latest
 ```
 
 只绑定 `127.0.0.1`，让 Tunnel 访问本机，避免暴露到局域网。
+
+镜像已内置最新官方主题 **Mote Folio** 的种子包：容器首次启动时，entrypoint 会把缺失的官方主题复制到 `/themes`，不会覆盖已有主题或用户已更新的版本。之后可以在后台 **系统 → 主题管理** 热切换或一键更新主题，无需重启容器，也无需重新拉取后端镜像。请同时挂载 `/themes` 命名卷或目录，避免重建容器后丢失主题更新；`/data` 与 `/themes` 都建议纳入备份。
 
 > Mote 默认不信任转发头。通过 Tunnel 访问时，把连接到 Mote 的 cloudflared / 容器网桥地址加入 `MOTE_TRUSTED_PROXIES`（例如同主机时 `127.0.0.1/32`，Docker 默认网桥常见为 `172.17.0.1/32`）；否则限流和 IP 黑名单会按代理地址计算。
 
@@ -64,7 +67,7 @@ Mote 会为首页、文章、页面和列表页直接注入 title、description�
 
 ## 绑定挂载与目录权限
 
-Mote 镜像默认以非 root 用户 `mote`（uid/gid `10001:10001`）直接运行，没有 root entrypoint，因此不会自动修改挂载目录的归属。使用命名卷（`mote-data:/data`）时 Docker 会处理卷权限；改用绑定挂载宿主机目录时，需要让该目录对容器内运行用户可写。
+Mote 镜像以非 root 用户 `mote`（uid/gid `10001:10001`）运行，entrypoint 只负责复制随镜像预置的主题种子，不会以 root 修改挂载目录归属。使用命名卷（`mote-data:/data`、`mote-themes:/themes`）时 Docker 会处理卷权限；改用绑定挂载宿主机目录时，需要让 `/data` 与 `/themes` 对容器内运行用户可写。
 
 方式一：在 Compose 中指定与宿主机目录一致的 uid/gid（宿主机无需 root）：
 
@@ -77,6 +80,7 @@ services:
       - "127.0.0.1:8787:8787"
     volumes:
       - ./data:/data
+      - ./themes:/themes
     environment:
       TZ: Asia/Shanghai
 ```
@@ -84,15 +88,15 @@ services:
 并确保宿主机目录归属同一用户：
 
 ```bash
-mkdir -p ./data
-sudo chown -R 1000:1000 ./data
+mkdir -p ./data ./themes
+sudo chown -R 1000:1000 ./data ./themes
 ```
 
 方式二：保持容器默认的 `10001:10001`，把宿主机目录交给该 uid/gid：
 
 ```bash
-mkdir -p ./data
-sudo chown -R 10001:10001 ./data
+mkdir -p ./data ./themes
+sudo chown -R 10001:10001 ./data ./themes
 ```
 
 注意事项：
@@ -220,7 +224,7 @@ server {
 
 ## 二进制 + systemd（不使用 Docker）
 
-Linux（amd64/arm64）可直接运行安装脚本。脚本会自动下载对应架构的 Release 二进制；GitHub 直连失败时依次尝试内置加速节点，也支持自定义代理。
+Linux（amd64/arm64）可直接运行安装脚本。脚本会自动下载对应架构的 Release 二进制，并在首次安装时预置最新官方主题 `folio.zip`（可用 `MOTE_THEME_REPO`、`MOTE_THEME_VERSION`、`MOTE_THEME_ASSET` 覆盖；下载失败不阻断后端安装）；GitHub 直连失败时依次尝试内置加速节点，也支持自定义代理。升级时不会覆盖已有的 `/opt/mote/themes` 内容。
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/usxs/mote/main/scripts/install.sh -o /tmp/mote-install.sh && sudo bash /tmp/mote-install.sh
@@ -278,7 +282,7 @@ sudo MOTE_SHA256=... MOTE_VERSION=v0.5.0 bash /tmp/mote-install.sh install
 
 GitHub 加速节点是第三方服务，可能篡改下载内容。脚本会优先直连 GitHub；只有直连失败才使用代理，并在使用代理时给出提示。对安全要求较高时，请设置 `MOTE_SHA256` 校验，或从 GitHub 自行下载后按二进制方式部署。
 
-脚本不修改防火墙。公网部署还需要放行端口，或像推荐拓扑一样只监听本机并由 Cloudflare Tunnel/Nginx 转发。升级前建议先在后台 **设置 → 系统 → 备份与恢复** 下载备份，或执行 `sudo mote backup`。`backup` 命令只打包数据目录；使用 MySQL 时数据库内容需要后台备份或 `mysqldump`。
+脚本不修改防火墙。公网部署还需要放行端口，或像推荐拓扑一样只监听本机并由 Cloudflare Tunnel/Nginx 转发。升级前建议先在后台 **设置 → 系统 → 备份与恢复** 下载备份，或执行 `sudo mote backup`。`backup` 命令只打包数据目录；请另行备份主题目录 `/opt/mote/themes`；使用 MySQL 时数据库内容需要后台备份或 `mysqldump`。
 
 ### 管理员账户恢复
 
@@ -303,7 +307,9 @@ services:
     image: ghcr.io/usxs/mote:latest
     restart: unless-stopped
     ports: ["127.0.0.1:8787:8787"]
-    volumes: ["mote-data:/data"]
+    volumes:
+      - mote-data:/data
+      - mote-themes:/themes
     environment:
       MOTE_DB_DRIVER: mysql
       MOTE_DB_DSN: "mote:password@tcp(mysql:3306)/mote?charset=utf8mb4&parseTime=false&loc=Local"
@@ -321,6 +327,7 @@ services:
 
 volumes:
   mote-data:
+  mote-themes:
   mysql-data:
 ```
 
@@ -328,7 +335,7 @@ volumes:
 
 - 库字符集需为 `utf8mb4`，排序规则建议 `utf8mb4_unicode_ci`。
 - 先建库和用户，Mote 只负责建表与迁移。
-- MySQL 模式下 `data/uploads` 仍然是本地目录，媒体文件不进数据库。
+- MySQL 模式下 `data/uploads` 仍然是本地目录，媒体文件不进数据库；主题仍需单独挂载 `/themes`。
 
 ## 升级
 
@@ -337,7 +344,7 @@ docker pull ghcr.io/usxs/mote:latest
 docker compose up -d
 ```
 
-或替换二进制后重启。启动时会自动执行数据库迁移；跨版本升级前仍建议备份 `data/`。后台右上角的更新横幅只做提示，不会自动升级。
+或替换二进制后重启。启动时会自动执行数据库迁移；跨版本升级前仍建议备份 `data/` 与主题目录。安装脚本升级后端时会缺失才补装官方主题，不会覆盖已有主题；主题更新请在后台 **系统 → 主题管理** 完成，与后端升级相互独立。后台右上角的更新横幅只做提示，不会自动升级。
 
 ## 安全清单
 
@@ -346,4 +353,4 @@ docker compose up -d
 - [ ] 公网初始化时设置 `MOTE_SETUP_TOKEN`。
 - [ ] 管理员使用长密码；后台「设置 → 登录设备」可踢掉其他会话。
 - [ ] 反向代理层限制请求体大小与超时。
-- [ ] 定期备份 `data/`。
+- [ ] 定期备份 `data/` 与主题目录（`MOTE_THEMES_DIR` 或程序同级 `themes/`）。

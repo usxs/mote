@@ -21,7 +21,7 @@ my-theme/
     └── theme.js
 ```
 
-`theme.json` 的 `id` 必须与目录名一致，只能包含小写字母、数字、点、下划线和短横线，且不能是 `default`。根目录必须包含 `theme.json` 和 `index.html`。
+`theme.json` 的 `id` 必须与目录名一致，只能包含小写字母、数字、点、下划线和短横线。根目录必须包含 `theme.json` 和 `index.html`。主题不内嵌在后端二进制中，由后台 **系统 → 主题管理** 安装、更新或热切换；站点必须至少保留一个启用主题。
 
 ## 最小可用主题
 
@@ -191,7 +191,50 @@ window.MOTE_CONFIG = {
 }
 ```
 
-主题 JS 可以通过公开的站点设置接口读取当前值；设置只影响外观，不要用来生成正文。
+- 设置值保存在 `theme.<theme-id>.<field-key>`，按 schema 校验；主题升级后失效的值回退到字段默认值。主题更新不会丢失设置。
+- 后台 **设置 → 系统设置** 维护站点级设置（每页文章数、默认封面、页脚版权/备案等），它们属于站点而不属于主题，保存在 `site.*`。
+- 主题 JS 可通过 `GET /api/v1/theme` 或公开站点设置读取当前值；设置只影响外观，不要用来生成正文。
+
+## 更新仓库与 Hero 能力
+
+`theme.json` 还可以声明两个可选能力：
+
+```json
+{
+  "id": "folio",
+  "repository": "usxs/mote-theme-folio",
+  "release_asset": "folio.zip",
+  "hero": {
+    "template": "hero.html",
+    "setting": "hero_enabled"
+  },
+  "settings": [
+    {
+      "key": "hero",
+      "label": "首页 Hero",
+      "fields": [
+        { "key": "hero_enabled", "label": "启用首页 Hero", "type": "boolean", "default": true }
+      ]
+    }
+  ]
+}
+```
+
+- `repository` 为 GitHub `owner/repo`（可选），`release_asset` 为 Release 中主题 zip 资产名（可选，默认 `<id>.zip`）。后台主题管理对声明了仓库的主题提供“检查更新”：后端请求 `GET https://api.github.com/repos/{repository}/releases/latest`，匹配资产后校验并原子替换主题目录，保留全部设置；可通过 `MOTE_UPDATE_TOKEN` 使用令牌。没有声明仓库时后端拒绝一键更新，需手动上传 zip。手动上传同 ID 的 zip 也会执行同样的安全更新。
+- `hero` 声明首页 Hero 模板路径与对应的布尔设置项（`setting` 可省略，省略时始终启用）。后端只在当前主题被启用、请求为干净的首页第一页且该设置开启时读取并渲染模板；模板支持以下占位符：
+  - `{{MOTE_SITE_TITLE}}` / `{{MOTE_SITE_DESCRIPTION}}` / `{{MOTE_SITE_MARK}}`
+  - `{{MOTE_SITE_DESCRIPTION_ATTR}}`（描述为空时输出 ` hidden`）
+  - `{{MOTE_HERO_LOGO_CLASS}}` / `{{MOTE_HERO_LOGO_CONTENT}}`（有站点 Logo 时输出图片，否则输出站点首字）
+- `index.html` 与 `error.html` 支持品牌占位符：`{{MOTE_SITE_TITLE}}`、`{{MOTE_SITE_DESCRIPTION}}`、`{{MOTE_SITE_MARK}}`、`{{MOTE_BRAND_LOGO_ATTR}}`、`{{MOTE_BRAND_LOGO_URL}}`、`{{MOTE_BRAND_MARK_ATTR}}`、`{{MOTE_NEWSLETTER_FORM_ATTR}}`、`{{MOTE_ASSET_VERSION}}`（后端静态资源版本号，用于 `fonts.css` 等后端资源缓存刷新）。`{{MOTE_NAV}}` 可作为导航占位。
+- 主题 `hero.setting` 必须指向 `settings` 中一个 `boolean` 字段；旧站点若未保存该值，后端对 `hero_enabled` 会兼容回退到 `site.hero_enabled`。
+
+## 启用、删除与更新规则
+
+- 当前启用主题保存在 `active_theme`。若未设置、目录缺失或损坏，按 `folio` → 按 ID 排序的首个可用主题回退，但不会改写已保存的值；没有可用主题时公开页面返回 503，后台仍可上传/启用主题。
+- 当前启用的主题不能直接删除（接口返回 409 `theme_active`），必须先启用其他主题；站点必须至少保留一个可用主题。
+- 上传新主题返回 201；上传同 ID 主题包（或一键更新）会原子替换并返回 200 且 `replaced=true`，包括更新当前启用主题。
+- 安装/更新限制：压缩包 30MB、单文件 10MB、解压总量 80MB、最多 1000 个文件；拒绝 Zip Slip、绝对路径、符号链接和非法主题 ID。
+- 主题的 `index.html`、`error.html`、Hero 模板和静态资源均实时读取，切换或更新后刷新即可生效。
 
 ## 公开 API 的定位
 
@@ -224,13 +267,13 @@ window.MOTE_CONFIG = {
 - 删除首屏数据请求和 `#main` 替换；保留 `#main` 让服务端注入。
 - 删除前端 title/meta/canonical 写入；在 `<head>` 放 `<!--seo:start-->...<!--seo:end-->`。
 - 删除全局链接拦截和 `popstate` 渲染；需要交互的组件单独绑定。
-- 增加 `error.html`，或直接使用内置错误页。
+- 增加 `error.html`，或直接使用后端内置错误页兜底。
 - 保留主题切换、菜单、灯箱、评论等增强逻辑。
 - 如果主题有自己的文章卡片样式，按服务端注入的类名调整 CSS，而不是重新渲染列表。
 
 ## 本地开发与验收
 
-把主题目录放到 `themes/my-theme/`，在后台激活，或直接修改内置 `frontend/` 做默认主题开发。
+把主题目录放到 `themes/my-theme/`（或设置 `MOTE_THEMES_DIR` 指向主题根目录）并在后台激活；也可以 `git clone https://github.com/usxs/mote-theme-folio` 到 `themes/folio/` 以官方主题为参考。也可以运行 `bash scripts/fetch-theme.sh` 直接拉取最新官方主题包到本地 `themes/`。修改主题静态文件后刷新浏览器即可生效，无需重新编译后端。
 
 ```bash
 # 构建并启动

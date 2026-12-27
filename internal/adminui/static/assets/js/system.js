@@ -8,10 +8,10 @@ import {
   safeHref, setButtonBusy, flashButtonSuccess, textInput, truncate,
   passkeySupported, passkeyErrorMessage, createPasskey, credentialToJSON, labelTable,
   identifyDevice, deviceGlyph, collapsibleList,
-} from './core.js?v=1.0.8';
-import { autoBackupPanel } from './auto_backup.js?v=1.0.8';
-import { createRedirectsPanel } from './redirects.js?v=1.0.8';
-import { transferPanel, webhookSettingsPanel, indexNowSettingsPanel } from './batch2.js?v=1.0.8';
+} from './core.js?v=1.0.9';
+import { autoBackupPanel } from './auto_backup.js?v=1.0.9';
+import { createRedirectsPanel } from './redirects.js?v=1.0.9';
+import { transferPanel, webhookSettingsPanel, indexNowSettingsPanel } from './batch2.js?v=1.0.9';
 
 /* ------------------------------------------------------------------ */
 /* Shared bits                                                         */
@@ -1825,6 +1825,38 @@ export async function settingsPage({ ctx, query }) {
     hint: '已删除内容在回收站中保留的天数；0 表示不自动清理。默认 30 天，最长 3650 天。',
   });
 
+  /* Site-level fields that used to live in the built-in theme's settings
+     screen. They remain backend-owned because every theme reads them. */
+  const footerInput = h('textarea', {
+    class: 'input', rows: 2, maxlength: '500',
+    placeholder: '显示在公开站点页脚的文案',
+  }, site.footer || '');
+  const copyrightInput = textInput(site.copyright || '', {
+    maxlength: '200', placeholder: '© 2026 站点名称',
+  });
+  const icpInput = textInput(site.icp || '', {
+    maxlength: '100', placeholder: '备案号（可选）',
+  });
+  const postsPerPageInput = h('input', {
+    class: 'input', type: 'number', min: '1', max: '50', step: '1', inputmode: 'numeric',
+    value: String(intSetting(site.posts_per_page, 10)),
+  });
+  const archivePerPageInput = h('input', {
+    class: 'input', type: 'number', min: '1', max: '100', step: '1', inputmode: 'numeric',
+    value: String(intSetting(site.archive_per_page, 30)),
+  });
+  const categoryPerPageInput = h('input', {
+    class: 'input', type: 'number', min: '1', max: '100', step: '1', inputmode: 'numeric',
+    value: String(intSetting(site.category_per_page, 10)),
+  });
+  const tagPerPageInput = h('input', {
+    class: 'input', type: 'number', min: '1', max: '100', step: '1', inputmode: 'numeric',
+    value: String(intSetting(site.tag_per_page, 10)),
+  });
+  const defaultCover = checkboxField('列表默认显示封面', Boolean(site.default_cover), {
+    hint: '文章未设置封面时，列表使用默认封面占位。',
+  });
+
   /* SEO and indexing. Empty values fall back to the site title/description so
      an existing instance keeps working without configuring anything. */
   const seo = site.seo || {};
@@ -1930,11 +1962,9 @@ export async function settingsPage({ ctx, query }) {
       language: languageSelect.value,
       private: privateField.control.checked,
       site_url: siteURLInput.value.trim(),
-      /* Theme-owned fields are edited on the 主题管理 screen. Keep the loaded
-         values here so saving basic settings never clears them. */
-      footer: site.footer || '',
-      copyright: site.copyright || '',
-      icp: site.icp || '',
+      footer: footerInput.value.trim(),
+      copyright: copyrightInput.value.trim(),
+      icp: icpInput.value.trim(),
       analytics: analyticsInput.value.trim(),
       cors_origins: corsInput.value.trim(),
       comments_enabled: commentsEnabled.control.checked,
@@ -1955,13 +1985,15 @@ export async function settingsPage({ ctx, query }) {
       link_check_interval_hours: Number(linkCheckIntervalInput.value),
       owner_nickname: ownerNicknameInput.value.trim(),
       blocked_nicknames: blockedNicknamesInput.value,
-      posts_per_page: Number(site.posts_per_page) || 10,
-      archive_per_page: Number(site.archive_per_page) || 30,
-      category_per_page: Number(site.category_per_page) || 10,
-      tag_per_page: Number(site.tag_per_page) || 10,
+      posts_per_page: readIntegerInput(postsPerPageInput),
+      archive_per_page: readIntegerInput(archivePerPageInput),
+      category_per_page: readIntegerInput(categoryPerPageInput),
+      tag_per_page: readIntegerInput(tagPerPageInput),
       slug_strategy: slugStrategy.value,
       recycle_retention_days: Number(recycleRetentionInput.value),
-      default_cover: Boolean(site.default_cover),
+      default_cover: defaultCover.control.checked,
+      /* Home hero is a theme setting now; keep the legacy value untouched so
+         upgraded installations preserve their previous switch state. */
       hero_enabled: Boolean(site.hero_enabled),
       timezone: timezone.input.value.trim(),
       blocked_ips: blockedIPsInput.value.trim(),
@@ -2052,6 +2084,10 @@ export async function settingsPage({ ctx, query }) {
     }
     setFieldError(recycleRetentionField, '');
     const integerRules = [
+      [postsPerPageInput, '首页每页文章数', 1, 50],
+      [archivePerPageInput, '归档每页条数', 1, 100],
+      [categoryPerPageInput, '分类每页条数', 1, 100],
+      [tagPerPageInput, '标签每页条数', 1, 100],
       [commentMinSecondsInput, '评论最短填写时间', 0, 60],
       [commentRateLimitInput, '评论频率上限', 1, 600],
       [commentRateBurstInput, '评论突发额度', 1, 100],
@@ -2181,14 +2217,27 @@ export async function settingsPage({ ctx, query }) {
     siteURLField,
     timezone.wrap,
     recycleRetentionField,
+    h('h3', { class: 'form-section-title' }, '页脚信息'),
+    field('页脚文案', footerInput, { hint: '由主题渲染在公开站点页脚；留空则使用站点描述或主题默认文案。' }),
+    h('div', { class: 'form-grid' },
+      field('版权信息', copyrightInput, { hint: '显示在页脚的版权声明。' }),
+      field('备案号', icpInput, { hint: '显示在页脚的 ICP 备案号（可选）。' })),
     field('CORS 允许来源', corsInput, { hint: '多个来源用逗号分隔；同源部署通常留空，仅跨域调用 API 时需要。' }),
     field('统计代码', analyticsInput, { hint: '原样注入到公开页面，请只粘贴可信代码。' }),
   ], '基本设置已保存');
 
-  const postsForm = siteFormCard('文章链接', '文章别名的生成方式。列表分页和默认封面已移至「主题管理」。', [
+  const postsForm = siteFormCard('文章列表与链接', '文章别名、列表分页和默认封面。', [
     field('别名生成策略', slugStrategy, {
       hint: '仅在新建文章未填写别名时生效；已有链接不会改变。',
     }),
+    h('h3', { class: 'form-section-title' }, '列表分页'),
+    h('div', { class: 'form-grid' },
+      field('首页每页文章数', postsPerPageInput, { hint: '1–50 篇，默认 10。' }),
+      field('归档每页条数', archivePerPageInput, { hint: '1–100 条，默认 30。' })),
+    h('div', { class: 'form-grid' },
+      field('分类每页条数', categoryPerPageInput, { hint: '1–100 条，默认 10。' }),
+      field('标签每页条数', tagPerPageInput, { hint: '1–100 条，默认 10。' })),
+    defaultCover,
   ], '文章设置已保存');
 
   const statsForm = siteFormCard('数据统计', '由后端代理 Umami API，凭证不会发送到公开前台。未配置时数据看板会优雅降级。', [
@@ -3846,6 +3895,16 @@ export async function themeSettingsPage({ ctx, embedded = false } = {}) {
     const res = await api('/api/admin/theme-settings');
     payload = res.data || {};
   } catch (err) {
+    if (err && (err.code === 'theme_not_found' || err.status === 404)) {
+      return h('div', { class: 'page-stack' }, sectionCard('主题设置', {
+        description: '主题设置由当前启用的主题提供。',
+        body: emptyState({
+          icon: 'sun',
+          title: '尚未启用主题',
+          description: '请先安装并启用一个主题，再配置主题设置。',
+        }),
+      }));
+    }
     return h('div', { class: 'page-stack' }, errorState(err, () => ctx && ctx.reload && ctx.reload()));
   }
   const theme = payload.theme || {};
@@ -3854,8 +3913,7 @@ export async function themeSettingsPage({ ctx, embedded = false } = {}) {
   const themeBody = h('div', { class: 'theme-body' },
     h('div', { class: 'theme-title-row' },
       h('h3', { class: 'theme-name' }, theme.name || theme.id || '未知主题'),
-      h('span', { class: 'chip chip-accent' }, '当前使用'),
-      theme.external ? h('span', { class: 'chip chip-muted' }, '外部主题') : h('span', { class: 'chip chip-muted' }, '内置')),
+      h('span', { class: 'chip chip-accent' }, '当前使用')),
     h('p', { class: 'theme-desc' }, theme.description || '该主题没有提供描述。'),
     h('p', { class: 'theme-meta' },
       `v${theme.version || '1.0.0'}`,
