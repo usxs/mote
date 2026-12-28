@@ -187,3 +187,57 @@ func TestRenderMenuHTMLAndInject(t *testing.T) {
 		t.Fatalf("placeholder was not injected: %s", page)
 	}
 }
+
+func TestRenderMenuHTMLActiveNavByPath(t *testing.T) {
+	cfg := MenuConfig{Items: []MenuItem{
+		{Key: "home", Type: "system", Name: "首页", URL: "/"},
+		{Key: "moments", Type: "system", Name: "瞬间", URL: "/moments"},
+		{Key: "detection", Type: "system", Name: "检测", URL: "/detection"},
+		{Type: "custom", Name: "资源", URL: "/resources", Children: []MenuItem{
+			{Type: "custom", Name: "文档", URL: "/docs"},
+		}},
+		{Type: "custom", Name: "外链", URL: "https://example.com/posts"},
+	}}
+
+	tests := []struct {
+		name        string
+		path        string
+		origin      string
+		wantActive  string
+		wantNoMatch string
+	}{
+		{name: "article maps home", path: "/post/hello", wantActive: `<a href="/" data-nav="home" aria-current="page">首页</a>`, wantNoMatch: `data-nav="moments" aria-current`},
+		{name: "trailing slash", path: "/moments/", wantActive: `<a href="/moments" data-nav="moments" aria-current="page">瞬间</a>`, wantNoMatch: `data-nav="home" aria-current`},
+		{name: "probe alias maps detection", path: "/probe", wantActive: `<a href="/detection" data-nav="detection" aria-current="page">检测</a>`, wantNoMatch: `data-nav="home" aria-current`},
+		{name: "custom exact wins", path: "/resources", wantActive: `<a href="/resources" class="nav-dropdown-link" aria-current="page">资源</a>`, wantNoMatch: `data-nav="home" aria-current`},
+		{name: "child exact marks dropdown", path: "/docs", wantActive: `<div class="nav-dropdown is-active" data-nav-dropdown><a href="/resources" class="nav-dropdown-link">资源</a>`, wantNoMatch: `data-nav="home" aria-current`},
+		{name: "query ignored", path: "/docs", origin: "http://localhost", wantActive: `<a href="/docs" data-menu-child="1" aria-current="page">文档</a>`, wantNoMatch: `data-nav="home" aria-current`},
+		{name: "external link ignored", path: "/posts", origin: "http://localhost", wantActive: `<a href="/" data-nav="home" aria-current="page">首页</a>`, wantNoMatch: `href="https://example.com/posts" aria-current`},
+		{name: "same origin absolute link matches", path: "/docs", origin: "http://localhost", wantActive: `<a href="/docs" data-menu-child="1" aria-current="page">文档</a>`, wantNoMatch: `data-nav="home" aria-current`},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			html := renderMenuHTMLForPath(cfg, tc.path, tc.origin)
+			if !strings.Contains(html, tc.wantActive) {
+				t.Fatalf("path %q missing active markup %q:\n%s", tc.path, tc.wantActive, html)
+			}
+			if tc.wantNoMatch != "" && strings.Contains(html, tc.wantNoMatch) {
+				t.Fatalf("path %q unexpectedly matched %q:\n%s", tc.path, tc.wantNoMatch, html)
+			}
+		})
+	}
+
+	// Same-origin absolute menu URLs resolve to the same path.
+	absoluteCfg := MenuConfig{Items: []MenuItem{
+		{Key: "home", Type: "system", Name: "首页", URL: "/"},
+		{Type: "custom", Name: "文档", URL: "http://localhost/docs"},
+	}}
+	html := renderMenuHTMLForPath(absoluteCfg, "/docs", "http://localhost")
+	if !strings.Contains(html, `<a href="http://localhost/docs" aria-current="page">文档</a>`) {
+		t.Fatalf("same-origin absolute link should be active:\n%s", html)
+	}
+	html = renderMenuHTMLForPath(absoluteCfg, "/docs", "https://other.example")
+	if strings.Contains(html, `href="http://localhost/docs" aria-current`) {
+		t.Fatalf("other-origin absolute link must not be active:\n%s", html)
+	}
+}

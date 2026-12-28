@@ -373,42 +373,164 @@ func (s *Server) systemMenuHasContent(key string) bool {
 	}
 }
 
+// normalizeMenuPath matches the theme's location.pathname comparison: keep
+// the root slash and ignore trailing slashes only.
+func normalizeMenuPath(value string) string {
+	if value == "" {
+		return "/"
+	}
+	for len(value) > 1 && strings.HasSuffix(value, "/") {
+		value = strings.TrimSuffix(value, "/")
+	}
+	if !strings.HasPrefix(value, "/") {
+		value = "/" + value
+	}
+	return value
+}
+
+// activeMenuKeyForPath maps article/detail routes to home and system pages to
+// their own key, matching the theme's activeNavFor fallback.
+func activeMenuKeyForPath(currentPath string) string {
+	switch normalizeMenuPath(currentPath) {
+	case "/moments":
+		return "moments"
+	case "/links":
+		return "links"
+	case "/detection", "/probe":
+		return "detection"
+	case "/nav":
+		return "nav"
+	case "/archive":
+		return "archive"
+	case "/search":
+		return "search"
+	default:
+		return "home"
+	}
+}
+
+// menuItemLinkPath returns the normalized same-origin pathname for a menu URL.
+// External links and malformed URLs never participate in active matching.
+func menuItemLinkPath(rawURL, origin string) string {
+	parsed, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil || parsed.Path == "" || !strings.HasPrefix(parsed.Path, "/") {
+		return ""
+	}
+	if parsed.Scheme != "" || parsed.Host != "" {
+		normalizedOrigin := strings.TrimRight(strings.TrimSpace(origin), "/")
+		if normalizedOrigin == "" || !strings.EqualFold(parsed.Scheme+"://"+parsed.Host, normalizedOrigin) {
+			return ""
+		}
+	}
+	return normalizeMenuPath(parsed.Path)
+}
+
+type menuRenderState struct {
+	currentPath string
+	origin      string
+	activeKey   string
+	hasExact    bool
+}
+
+func newMenuRenderState(cfg MenuConfig, currentPath, origin string) menuRenderState {
+	if currentPath == "" {
+		return menuRenderState{}
+	}
+	current := normalizeMenuPath(currentPath)
+	state := menuRenderState{
+		currentPath: current,
+		origin:      origin,
+		activeKey:   activeMenuKeyForPath(current),
+	}
+	var hasExact func(MenuItem) bool
+	hasExact = func(item MenuItem) bool {
+		if item.Hidden {
+			return false
+		}
+		if menuItemLinkPath(item.URL, origin) == current {
+			return true
+		}
+		for _, child := range item.Children {
+			if hasExact(child) {
+				return true
+			}
+		}
+		return false
+	}
+	for _, item := range cfg.Items {
+		if hasExact(item) {
+			state.hasExact = true
+			break
+		}
+	}
+	return state
+}
+
+func (state menuRenderState) itemActive(item MenuItem) bool {
+	if state.currentPath == "" || item.Hidden {
+		return false
+	}
+	if state.hasExact {
+		return menuItemLinkPath(item.URL, state.origin) == state.currentPath
+	}
+	return item.Type == "system" && item.Key == state.activeKey
+}
+
 func renderMenuHTML(cfg MenuConfig) string {
+	return renderMenuHTMLForPath(cfg, "", "")
+}
+
+func renderMenuHTMLForPath(cfg MenuConfig, currentPath, origin string) string {
+	state := newMenuRenderState(cfg, currentPath, origin)
 	var b strings.Builder
 	for _, item := range cfg.Items {
 		if item.Hidden {
 			continue
 		}
 		if len(item.Children) > 0 {
-			b.WriteString(`<div class="nav-dropdown" data-nav-dropdown>`)
-			b.WriteString(menuLinkHTML(item, false, "nav-dropdown-link"))
+			parentActive := state.itemActive(item)
+			var childrenHTML strings.Builder
+			childActive := false
+			for _, child := range item.Children {
+				if child.Hidden {
+					continue
+				}
+				active := state.itemActive(child)
+				if active {
+					childActive = true
+				}
+				childrenHTML.WriteString(menuLinkHTML(child, true, "", active))
+			}
+			dropdownClass := "nav-dropdown"
+			if parentActive || childActive {
+				dropdownClass += " is-active"
+			}
+			b.WriteString(`<div class="`)
+			b.WriteString(dropdownClass)
+			b.WriteString(`" data-nav-dropdown>`)
+			b.WriteString(menuLinkHTML(item, false, "nav-dropdown-link", parentActive))
 			b.WriteString(`<button type="button" class="nav-dropdown-toggle" aria-expanded="false" aria-haspopup="true" aria-label="展开「`)
 			b.WriteString(html.EscapeString(item.Name))
 			b.WriteString(`」子菜单">`)
 			b.WriteString(`<svg class="nav-dropdown-chevron" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`)
 			b.WriteString(`</button><div class="nav-dropdown-menu" hidden>`)
-			for _, child := range item.Children {
-				if child.Hidden {
-					continue
-				}
-				b.WriteString(menuLinkHTML(child, true))
-			}
+			b.WriteString(childrenHTML.String())
 			b.WriteString(`</div></div>`)
 			continue
 		}
-		b.WriteString(menuLinkHTML(item, false))
+		b.WriteString(menuLinkHTML(item, false, "", state.itemActive(item)))
 	}
 	return b.String()
 }
 
-func menuLinkHTML(item MenuItem, child bool, class ...string) string {
+func menuLinkHTML(item MenuItem, child bool, class string, active bool) string {
 	var b strings.Builder
 	b.WriteString(`<a href="`)
 	b.WriteString(html.EscapeString(item.URL))
 	b.WriteString(`"`)
-	if len(class) > 0 && class[0] != "" {
+	if class != "" {
 		b.WriteString(` class="`)
-		b.WriteString(html.EscapeString(class[0]))
+		b.WriteString(html.EscapeString(class))
 		b.WriteString(`"`)
 	}
 	if item.Type == "system" {
@@ -422,6 +544,9 @@ func menuLinkHTML(item MenuItem, child bool, class ...string) string {
 	if item.Target == "_blank" {
 		b.WriteString(` target="_blank" rel="noopener noreferrer"`)
 	}
+	if active {
+		b.WriteString(` aria-current="page"`)
+	}
 	b.WriteString(`>`)
 	b.WriteString(html.EscapeString(item.Name))
 	b.WriteString(`</a>`)
@@ -429,7 +554,11 @@ func menuLinkHTML(item MenuItem, child bool, class ...string) string {
 }
 
 func injectMenu(data []byte, menu MenuConfig) []byte {
-	return []byte(strings.ReplaceAll(string(data), "{{MOTE_NAV}}", renderMenuHTML(menu)))
+	return injectMenuForPath(data, menu, "", "")
+}
+
+func injectMenuForPath(data []byte, menu MenuConfig, currentPath, origin string) []byte {
+	return []byte(strings.ReplaceAll(string(data), "{{MOTE_NAV}}", renderMenuHTMLForPath(menu, currentPath, origin)))
 }
 
 func (s *Server) handleAdminMenu(w http.ResponseWriter, r *http.Request) {

@@ -1043,7 +1043,7 @@ func (s *Server) handleFrontend(w http.ResponseWriter, r *http.Request) {
 		if t, ok := s.activeTheme(); ok && s.homeHeroHTML(r, sc, t) != "" {
 			data = bytes.Replace(data, []byte("<body>"), []byte(`<body class="has-hero">`), 1)
 		}
-		data = injectMenu(data, s.visibleMenu())
+		data = injectMenuForPath(data, s.visibleMenu(), r.URL.Path, requestOrigin(r))
 	}
 	_, _ = w.Write(data)
 }

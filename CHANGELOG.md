@@ -4,9 +4,17 @@ All notable changes to Mote are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project aims
 to use [Semantic Versioning](https://semver.org/).
 
-The latest release is **v1.1.0**. An English mirror is maintained in
+The latest release is **v1.1.1**. An English mirror is maintained in
 [CHANGELOG.en.md](CHANGELOG.en.md); both files are used to build bilingual
 GitHub Release notes.
+
+## [1.1.1] - 2026-12-28
+
+### Fixed
+
+- 服务端渲染导航激活状态：页面 HTML 直接输出 `aria-current="page"` 与 `.nav-dropdown.is-active`，文章页回到首页导航，`/probe` 映射到检测，自定义菜单支持精确匹配与子菜单高亮，同源绝对链接可匹配，外链与查询串不参与匹配；修复慢网下导航高亮在 `app.js` 加载并完成 hydration 前闪烁或延迟的问题。
+- 配合 Mote Folio 1.0.4 调整首屏渲染顺序：导航高亮随首帧出现，正文延迟一帧淡入，并兼容 `prefers-reduced-motion` 与首次访问首页 Hero；补充导航激活状态单元测试。
+- 静态资源查询串提升到 `1.1.1`，同步更新官网、OpenAPI、管理后台与相关测试。
 
 ## [1.1.0] - 2026-12-28
 

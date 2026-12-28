@@ -4,7 +4,15 @@ All notable changes to Mote are documented here. This file mirrors
 [CHANGELOG.md](CHANGELOG.md); release notes are generated from both files so
 every GitHub Release is bilingual.
 
-The latest release is **v1.1.0**.
+The latest release is **v1.1.1**.
+
+## [1.1.1] - 2026-12-28
+
+### Fixed
+
+- Server-render the active navigation state: page HTML now emits `aria-current="page"` and `.nav-dropdown.is-active` directly. Article pages highlight Home, `/probe` maps to Detection, custom menus support exact matching and child highlighting, same-origin absolute links match, and external links or query strings do not participate. This fixes the nav highlight flashing or appearing late on slow networks before `app.js` loads and hydrates.
+- Coordinated first-paint ordering with Mote Folio 1.0.4: the active nav highlight draws on the first frame, while main content fades in one frame later, with support for `prefers-reduced-motion` and the first-visit home Hero; added unit tests for active nav rendering.
+- Bumped static asset queries to `1.1.1` and updated the website, OpenAPI, admin UI and related tests.
 
 ## [1.1.0] - 2026-12-28
 
