@@ -16,16 +16,18 @@ func TestPublicPagesLoadBundledFonts(t *testing.T) {
 			`assets/mote/fonts/fonts.css?v=1.1.0`,
 			`assets/mote/fonts/files/inter-latin-wght-normal.woff2`,
 			`assets/mote/fonts/files/SmileySans-Oblique.ttf.woff2`,
-			`assets/site.css?v=6`,
+			`assets/site.css?v=7`,
+			`assets/site.js?v=3`,
 		},
 		"../../www/en/index.html": {
 			`../assets/mote/fonts/fonts.css?v=1.1.0`,
 			`../assets/mote/fonts/files/inter-latin-wght-normal.woff2`,
-			`../assets/site.css?v=6`,
+			`../assets/site.css?v=7`,
+			`../assets/site.js?v=3`,
 		},
 		"../../www/404.html": {
 			`/assets/mote/fonts/fonts.css?v=1.1.0`,
-			`/assets/site.css?v=6`,
+			`/assets/site.css?v=7`,
 		},
 	}
 	for file, wants := range checks {

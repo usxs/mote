@@ -3,33 +3,35 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Mote 1.1 — 安静的自托管内容系统</title>
-  <meta name="description" content="Mote 1.1 把后端收拢为单个 Go 二进制，把前台交给独立的主题目录。文章、瞬间、导航、评论与订阅都在一个安静的后台里，数据留在自己的服务器上。">
+  <title>Mote 1.1 — 自托管内容系统</title>
+  <meta name="description" content="Mote 1.1：单个 Go 后端二进制，前台由独立主题目录驱动。文章、瞬间、导航、评论与订阅集中在一个后台，数据留在自己的服务器。">
   <link rel="canonical" href="https://www.mote.blog/">
   <link rel="alternate" hreflang="zh-Hans" href="https://www.mote.blog/">
   <link rel="alternate" hreflang="en" href="https://www.mote.blog/en/">
   <link rel="alternate" hreflang="x-default" href="https://www.mote.blog/">
   <meta name="theme-color" content="#f6f1e7">
   <meta property="og:title" content="Mote 1.1 — 内容是你的，界面也可以是">
-  <meta property="og:description" content="单个 Go 后端二进制，独立的主题目录。主题热切换与在线更新、按领域拆分的后端、全量安全审计修复，以及 65× 的列表首页提速。">
+  <meta property="og:description" content="单个 Go 后端二进制，独立的主题目录；支持主题热切换与在线更新，后端按领域拆分，修复安全审计问题，列表首页提速 65×。">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://www.mote.blog/">
   <meta property="og:image" content="https://www.mote.blog/og.png">
   <meta property="og:locale" content="zh_CN">
   <meta property="og:site_name" content="Mote">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Mote 1.1 — 安静的自托管内容系统">
+  <meta name="twitter:title" content="Mote 1.1 — 自托管内容系统">
   <meta name="twitter:description" content="单个 Go 后端二进制，独立的主题目录，默认 SQLite（可选 MySQL），Markdown 服务端渲染，自托管开源字体。">
   <meta name="twitter:image" content="https://www.mote.blog/og.png">
   <script>
     (function () {
+      var theme;
       try {
         var saved = localStorage.getItem('mote.theme');
-        var theme = saved === 'light' || saved === 'dark' ? saved : (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
-        document.documentElement.setAttribute('data-theme', theme);
-        var meta = document.querySelector('meta[name="theme-color"]');
-        if (meta) meta.setAttribute('content', theme === 'dark' ? '#131310' : '#f6f1e7');
+        if (saved === 'light' || saved === 'dark') theme = saved;
       } catch (e) {}
+      if (!theme) theme = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+      document.documentElement.setAttribute('data-theme', theme);
+      var meta = document.querySelector('meta[name="theme-color"]');
+      if (meta) meta.setAttribute('content', theme === 'dark' ? '#131310' : '#f6f1e7');
     })();
   </script>
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
@@ -40,15 +42,15 @@
   <link rel="preload" as="font" href="assets/mote/fonts/files/SmileySans-Oblique.ttf.woff2" type="font/woff2" crossorigin>
   <link rel="preconnect" href="https://api.github.com" crossorigin>
   <link rel="stylesheet" href="assets/mote/fonts/fonts.css?v=1.1.0">
-  <link rel="stylesheet" href="assets/site.css?v=6">
-  <script src="assets/site.js?v=2" defer></script>
+  <link rel="stylesheet" href="assets/site.css?v=7">
+  <script src="assets/site.js?v=3" defer></script>
   <script type="application/ld+json">
     {
       "@context": "https://schema.org",
       "@type": "SoftwareApplication",
       "name": "Mote",
       "softwareVersion": "1.1.0",
-      "description": "安静的自托管内容系统：单个 Go 后端二进制，独立的主题目录，默认 SQLite，Markdown 服务端渲染。",
+      "description": "自托管内容系统：单个 Go 后端二进制，独立的主题目录，默认 SQLite，Markdown 服务端渲染。",
       "url": "https://www.mote.blog/",
       "license": "https://github.com/usxs/mote/blob/main/LICENSE",
       "downloadUrl": "https://github.com/usxs/mote/releases",
@@ -82,14 +84,14 @@
 
       <div class="top-actions">
         <a class="lang-link" href="./en/" hreflang="en" lang="en" aria-label="Switch to English">EN</a>
-        <button class="icon-link" type="button" data-theme-toggle aria-label="切换到深色" data-label-light="切换到浅色" data-label-dark="切换到深色">
+        <button class="theme-toggle" type="button" data-theme-toggle aria-label="深色模式" aria-pressed="false">
           <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A8.5 8.5 0 1 1 11.2 3a6.5 6.5 0 0 0 9.8 9.8Z"/></svg>
           <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
         </button>
         <a class="gh-link" href="https://github.com/usxs/mote" target="_blank" rel="noopener" aria-label="GitHub 仓库 usxs/mote">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.4 5.4 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4"/><path d="M9 18c-4.51 2-5-2-7-2"/></svg>
           <span>GitHub</span>
-          <span data-github-stars hidden></span>
+          <span data-github-stars="stars" hidden></span>
         </a>
         <details class="mobile-menu">
           <summary aria-label="打开菜单">
@@ -117,8 +119,8 @@
       <div class="wrap hero-grid">
         <div class="hero-copy">
           <p class="eyebrow"><span class="dot"></span><strong>Mote 1.1</strong><span class="sep">/</span><span>2026-12-28</span><span class="sep">/</span><span>自托管内容系统</span></p>
-          <h1>内容是你的，<em>界面也可以是。</em></h1>
-          <p class="hero-lede">Mote 把后端收拢为单个 Go 二进制，把前台交给独立的主题目录。文章、瞬间、导航、评论与订阅都在一个安静的后台里，数据留在自己的服务器上。</p>
+          <h1>内容是你的，<br><em>界面也可以是。</em></h1>
+          <p class="hero-lede">Mote 1.1 把后端收拢为单个 Go 二进制，把前台交给独立主题目录。文章、瞬间、导航、评论与订阅都在一个后台，数据留在自己的服务器。</p>
           <div class="hero-actions">
             <a class="btn btn-primary" href="#deploy">部署 Mote
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
@@ -137,7 +139,7 @@
               <span class="browser-dots"><i></i><i></i><i></i></span>
               <span class="browser-url">demo.mote.blog</span>
             </div>
-            <img src="assets/img/home.webp" width="1440" height="900" alt="Mote 1.1 演示站首页，Mote Folio 主题的暖纸色文章列表。" fetchpriority="high" decoding="async">
+            <img src="assets/img/home.webp" width="1440" height="900" alt="Mote 1.1 演示站首页，Mote Folio 主题的文章列表。" fetchpriority="high" decoding="async">
           </div>
           <div class="phone-frame">
             <img src="assets/img/mobile-home.webp" width="780" height="1688" alt="Mote 1.1 手机端首页。" decoding="async">
@@ -149,12 +151,10 @@
 
     <section class="metrics" aria-label="1.1 关键数字">
       <div class="wrap metrics-grid">
-        <div class="metric"><strong>1 个</strong><span>Go 后端二进制，主题不再打进二进制</span></div>
-        <div class="metric"><strong>1 套</strong><span>独立主题目录，热切换、上传与在线更新</span></div>
-        <div class="metric"><strong>0 步</strong><span>前台构建，原生 HTML、CSS 与 JavaScript</span></div>
-        <div class="metric"><strong>65×</strong><span>列表首页提速，基准 p50 1914.98 → 29.50 ms</span></div>
+        <div class="metric"><strong>1 个</strong><span>Go 后端二进制，主题独立于程序</span></div>
+        <div class="metric"><strong>1 套</strong><span>主题目录，支持热切换与在线更新</span></div>
+        <div class="metric"><strong>65×</strong><span>列表首页提速，p50 从 1914.98 ms 降到 29.50 ms</span></div>
         <div class="metric"><strong>2 种</strong><span>数据库：默认 SQLite，可选 MySQL</span></div>
-        <div class="metric"><strong>2 种</strong><span>界面语言：简体中文与 English</span></div>
       </div>
     </section>
 
@@ -163,65 +163,46 @@
         <header class="section-head">
           <div>
             <p class="kicker">01 / Release 1.1</p>
-            <h2>一次为长期维护<br>做的<em>升级。</em></h2>
+            <h2>为长期维护<br>做的<em>升级。</em></h2>
           </div>
-          <p class="section-lead">1.1 没有换一副面孔，而是把地基重新浇了一遍：主题独立、后端分层、安全审计修复、性能瓶颈逐个拆掉。公开路由、URL 与 API 保持不变。</p>
+          <p class="section-lead">1.1 把主题从二进制中移出，按领域拆分后端，修复安全审计发现的问题，并处理主要性能瓶颈。公开路由、URL 与 API 保持不变。</p>
         </header>
 
         <div class="release-grid">
           <article class="release-card">
-            <div class="card-top"><span class="card-idx">01</span><span>主题</span></div>
-            <h3>主题，是目录，不是补丁。</h3>
-            <p>前台主题从后端剥离，放进独立目录：后台热切换、上传 zip、从 GitHub Release 在线更新，换一套界面不需要重新编译二进制。</p>
+            <div class="card-top"><span class="num">01</span><span class="pill">独立主题</span></div>
+            <h3>主题移出二进制</h3>
+            <p>主题放在独立目录里。后台可以热切换、上传 zip，或从 GitHub Release 在线更新，不需要重新编译 Mote。</p>
             <div class="spec-list">
-              <div class="spec-row is-accent"><span>热切换与在线更新</span><span>theme.json</span></div>
-              <div class="spec-row"><span>官方主题独立维护</span><span>usxs/mote-theme-folio</span></div>
-              <div class="spec-row"><span>没有可用主题时</span><span>公开页 503 安装引导</span></div>
+              <div class="spec-row"><span>更新配置</span><span>theme.json</span></div>
+              <div class="spec-row"><span>官方主题</span><span>usxs/mote-theme-folio</span></div>
+              <div class="spec-row"><span>缺少主题时</span><span>公开页 503 安装引导</span></div>
             </div>
           </article>
 
           <article class="release-card">
-            <div class="card-top"><span class="card-idx">02</span><span>架构</span></div>
-            <h3>更安静的后端。</h3>
-            <p><code>internal/server</code> 按领域拆为 httpx、sitecfg 与 18 个服务子包；<code>internal/store</code> 收拢模型、自动备份、搜索同步与生命周期。约 1.1 万行净迁出，依赖方向由可执行测试守住。</p>
+            <div class="card-top"><span class="num">02</span><span class="pill">分层后端</span></div>
+            <h3>后端按领域拆分</h3>
+            <p><code>internal/server</code> 拆为 <code>httpx</code>、<code>sitecfg</code> 和 18 个服务子包；<code>internal/store</code> 保留模型、自动备份、搜索同步与生命周期。净迁出约 1.1 万行，依赖方向由测试检查。</p>
             <div class="spec-list">
-              <div class="spec-row"><span>服务子包</span><span>18 个 + httpx / sitecfg</span></div>
-              <div class="spec-row"><span>可独立启停的后台任务</span><span>internal/lifecycle</span></div>
-              <div class="spec-row"><span>依赖方向检查</span><span>go test ./internal/arch</span></div>
+              <div class="spec-row"><span>服务子包</span><span>18 个 + 基础层</span></div>
+              <div class="spec-row"><span>后台任务</span><span>internal/lifecycle</span></div>
+              <div class="spec-row"><span>依赖检查</span><span>go test ./internal/arch</span></div>
             </div>
           </article>
+        </div>
 
-          <div class="perf-panel">
-            <div>
-              <p class="perf-kicker">性能 / 8 并发客户端 · 500 篇文章 · 真实二进制基准</p>
-              <div class="bench">
-                <div class="bench-head"><span>文章列表首页</span><span>1914.98 ms → 29.50 ms</span></div>
-                <div class="bar" aria-hidden="true"><div class="bar-fill" style="width:100%"></div></div>
-                <div class="bar" aria-hidden="true"><div class="bar-fill after" style="width:1.6%"></div></div>
-                <div class="bench-foot"><span>优化前 p50</span><span>优化后 p50 · 约 65×</span></div>
-              </div>
-              <div class="bench">
-                <div class="bench-head"><span>GET /api/v1/posts</span><span>26.85 ms → 2.73 ms</span></div>
-                <div class="bar" aria-hidden="true"><div class="bar-fill" style="width:100%"></div></div>
-                <div class="bar" aria-hidden="true"><div class="bar-fill after" style="width:10.2%"></div></div>
-                <div class="bench-foot"><span>优化前 p50</span><span>优化后 p50 · 约 9.8×</span></div>
-              </div>
-              <div class="bench">
-                <div class="bench-head"><span>GET /api/admin/posts</span><span>25.55 ms → 2.18 ms</span></div>
-                <div class="bar" aria-hidden="true"><div class="bar-fill" style="width:100%"></div></div>
-                <div class="bar" aria-hidden="true"><div class="bar-fill after" style="width:8.5%"></div></div>
-                <div class="bench-foot"><span>优化前 p50</span><span>优化后 p50 · 约 11.7×</span></div>
-              </div>
-            </div>
-            <div class="perf-side">
-              <div class="perf-big">65×</div>
-              <p class="perf-big-label">首页列表请求 p50，优化前 1914.98 ms，优化后 29.50 ms。</p>
-              <div class="perf-rows">
-                <div><span>去除重复计算与查询</span><strong>请求路径</strong></div>
-                <div><span>查询与标签列表优化</span><strong>ListTags</strong></div>
-                <div><span>生命周期与缓存整理</span><strong>后台任务</strong></div>
-              </div>
-            </div>
+        <div class="perf-panel">
+          <div>
+            <div class="perf-big">65×<small>列表首页 p50 · 1914.98 ms → 29.50 ms</small></div>
+            <h3>列表首页降到 29.50 ms</h3>
+            <p>500 篇文章、8 并发客户端，使用真实二进制和本地基准测试。</p>
+          </div>
+          <div class="perf-side">
+            <div><span>文章列表首页</span><strong>1914.98 → 29.50 ms</strong></div>
+            <div><span>GET /api/v1/posts</span><strong>26.85 → 2.73 ms</strong></div>
+            <div><span>GET /api/admin/posts</span><strong>25.55 → 2.18 ms</strong></div>
+            <div><span>优化重点</span><strong>重复计算、查询与标签列表</strong></div>
           </div>
         </div>
       </div>
@@ -232,9 +213,9 @@
         <header class="section-head">
           <div>
             <p class="kicker">02 / Theme &amp; Surface</p>
-            <h2>一套安静的主题，<br>装得下文章、瞬间与<em>导航。</em></h2>
+            <h2>一套主题，<br>覆盖整个<em>站点。</em></h2>
           </div>
-          <p class="section-lead">官方主题 <strong>Mote Folio</strong> 独立维护：暖纸底色、衬线阅读字号、克制的强调色。下面每一张都是 1.1 演示站的实拍，不是概念稿。</p>
+          <p class="section-lead">官方主题 <strong>Mote Folio</strong> 独立维护：暖纸底色、衬线正文、克制的强调色。下面都是演示站实拍。</p>
         </header>
 
         <div class="gallery">
@@ -273,7 +254,7 @@
             <figcaption><strong>友链</strong><span>朋友与申请入口</span></figcaption>
           </figure>
         </div>
-        <p class="gallery-note">截图来自本地运行的 Mote 1.1.0 与官方 Mote Folio 主题，桌面 1440 × 900，移动端 390 × 844。</p>
+        <p class="gallery-note">截图来自 Mote 1.1 演示站：桌面 1440 × 900，移动端 390 × 844。</p>
       </div>
     </section>
 
@@ -282,34 +263,33 @@
         <header class="section-head">
           <div>
             <p class="kicker">03 / Themes</p>
-            <h2>主题，是目录，<em>不是补丁。</em></h2>
+            <h2>主题是目录，<em>不是补丁。</em></h2>
           </div>
-          <p class="section-lead">不再需要改后端、重新打包，也不再把默认主题塞进二进制。一个主题就是一套静态模板和资源，放在主题目录里即可被 Mote 发现。</p>
+          <p class="section-lead">主题是一组静态模板和资源，放进主题目录就能被 Mote 发现。不用改后端，也不用把默认主题塞进二进制。</p>
         </header>
 
         <div class="themes-grid">
-          <div>
-            <pre class="tree" tabindex="0" aria-label="Mote Folio 主题目录结构"><span class="branch">themes/</span>
-└─ <span class="branch">folio/</span>
-   ├─ theme.json      <span class="dim"># 声明、设置 schema、更新源</span>
-   ├─ index.html      <span class="dim"># 首页</span>
-   ├─ post.html       <span class="dim"># 文章</span>
-   ├─ moments.html    <span class="dim"># 瞬间</span>
-   ├─ nav.html        <span class="dim"># 导航</span>
-   ├─ links.html      <span class="dim"># 友链</span>
-   └─ assets/         <span class="dim"># 样式、脚本与字体引用</span></pre>
-            <ul class="feature-list">
-              <li><span class="num">01</span><div><strong>独立目录，随时替换</strong><span>优先 <code>MOTE_THEMES_DIR</code>，然后程序同级 <code>themes/</code>，最后数据目录下的 <code>themes/</code>。</span></div></li>
-              <li><span class="num">02</span><div><strong>上传与在线更新</strong><span>后台接受主题 zip，或按 <code>theme.json</code> 中的仓库与 Release 资源在线更新，同时保留主题设置。</span></div></li>
-              <li><span class="num">03</span><div><strong>没有主题也有引导</strong><span>缺少可用主题时公开页返回 503 安装说明，后台依旧可登录、上传与切换主题。</span></div></li>
-              <li><span class="num">04</span><div><strong>主题能力，不是硬编码</strong><span>Hero 等能力由 <code>theme.json</code> 声明，后端通过通用 SSR 渲染，主题决定如何呈现。</span></div></li>
-            </ul>
-          </div>
+          <pre class="tree" tabindex="0" aria-label="Mote Folio 主题目录结构"><span class="tree-root">themes/</span>
+└─ <span class="tree-branch">folio/</span>
+   ├─ <span class="tree-em">theme.json</span>      <span class="tree-file"># 设置项与更新源</span>
+   ├─ <span class="tree-em">index.html</span>      <span class="tree-file"># 首页</span>
+   ├─ <span class="tree-em">post.html</span>       <span class="tree-file"># 文章</span>
+   ├─ <span class="tree-em">moments.html</span>    <span class="tree-file"># 瞬间</span>
+   ├─ <span class="tree-em">nav.html</span>        <span class="tree-file"># 导航</span>
+   ├─ <span class="tree-em">links.html</span>      <span class="tree-file"># 友链</span>
+   └─ <span class="tree-em">assets/</span>         <span class="tree-file"># 样式、脚本与字体</span></pre>
           <figure class="shot themes-shot">
             <div class="shot-frame"><img src="assets/img/admin-themes.webp" width="1440" height="900" alt="后台主题管理页，显示当前激活的 Mote Folio、在线更新与删除保护。" loading="lazy" decoding="async"></div>
             <figcaption><strong>后台 · 主题管理</strong><span>激活、更新与删除保护</span></figcaption>
           </figure>
         </div>
+
+        <ul class="feature-list" role="list">
+          <li><span class="num">01</span><strong>独立目录</strong><span>查找顺序：<code>MOTE_THEMES_DIR</code>、程序同级 <code>themes/</code>、数据目录 <code>themes/</code>。</span></li>
+          <li><span class="num">02</span><strong>上传与更新</strong><span>后台上传主题 zip，或按 <code>theme.json</code> 的仓库与 Release 资源在线更新，保留主题设置。</span></li>
+          <li><span class="num">03</span><strong>缺少主题时</strong><span>公开页返回 503 和安装说明；后台仍可登录、上传与切换主题。</span></li>
+          <li><span class="num">04</span><strong>能力由主题声明</strong><span>Hero 等能力写在 <code>theme.json</code> 中，后端提供通用 SSR，主题决定呈现方式。</span></li>
+        </ul>
       </div>
     </section>
 
@@ -320,7 +300,7 @@
             <p class="kicker">04 / Admin</p>
             <h2>写作与运营，<br>都在<em>一个后台。</em></h2>
           </div>
-          <p class="section-lead">原生 HTML、CSS 与 JavaScript，没有前端构建链。文章、页面、瞬间、导航、媒体、评论、订阅与系统设置按域归位，模块可以按需启停。</p>
+          <p class="section-lead">原生 HTML、CSS 与 JavaScript，不需要前端构建。文章、页面、瞬间、媒体、评论、订阅与系统设置集中管理，模块可按需启停。</p>
         </header>
 
         <div class="admin-tabs" data-tabs>
@@ -337,12 +317,12 @@
 
           <div class="admin-panels">
             <div class="tab-panel" role="tabpanel" id="panel-admin-dashboard" aria-labelledby="tab-admin-dashboard">
-              <div class="shot-frame"><img src="assets/img/admin-dashboard.webp" width="1440" height="900" alt="Mote 后台仪表盘，展示文章、草稿、瞬间、页面、分类、标签、评论与媒体统计。" loading="lazy" decoding="async"></div>
-              <div class="tab-note"><strong>仪表盘</strong><p>站点内容、版本与运行环境一屏总览，从统计卡片直接进入常用操作。</p></div>
+              <div class="shot-frame"><img src="assets/img/admin-dashboard.webp" width="1440" height="900" alt="Mote 后台仪表盘，展示文章、草稿、瞬间、页面、分类、标签、评论与媒体统计。" decoding="async"></div>
+              <div class="tab-note"><strong>仪表盘</strong><p>内容、版本与运行环境一屏总览，从统计卡片进入常用操作。</p></div>
             </div>
             <div class="tab-panel" role="tabpanel" id="panel-admin-editor" aria-labelledby="tab-admin-editor" hidden>
               <div class="shot-frame"><img src="assets/img/admin-editor.webp" width="1440" height="900" alt="Mote 后台 Markdown 双栏编辑器，左侧书写、右侧实时预览与内容保护面板。" loading="lazy" decoding="async"></div>
-              <div class="tab-note"><strong>Markdown 编辑器</strong><p>双栏实时预览，修订历史、内容保护与发布前检查；不依赖富文本框架。</p></div>
+              <div class="tab-note"><strong>Markdown 编辑器</strong><p>双栏实时预览，带修订历史与发布前检查，不依赖富文本框架。</p></div>
             </div>
             <div class="tab-panel" role="tabpanel" id="panel-admin-posts" aria-labelledby="tab-admin-posts" hidden>
               <div class="shot-frame"><img src="assets/img/admin-posts.webp" width="1440" height="900" alt="Mote 后台文章管理列表，支持筛选、批量操作与状态标记。" loading="lazy" decoding="async"></div>
@@ -350,15 +330,15 @@
             </div>
             <div class="tab-panel" role="tabpanel" id="panel-admin-media" aria-labelledby="tab-admin-media" hidden>
               <div class="shot-frame"><img src="assets/img/admin-media.webp" width="1440" height="900" alt="Mote 后台媒体库，图片按分组展示缩略图与元信息。" loading="lazy" decoding="async"></div>
-              <div class="tab-note"><strong>媒体库</strong><p>媒体分组、存储路径与缩略图；上传时自动生成 WebP 版本与响应式尺寸。</p></div>
+              <div class="tab-note"><strong>媒体库</strong><p>按分组、路径与缩略图管理媒体；上传时生成 WebP 版本和响应式尺寸。</p></div>
             </div>
             <div class="tab-panel" role="tabpanel" id="panel-admin-themes" aria-labelledby="tab-admin-themes" hidden>
               <div class="shot-frame"><img src="assets/img/admin-themes.webp" width="1440" height="900" alt="Mote 后台主题管理，显示 Mote Folio 主题卡片、激活状态与操作按钮。" loading="lazy" decoding="async"></div>
-              <div class="tab-note"><strong>主题管理</strong><p>激活、上传、在线更新与删除保护；主题设置按 <code>theme.json</code> 的 schema 生成。</p></div>
+              <div class="tab-note"><strong>主题管理</strong><p>激活、上传、在线更新与删除保护；主题设置按 <code>theme.json</code> 生成。</p></div>
             </div>
             <div class="tab-panel" role="tabpanel" id="panel-admin-modules" aria-labelledby="tab-admin-modules" hidden>
               <div class="shot-frame"><img src="assets/img/admin-modules.webp" width="1440" height="900" alt="Mote 后台模块管理，可按需启停评论、邮件订阅、IndexNow 等功能模块。" loading="lazy" decoding="async"></div>
-              <div class="tab-note"><strong>模块管理</strong><p>评论、订阅、IndexNow、统计等模块独立开关；停用时等待在途任务退出，不丢已提交数据。</p></div>
+              <div class="tab-note"><strong>模块管理</strong><p>评论、订阅、IndexNow、统计等模块独立开关；停用时等待在途任务退出。</p></div>
             </div>
             <div class="tab-panel" role="tabpanel" id="panel-admin-security" aria-labelledby="tab-admin-security" hidden>
               <div class="shot-frame"><img src="assets/img/admin-security.webp" width="1440" height="900" alt="Mote 后台安全设置，管理员入口、两步验证、Passkey 与会话管理。" loading="lazy" decoding="async"></div>
@@ -366,7 +346,7 @@
             </div>
             <div class="tab-panel" role="tabpanel" id="panel-admin-settings" aria-labelledby="tab-admin-settings" hidden>
               <div class="shot-frame"><img src="assets/img/admin-settings.webp" width="1440" height="900" alt="Mote 后台站点设置，包含站点信息、评论区、页脚、分页与备份恢复。" loading="lazy" decoding="async"></div>
-              <div class="tab-note"><strong>站点设置</strong><p>站点信息、评论区、页脚、分页、备份与恢复等站点级配置，集中且可验证。</p></div>
+              <div class="tab-note"><strong>站点设置</strong><p>站点信息、评论区、页脚、分页、备份与恢复等站点级配置。</p></div>
             </div>
           </div>
         </div>
@@ -378,57 +358,57 @@
         <header class="section-head">
           <div>
             <p class="kicker">05 / Security &amp; Upgrade</p>
-            <h2>安全不靠约定，<br>靠<em>边界与测试。</em></h2>
+            <h2>安全边界，<br>落在<em>代码与测试里。</em></h2>
           </div>
-          <p class="section-lead">1.1 完成了一轮全量安全审计：修复 2 个 High、18 个 Medium 与若干 Low 问题，并为关键路径补上回归测试。下面按影响面归类，而不是只列编号。</p>
+          <p class="section-lead">1.1 做了一轮完整的安全审计：修复 2 个 High、18 个 Medium 和若干 Low 问题，并为关键路径补上回归测试。</p>
         </header>
 
         <div class="security-grid">
           <article class="sec-card">
-            <h3>账户与会话<span>身份边界</span></h3>
+            <h3>账户与会话<span>身份</span></h3>
             <ul>
-              <li><span><strong>MFA 单次有效：</strong>挑战、恢复码与 TOTP 不再可并发或重放，TOTP 敏感操作加入限流。</span></li>
-              <li><span><strong>登录与验证：</strong>修复登录耗时枚举管理员；开启或关闭两步验证必须再次确认密码。</span></li>
-              <li><span><strong>会话与入口：</strong>会话 Cookie 路径收窄，API Key 回退逻辑收紧，Passkey 与挑战流程补齐验证。</span></li>
+              <li><span><strong>MFA 单次有效：</strong>挑战、恢复码与 TOTP 不能并发或重放，敏感 TOTP 操作加入限流。</span></li>
+              <li><span><strong>登录与验证：</strong>修复登录耗时枚举管理员；开启或关闭两步验证需要再次输入密码。</span></li>
+              <li><span><strong>会话与入口：</strong>会话 Cookie 路径收窄，API Key 回退收紧，Passkey 与挑战流程补齐校验。</span></li>
             </ul>
           </article>
           <article class="sec-card">
             <h3>出站与集成<span>SSRF / 凭据</span></h3>
             <ul>
-              <li><span><strong>统一出站守卫：</strong><code>internal/safehttp</code> 阻断云元数据与链路本地地址，逐跳校验重定向。</span></li>
-              <li><span><strong>WebDAV：</strong>备份上传不再跟随跨站 301/302，避免凭据随重定向泄漏。</span></li>
-              <li><span><strong>全部走过同一道门：</strong>探测、监控、统计代理、Webhook、IndexNow、Favicon 与通知统一走受控客户端。</span></li>
+              <li><span><strong>统一出站守卫：</strong><code>internal/safehttp</code> 阻断云元数据与链路本地地址，并在每次重定向时重新校验。</span></li>
+              <li><span><strong>WebDAV：</strong>备份上传不跟随跨站 301/302，凭据不会随重定向泄漏。</span></li>
+              <li><span><strong>统一客户端：</strong>探测、监控、统计代理、Webhook、IndexNow、Favicon 与通知都走受控客户端。</span></li>
             </ul>
           </article>
           <article class="sec-card">
-            <h3>内容与订阅<span>数据暴露 / 并发</span></h3>
+            <h3>内容与订阅<span>数据与并发</span></h3>
             <ul>
-              <li><span><strong>加密文章：</strong>不再经 RSS、IndexNow 或摘要路径泄漏正文内容。</span></li>
-              <li><span><strong>评论：</strong>补齐反垃圾与最短提交时间校验，隐藏内容不再接受新的评论与点赞。</span></li>
-              <li><span><strong>Newsletter：</strong>退订令牌校验、并发发送去重、退订后不再投递，通知模板与敏感字段净化。</span></li>
+              <li><span><strong>加密文章：</strong>不再出现在 RSS、IndexNow 或摘要中。</span></li>
+              <li><span><strong>评论：</strong>校验最短提交时间，隐藏内容不再接受新评论与点赞。</span></li>
+              <li><span><strong>Newsletter：</strong>校验退订令牌，并发发送去重，退订后停止投递，通知模板净化敏感字段。</span></li>
             </ul>
           </article>
           <article class="sec-card">
             <h3>文件与媒体<span>上传 / 导入导出</span></h3>
             <ul>
-              <li><span><strong>内容而非扩展名：</strong>媒体上传校验真实 MIME，AVIF 检查文件魔数，响应带 <code>X-Content-Type-Options: nosniff</code>。</span></li>
-              <li><span><strong>导入导出：</strong>WXR / zip 路径与字符集校验，内容导入导出支持取消与大小限制。</span></li>
-              <li><span><strong>数据一致性：</strong>搜索索引在内容删除后同步清理；恢复与迁移前校验备份，并修正初始化失败卡死。</span></li>
+              <li><span><strong>校验真实类型：</strong>媒体上传按 MIME 校验，AVIF 检查文件头，响应带 <code>X-Content-Type-Options: nosniff</code>。</span></li>
+              <li><span><strong>导入导出：</strong>WXR 与 zip 校验路径和字符集，导入导出支持取消与大小限制。</span></li>
+              <li><span><strong>数据一致性：</strong>删除内容后同步清理搜索索引；恢复与迁移前校验备份，修复初始化失败卡死。</span></li>
             </ul>
           </article>
         </div>
 
         <div class="upgrade-card">
           <div>
-            <p class="kicker">升级前须读</p>
-            <h3>从 1.0 到 1.1，<br>先备份，再替换。</h3>
-            <p>数据库启动时自动迁移到 v17；没有破坏性 API 变更。完整条目见 <a href="https://github.com/usxs/mote/blob/main/CHANGELOG.md" target="_blank" rel="noopener">更新日志</a>。</p>
+            <p class="kicker">升级前</p>
+            <h3>从 1.0 升级到 1.1</h3>
+            <p>数据库启动时自动迁移到 v17，公开路由与 API 保持兼容。完整条目见 <a href="https://github.com/usxs/mote/blob/main/CHANGELOG.md" target="_blank" rel="noopener">更新日志</a>。</p>
           </div>
           <ol>
-            <li>升级前同时备份数据目录（<code>MOTE_DATA_DIR</code>）和主题目录（<code>MOTE_THEMES_DIR</code> 或程序同级 <code>themes/</code>）。</li>
-            <li>主题不再随裸二进制分发：下载 Release 资源 <code>folio.zip</code> 解压到 <code>themes/folio/</code>，或运行 <code>bash scripts/fetch-theme.sh --dest themes</code>。Docker 镜像、一键安装脚本与离线包已预置官方主题。</li>
-            <li>使用可信反向代理时，保持 <code>MOTE_TRUSTED_PROXIES</code> 配置正确；不信任来源的转发头会被忽略。</li>
-            <li>公开 URL、路由与 API 保持兼容，OpenAPI 仍是权威说明。替换二进制或拉取新镜像后重启即可。</li>
+            <li>升级前备份数据目录（<code>MOTE_DATA_DIR</code>）和主题目录（<code>MOTE_THEMES_DIR</code> 或程序同级 <code>themes/</code>）。</li>
+            <li>裸二进制不再内置主题：将 <code>folio.zip</code> 解压到 <code>themes/folio/</code>，或运行 <code>bash scripts/fetch-theme.sh --dest themes</code>。Docker 镜像、安装脚本与离线包已预置官方主题。</li>
+            <li>使用反向代理时，确认 <code>MOTE_TRUSTED_PROXIES</code> 配置正确；不可信来源的转发头会被忽略。</li>
+            <li>替换二进制或拉取新镜像后重启即可，OpenAPI 是接口的权威说明。</li>
           </ol>
         </div>
       </div>
@@ -439,9 +419,9 @@
         <header class="section-head">
           <div>
             <p class="kicker">06 / Deploy</p>
-            <h2>几种部署方式，<br>同一个<em>后端。</em></h2>
+            <h2>选一种方式，<br><em>把 Mote 跑起来。</em></h2>
           </div>
-          <p class="section-lead">容器、Linux 一键安装或裸二进制都可以。无论哪种方式，首次访问都会进入初始化入口，按向导完成站点、数据库与管理员设置。</p>
+          <p class="section-lead">容器、Linux 一键安装或裸二进制。首次启动访问 <code>/setup</code>，按向导填写站点、数据库与管理员信息。</p>
         </header>
 
         <div class="deploy-tabs" data-tabs>
@@ -452,86 +432,77 @@
           </div>
 
           <div class="tab-panel" role="tabpanel" id="panel-deploy-docker" aria-labelledby="tab-deploy-docker">
-            <div class="deploy-grid">
-              <div>
-                <div class="code-wrap">
-                  <div class="code-block"><pre tabindex="0" aria-label="Docker 启动命令"><code id="code-docker">docker run -d --name mote --restart unless-stopped \
+            <div class="code-wrap">
+              <div class="code-block"><pre tabindex="0" aria-label="Docker 启动命令"><code id="code-docker">docker run -d --name mote --restart unless-stopped \
   -p 8787:8787 \
   -v mote-data:/data \
   -v mote-themes:/themes \
   -e TZ=Asia/Shanghai \
-  ghcr.io/usxs/mote:latest</code></pre></div>
-                  <button class="code-copy" type="button" data-copy-target="code-docker" data-copied-label="已复制" aria-label="复制 Docker 启动命令">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="1"/><path d="M5 15V5a1 1 0 0 1 1-1h10"/></svg>
-                  </button>
-                  <span class="copy-status" role="status" aria-live="polite"></span>
-                </div>
+  ghcr.io/usxs/mote:latest</code></pre>
+                <button class="code-copy" type="button" data-copy-target="code-docker" data-copied-label="已复制" aria-label="复制 Docker 启动命令">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="1"/><path d="M5 15V5a1 1 0 0 1 1-1h10"/></svg>
+                </button>
+                <span class="copy-status" role="status" aria-live="polite"></span>
               </div>
-              <div class="deploy-aside">
-                <strong>数据与主题各自持久化</strong>
-                <p>镜像提供 <code>linux/amd64</code> 与 <code>linux/arm64</code>，内置官方主题并在首次启动时播种到 <code>/themes</code> 卷，不覆盖已有主题。</p>
-                <div class="steps">
-                  <div class="step"><span class="step-num">01</span><span><strong>启动容器</strong>，挂载 <code>/data</code> 与 <code>/themes</code>。</span></div>
-                  <div class="step"><span class="step-num">02</span><span>打开 <code>http://localhost:8787/setup</code> 完成初始化向导。</span></div>
-                  <div class="step"><span class="step-num">03</span><span>配置域名与 HTTPS 反向代理，按需填写 <code>MOTE_TRUSTED_PROXIES</code>。</span></div>
-                </div>
-              </div>
+            </div>
+            <div class="deploy-aside">
+              <h3>数据与主题分别挂载</h3>
+              <p>镜像支持 <code>linux/amd64</code> 与 <code>linux/arm64</code>，首次启动把官方主题写入 <code>/themes</code> 卷，不覆盖已有主题。</p>
+              <ol>
+                <li><strong>启动容器</strong>，挂载 <code>/data</code> 与 <code>/themes</code>。</li>
+                <li>打开 <code>http://localhost:8787/setup</code> 完成初始化。</li>
+                <li>配置域名与 HTTPS；使用反向代理时填写 <code>MOTE_TRUSTED_PROXIES</code>。</li>
+              </ol>
             </div>
           </div>
 
           <div class="tab-panel" role="tabpanel" id="panel-deploy-linux" aria-labelledby="tab-deploy-linux" hidden>
-            <div class="deploy-grid">
-              <div>
-                <div class="code-wrap">
-                  <div class="code-block"><pre tabindex="0" aria-label="Linux 一键安装命令"><code id="code-linux">curl -fsSL https://raw.githubusercontent.com/usxs/mote/main/scripts/install.sh -o /tmp/mote-install.sh &amp;&amp; sudo bash /tmp/mote-install.sh</code></pre></div>
-                  <button class="code-copy" type="button" data-copy-target="code-linux" data-copied-label="已复制" aria-label="复制 Linux 安装命令">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="1"/><path d="M5 15V5a1 1 0 0 1 1-1h10"/></svg>
-                  </button>
-                  <span class="copy-status" role="status" aria-live="polite"></span>
-                </div>
+            <div class="code-wrap">
+              <div class="code-block"><pre tabindex="0" aria-label="Linux 一键安装命令"><code id="code-linux">curl -fsSL https://raw.githubusercontent.com/usxs/mote/main/scripts/install.sh -o /tmp/mote-install.sh &amp;&amp; sudo bash /tmp/mote-install.sh</code></pre>
+                <button class="code-copy" type="button" data-copy-target="code-linux" data-copied-label="已复制" aria-label="复制 Linux 安装命令">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="1"/><path d="M5 15V5a1 1 0 0 1 1-1h10"/></svg>
+                </button>
+                <span class="copy-status" role="status" aria-live="polite"></span>
               </div>
-              <div class="deploy-aside">
-                <strong>一条命令交给 systemd</strong>
-                <p>脚本自动识别 <code>amd64</code> / <code>arm64</code>，下载对应的 Release 二进制并配置 systemd 服务。</p>
-                <div class="steps">
-                  <div class="step"><span class="step-num">01</span><span><strong>运行安装脚本</strong>；GitHub 直连失败时会自动尝试加速节点。</span></div>
-                  <div class="step"><span class="step-num">02</span><span>首次安装把官方主题 <code>folio.zip</code> 预置到 <code>/opt/mote/themes</code>，升级时不覆盖已有主题。</span></div>
-                  <div class="step"><span class="step-num">03</span><span>按脚本输出打开初始化入口，完成站点设置。</span></div>
-                </div>
-              </div>
+            </div>
+            <div class="deploy-aside">
+              <h3>一条命令交给 systemd</h3>
+              <p>脚本识别 <code>amd64</code> / <code>arm64</code>，下载对应二进制并配置 systemd 服务。</p>
+              <ol>
+                <li><strong>运行安装脚本</strong>；GitHub 直连失败时会尝试加速节点。</li>
+                <li>首次安装把 <code>folio.zip</code> 预置到 <code>/opt/mote/themes</code>，升级时不覆盖已有主题。</li>
+                <li>按脚本输出打开初始化入口。</li>
+              </ol>
             </div>
           </div>
 
           <div class="tab-panel" role="tabpanel" id="panel-deploy-binary" aria-labelledby="tab-deploy-binary" hidden>
-            <div class="deploy-grid">
-              <div>
-                <div class="code-wrap">
-                  <div class="code-block"><pre tabindex="0" aria-label="裸二进制部署命令"><code id="code-binary">mkdir -p themes/folio
+            <div class="code-wrap">
+              <div class="code-block"><pre tabindex="0" aria-label="裸二进制部署命令"><code id="code-binary">mkdir -p themes/folio
 unzip -q folio.zip -d themes/folio
-MOTE_DATA_DIR=./data MOTE_THEMES_DIR=./themes ./mote-linux-amd64</code></pre></div>
-                  <button class="code-copy" type="button" data-copy-target="code-binary" data-copied-label="已复制" aria-label="复制裸二进制部署命令">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="1"/><path d="M5 15V5a1 1 0 0 1 1-1h10"/></svg>
-                  </button>
-                  <span class="copy-status" role="status" aria-live="polite"></span>
-                </div>
+MOTE_DATA_DIR=./data MOTE_THEMES_DIR=./themes ./mote-linux-amd64</code></pre>
+                <button class="code-copy" type="button" data-copy-target="code-binary" data-copied-label="已复制" aria-label="复制裸二进制部署命令">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="1"/><path d="M5 15V5a1 1 0 0 1 1-1h10"/></svg>
+                </button>
+                <span class="copy-status" role="status" aria-live="polite"></span>
               </div>
-              <div class="deploy-aside">
-                <strong>二进制 + 主题目录</strong>
-                <p>裸二进制不再内嵌默认主题。从 Release 同时下载对应平台的二进制与 <code>folio.zip</code>，按左侧方式放置即可。</p>
-                <div class="steps">
-                  <div class="step"><span class="step-num">01</span><span><strong>下载二进制与 folio.zip</strong>，或者运行 <code>bash scripts/fetch-theme.sh --dest themes</code>。</span></div>
-                  <div class="step"><span class="step-num">02</span><span>解压主题到 <code>themes/folio/</code>，或用 <code>MOTE_THEMES_DIR</code> 指向已有主题目录。</span></div>
-                  <div class="step"><span class="step-num">03</span><span>启动后访问 <code>/setup</code>；可通过 <code>MOTE_ADMIN_PATH</code> 指定后台入口。</span></div>
-                </div>
-              </div>
+            </div>
+            <div class="deploy-aside">
+              <h3>二进制 + 主题目录</h3>
+              <p>裸二进制不再内嵌主题。同时下载对应平台的二进制与 <code>folio.zip</code>，按左侧方式放置。</p>
+              <ol>
+                <li><strong>下载二进制与 folio.zip</strong>，或运行 <code>bash scripts/fetch-theme.sh --dest themes</code>。</li>
+                <li>解压到 <code>themes/folio/</code>，或用 <code>MOTE_THEMES_DIR</code> 指向已有目录。</li>
+                <li>启动后访问 <code>/setup</code>；后台入口可用 <code>MOTE_ADMIN_PATH</code> 调整。</li>
+              </ol>
             </div>
           </div>
         </div>
 
         <div class="help-grid">
-          <div class="help-item"><h4>部署与升级</h4><p>反向代理、HTTPS、<code>MOTE_TRUSTED_PROXIES</code>、备份与恢复。<br><a href="docs/deployment/">阅读部署指南</a></p></div>
-          <div class="help-item"><h4>配置与主题</h4><p>环境变量、站点设置、模板占位符与主题开发。<br><a href="docs/configuration/">配置说明</a> · <a href="docs/theme-development/">主题开发</a></p></div>
-          <div class="help-item"><h4>出问题时</h4><p>初始化、主题 503、升级迁移与常见报错。<br><a href="docs/faq/">常见问题</a> · <a href="docs/api/">API 文档</a></p></div>
+          <div class="help-item"><h3>部署与升级</h3><p>反向代理、HTTPS、可信代理、备份与恢复。</p><div class="help-links"><a href="docs/deployment/">部署指南</a></div></div>
+          <div class="help-item"><h3>配置与主题</h3><p>环境变量、站点设置、模板占位符与主题开发。</p><div class="help-links"><a href="docs/configuration/">配置说明</a><a href="docs/theme-development/">主题开发</a></div></div>
+          <div class="help-item"><h3>遇到问题时</h3><p>初始化、主题 503、升级迁移与常见报错。</p><div class="help-links"><a href="docs/faq/">常见问题</a><a href="docs/api/">API 文档</a></div></div>
         </div>
       </div>
     </section>
@@ -540,15 +511,14 @@ MOTE_DATA_DIR=./data MOTE_THEMES_DIR=./themes ./mote-linux-amd64</code></pre></d
       <div class="wrap">
         <div class="app-band">
           <div class="app-copy">
-            <p class="eyebrow"><span class="dot"></span><span>管理端 App</span><span class="sep">/</span><span>0.3.7 Beta</span></p>
-            <h3>离开电脑，也能记一条。</h3>
-            <p>原生客户端连接同一个 Mote 站点：随时查看文章、发布瞬间、上传图片与管理媒体。与后端独立发布，不引入第三方依赖。</p>
-            <p class="app-meta"><span>iPhone · iOS 17+</span><span>Android · 8.0+</span><span>全平台 Beta</span></p>
+            <p class="kicker">07 / 管理端 App · 0.3.7 Beta</p>
+            <h2>离开电脑，也能发布。</h2>
+            <p>原生客户端连接同一个 Mote 站点：查看文章、发布瞬间、上传图片、管理媒体。</p>
+            <p class="app-meta"><span>iPhone · iOS 17+</span><span>Android · 8.0+</span><span>Beta</span></p>
             <div class="app-actions">
-              <a class="btn btn-primary" href="https://github.com/usxs/mote-app/releases/latest" target="_blank" rel="noopener">Android APK</a>
-              <a class="btn btn-secondary" href="https://github.com/usxs/mote-app/releases/latest" target="_blank" rel="noopener">iOS IPA</a>
-              <a class="text-link" href="https://github.com/usxs/mote-app" target="_blank" rel="noopener">客户端源码</a>
-              <span class="status-pill">当前 0.3.7 Beta</span>
+              <a href="https://github.com/usxs/mote-app/releases/latest" target="_blank" rel="noopener">Android APK</a>
+              <a href="https://github.com/usxs/mote-app/releases/latest" target="_blank" rel="noopener">iOS IPA</a>
+              <a href="https://github.com/usxs/mote-app" target="_blank" rel="noopener">客户端源码</a>
             </div>
           </div>
           <div class="app-shots">
@@ -563,24 +533,28 @@ MOTE_DATA_DIR=./data MOTE_THEMES_DIR=./themes ./mote-linux-amd64</code></pre></d
       <div class="wrap">
         <div class="repo-card">
           <div>
-            <h3>源代码、更新日志与每一条版本。</h3>
-            <p>Mote 以 MITNC-1.0 许可开源。Release 附带二进制、官方主题包与镜像说明。</p>
+            <h2>源代码、更新日志与发布记录。</h2>
+            <p>Mote 以 MITNC-1.0 许可开源。Release 提供跨平台二进制、官方主题包与镜像说明。</p>
           </div>
-          <div class="repo-stats" data-github-stats>
-            <div class="repo-stat"><span>GitHub Stars</span><strong data-github-stars hidden>—</strong></div>
-            <div class="repo-stat"><span>最新 Release</span><strong data-github-version hidden>—</strong></div>
+          <div class="repo-stats">
+            <div class="repo-stat"><span>GitHub Stars</span><strong data-github-stars="stars" hidden>—</strong></div>
+            <div class="repo-stat"><span>最新 Release</span><strong data-github-release hidden>—</strong></div>
             <div class="repo-stat"><span>许可</span><strong>MITNC-1.0</strong></div>
           </div>
         </div>
-        <div style="margin-top:16px"><a class="text-link" href="https://github.com/usxs/mote" target="_blank" rel="noopener">前往 usxs/mote</a> <span aria-hidden="true" style="color:var(--muted);margin:0 8px">/</span> <a class="text-link" href="https://github.com/usxs/mote-theme-folio" target="_blank" rel="noopener">Mote Folio 主题仓库</a></div>
+        <div class="repo-links">
+          <a href="https://github.com/usxs/mote" target="_blank" rel="noopener">前往 usxs/mote</a>
+          <span class="repo-sep" aria-hidden="true">/</span>
+          <a href="https://github.com/usxs/mote-theme-folio" target="_blank" rel="noopener">Mote Folio 主题仓库</a>
+        </div>
       </div>
     </section>
 
     <section class="cta">
       <div class="wrap cta-grid">
-        <h2>把内容，放回<em>自己的服务器。</em></h2>
+        <h2>把内容放回<em>自己的服务器。</em></h2>
         <div>
-          <p>从一个 Go 后端二进制、一个主题目录、一个向导开始。Mote 不替你决定界面，也不拿走你的数据。</p>
+          <p>一个二进制、一个主题目录、一个初始化向导。Mote 不替你决定界面，也不接管数据。</p>
           <div class="cta-actions">
             <a class="btn btn-primary" href="#deploy">部署 Mote</a>
             <a class="btn btn-secondary" href="docs/quickstart/">阅读快速开始</a>
@@ -598,33 +572,39 @@ MOTE_DATA_DIR=./data MOTE_THEMES_DIR=./themes ./mote-linux-amd64</code></pre></d
             <img src="./favicon.svg" width="26" height="26" alt="Mote" loading="lazy" decoding="async">
             <strong>Mote</strong>
           </a>
-          <p class="footer-note">安静的自托管内容系统。单个 Go 后端二进制，独立的主题目录；界面与数据都在你手里。</p>
+          <p class="footer-note">自托管内容系统：单个 Go 后端二进制，独立的主题目录。</p>
         </div>
         <div class="footer-col">
-          <h4>产品</h4>
-          <a href="#release">1.1 更新</a>
-          <a href="#themes">主题</a>
-          <a href="#admin">后台</a>
-          <a href="#app">管理端 App</a>
+          <h3>产品</h3>
+          <ul role="list">
+            <li><a href="#release">1.1 更新</a></li>
+            <li><a href="#themes">主题</a></li>
+            <li><a href="#admin">后台</a></li>
+            <li><a href="#app">管理端 App</a></li>
+          </ul>
         </div>
         <div class="footer-col">
-          <h4>文档</h4>
-          <a href="docs/quickstart/">快速开始</a>
-          <a href="docs/deployment/">部署指南</a>
-          <a href="docs/configuration/">配置说明</a>
-          <a href="docs/theme-development/">主题开发</a>
-          <a href="docs/api/">API</a>
+          <h3>文档</h3>
+          <ul role="list">
+            <li><a href="docs/quickstart/">快速开始</a></li>
+            <li><a href="docs/deployment/">部署指南</a></li>
+            <li><a href="docs/configuration/">配置说明</a></li>
+            <li><a href="docs/theme-development/">主题开发</a></li>
+            <li><a href="docs/api/">API</a></li>
+          </ul>
         </div>
         <div class="footer-col">
-          <h4>项目</h4>
-          <a href="https://github.com/usxs/mote" target="_blank" rel="noopener">GitHub</a>
-          <a href="https://github.com/usxs/mote/blob/main/CHANGELOG.md" target="_blank" rel="noopener">更新日志</a>
-          <a href="https://github.com/usxs/mote-theme-folio" target="_blank" rel="noopener">Mote Folio</a>
-          <a href="https://github.com/usxs/mote/issues" target="_blank" rel="noopener">问题反馈</a>
+          <h3>项目</h3>
+          <ul role="list">
+            <li><a href="https://github.com/usxs/mote" target="_blank" rel="noopener">GitHub</a></li>
+            <li><a href="https://github.com/usxs/mote/blob/main/CHANGELOG.md" target="_blank" rel="noopener">更新日志</a></li>
+            <li><a href="https://github.com/usxs/mote-theme-folio" target="_blank" rel="noopener">Mote Folio</a></li>
+            <li><a href="https://github.com/usxs/mote/issues" target="_blank" rel="noopener">问题反馈</a></li>
+          </ul>
         </div>
       </div>
       <div class="footer-bottom">
-        <span>© 2026 Mote · MITNC-1.0</span>
+        <span>© <span data-year>2026</span> Mote · MITNC-1.0</span>
         <span><a href="./en/" hreflang="en" lang="en">English</a> · v1.1.0</span>
       </div>
     </div>

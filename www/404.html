@@ -6,23 +6,25 @@
   <base href="/">
   <title>页面不存在 · Page not found · Mote</title>
   <meta name="robots" content="noindex">
-  <meta name="theme-color" content="#f7f3ea">
+  <meta name="theme-color" content="#f6f1e7">
   <script>
     (function () {
+      var theme;
       try {
-        var t = localStorage.getItem('mote.theme');
-        if (t === 'light' || t === 'dark') {
-          document.documentElement.setAttribute('data-theme', t);
-          document.querySelector('meta[name="theme-color"]').setAttribute('content', t === 'dark' ? '#141411' : '#f7f3ea');
-        }
+        var saved = localStorage.getItem('mote.theme');
+        if (saved === 'light' || saved === 'dark') theme = saved;
       } catch (e) {}
+      if (!theme) theme = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+      document.documentElement.setAttribute('data-theme', theme);
+      var meta = document.querySelector('meta[name="theme-color"]');
+      if (meta) meta.setAttribute('content', theme === 'dark' ? '#131310' : '#f6f1e7');
     })();
   </script>
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
   <link rel="alternate icon" href="favicon-32.png" type="image/png">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
   <link rel="stylesheet" href="/assets/mote/fonts/fonts.css?v=1.1.0">
-  <link rel="stylesheet" href="/assets/site.css?v=6">
+  <link rel="stylesheet" href="/assets/site.css?v=7">
   <style>
     .not-found { display: grid; min-height: 100vh; place-items: center; padding: 64px 20px; text-align: center; }
     .not-found-inner { max-width: 560px; }

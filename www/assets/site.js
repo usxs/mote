@@ -1,74 +1,67 @@
-/* Mote website: theme, mobile menu, tabs, copy buttons, GitHub data. */
 (function () {
   'use strict';
 
-  function all(selector) {
-    return Array.prototype.slice.call(document.querySelectorAll(selector));
-  }
+  var all = function (selector, scope) {
+    return Array.prototype.slice.call((scope || document).querySelectorAll(selector));
+  };
 
-  /* Theme */
+  /* Theme ---------------------------------------------------------------- */
   var root = document.documentElement;
-  var darkMedia = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
-  var themeBtn = document.querySelector('[data-theme-toggle]');
-  var themeMeta = document.querySelector('meta[name="theme-color"]');
+  var themeToggle = document.querySelector('[data-theme-toggle]');
+  var darkQuery = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
 
-  function savedTheme() {
+  function storedTheme() {
     try {
       var value = localStorage.getItem('mote.theme');
-      return value === 'light' || value === 'dark' ? value : null;
+      return value === 'dark' || value === 'light' ? value : null;
     } catch (error) {
       return null;
     }
   }
 
-  function systemTheme() {
-    return darkMedia && darkMedia.matches ? 'dark' : 'light';
-  }
-
-  function currentTheme() {
-    var attr = root.getAttribute('data-theme');
-    return attr === 'light' || attr === 'dark' ? attr : systemTheme();
-  }
-
   function syncTheme(theme) {
-    var current = theme || currentTheme();
-    if (themeMeta) themeMeta.setAttribute('content', current === 'dark' ? '#141411' : '#f7f3ea');
-    if (themeBtn) {
-      var key = current === 'dark' ? 'data-label-light' : 'data-label-dark';
-      var label = themeBtn.getAttribute(key);
-      if (label) themeBtn.setAttribute('aria-label', label);
+    if (themeToggle) themeToggle.setAttribute('aria-pressed', String(theme === 'dark'));
+    var color = theme === 'dark' ? '#131310' : '#f6f1e7';
+    all('meta[name="theme-color"]').forEach(function (meta) {
+      meta.setAttribute('content', color);
+    });
+  }
+
+  function applyTheme(theme) {
+    root.dataset.theme = theme;
+    syncTheme(theme);
+  }
+
+  applyTheme(storedTheme() || (darkQuery && darkQuery.matches ? 'dark' : 'light'));
+
+  document.addEventListener('click', function (event) {
+    var toggle = event.target.closest('[data-theme-toggle]');
+    if (!toggle) return;
+    var next = root.dataset.theme === 'dark' ? 'light' : 'dark';
+    try {
+      localStorage.setItem('mote.theme', next);
+    } catch (error) {
+      /* storage can be unavailable in private mode */
     }
-  }
+    applyTheme(next);
+  });
 
-  syncTheme();
-
-  if (themeBtn) {
-    themeBtn.addEventListener('click', function () {
-      var next = currentTheme() === 'dark' ? 'light' : 'dark';
-      root.setAttribute('data-theme', next);
-      try {
-        localStorage.setItem('mote.theme', next);
-      } catch (error) {}
-      syncTheme(next);
-    });
-  }
-
-  if (darkMedia) {
-    var followSystem = function () {
-      if (!savedTheme()) syncTheme(systemTheme());
+  if (darkQuery) {
+    var onSchemeChange = function (event) {
+      if (!storedTheme()) applyTheme(event.matches ? 'dark' : 'light');
     };
-    if (typeof darkMedia.addEventListener === 'function') darkMedia.addEventListener('change', followSystem);
-    else if (typeof darkMedia.addListener === 'function') darkMedia.addListener(followSystem);
+    if (darkQuery.addEventListener) darkQuery.addEventListener('change', onSchemeChange);
+    else if (darkQuery.addListener) darkQuery.addListener(onSchemeChange);
   }
 
-  /* Mobile menu */
-  var menu = document.querySelector('.mobile-menu');
-  if (menu) {
+  window.addEventListener('storage', function (event) {
+    if (event.key !== 'mote.theme') return;
+    applyTheme(event.newValue === 'dark' ? 'dark' : event.newValue === 'light' ? 'light' : darkQuery && darkQuery.matches ? 'dark' : 'light');
+  });
+
+  /* Mobile menu ---------------------------------------------------------- */
+  all('.mobile-menu').forEach(function (menu) {
     var summary = menu.querySelector('summary');
-    menu.addEventListener('click', function (event) {
-      var link = event.target && event.target.closest ? event.target.closest('a') : null;
-      if (link) menu.open = false;
-    });
     document.addEventListener('click', function (event) {
       if (menu.open && !menu.contains(event.target)) menu.open = false;
     });
@@ -78,205 +71,203 @@
         if (summary) summary.focus();
       }
     });
-  }
+    all('a', menu).forEach(function (link) {
+      link.addEventListener('click', function () {
+        menu.open = false;
+      });
+    });
+  });
 
-  /* Tabs */
-  var desktop = window.matchMedia ? window.matchMedia('(min-width: 1024px)') : null;
-  var orientationUpdates = [];
+  /* Tabs ----------------------------------------------------------------- */
+  var adminDesktop = window.matchMedia ? window.matchMedia('(min-width: 901px)') : null;
 
   all('[data-tabs]').forEach(function (group) {
-    var tablist = group.querySelector('[role="tablist"]');
-    var tabs = Array.prototype.slice.call(group.querySelectorAll('[role="tab"]'));
-    if (!tablist || !tabs.length) return;
+    var list = group.querySelector('[role="tablist"]');
+    var tabs = all('[role="tab"]', group);
+    var panels = tabs.map(function (tab) {
+      return document.getElementById(tab.getAttribute('aria-controls') || '');
+    });
+    if (!list || !tabs.length || panels.some(function (panel) { return !panel; })) return;
+
+    var isAdmin = group.classList.contains('admin-tabs');
 
     function setOrientation() {
-      tablist.setAttribute('aria-orientation', desktop && desktop.matches ? 'vertical' : 'horizontal');
+      var vertical = Boolean(isAdmin && adminDesktop && adminDesktop.matches);
+      list.setAttribute('aria-orientation', vertical ? 'vertical' : 'horizontal');
     }
-    setOrientation();
-    if (desktop) orientationUpdates.push(setOrientation);
 
-    function activate(index, focus) {
+    setOrientation();
+    if (isAdmin && adminDesktop) {
+      if (adminDesktop.addEventListener) adminDesktop.addEventListener('change', setOrientation);
+      else if (adminDesktop.addListener) adminDesktop.addListener(setOrientation);
+    }
+
+    function activate(index, options) {
+      options = options || {};
       tabs.forEach(function (tab, i) {
         var selected = i === index;
-        tab.setAttribute('aria-selected', selected ? 'true' : 'false');
+        tab.setAttribute('aria-selected', String(selected));
         tab.tabIndex = selected ? 0 : -1;
-        var panel = document.getElementById(tab.getAttribute('aria-controls'));
-        if (panel) panel.hidden = !selected;
+        panels[i].hidden = !selected;
+        if (selected && options.focus) tab.focus();
       });
-      if (focus) tabs[index].focus();
+      if (options.scroll) {
+        var selectedTab = tabs[index];
+        if (selectedTab && typeof selectedTab.scrollIntoView === 'function') {
+          selectedTab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        }
+      }
     }
 
-    var initial = 0;
-    tabs.forEach(function (tab, i) {
-      if (tab.getAttribute('aria-selected') === 'true') initial = i;
+    var initial = Math.max(0, tabs.findIndex(function (tab) {
+      return tab.getAttribute('aria-selected') === 'true';
+    }));
+    activate(initial, { scroll: false });
+
+    tabs.forEach(function (tab, index) {
       tab.addEventListener('click', function () {
-        activate(i, false);
+        activate(index, { scroll: true });
       });
-    });
-    activate(initial, false);
-
-    tablist.addEventListener('keydown', function (event) {
-      var currentIndex = tabs.indexOf(document.activeElement);
-      if (currentIndex === -1) return;
-      var next = null;
-      if (event.key === 'ArrowRight' || event.key === 'ArrowDown') next = (currentIndex + 1) % tabs.length;
-      else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') next = (currentIndex - 1 + tabs.length) % tabs.length;
-      else if (event.key === 'Home') next = 0;
-      else if (event.key === 'End') next = tabs.length - 1;
-      else return;
-      event.preventDefault();
-      activate(next, true);
+      tab.addEventListener('keydown', function (event) {
+        var vertical = list.getAttribute('aria-orientation') === 'vertical';
+        var next = null;
+        if (event.key === (vertical ? 'ArrowDown' : 'ArrowRight')) next = (index + 1) % tabs.length;
+        else if (event.key === (vertical ? 'ArrowUp' : 'ArrowLeft')) next = (index - 1 + tabs.length) % tabs.length;
+        else if (event.key === 'Home') next = 0;
+        else if (event.key === 'End') next = tabs.length - 1;
+        if (next === null) return;
+        event.preventDefault();
+        activate(next, { focus: true, scroll: true });
+      });
     });
   });
 
-  if (desktop) {
-    var updateOrientations = function () {
-      orientationUpdates.forEach(function (update) { update(); });
-    };
-    if (typeof desktop.addEventListener === 'function') desktop.addEventListener('change', updateOrientations);
-    else if (typeof desktop.addListener === 'function') desktop.addListener(updateOrientations);
-  }
+  /* Copy buttons --------------------------------------------------------- */
+  all('.code-copy').forEach(function (button) {
+    var originalLabel = button.getAttribute('aria-label') || '';
+    var doneLabel = button.getAttribute('data-copied-label') || 'Copied';
+    var block = button.closest('.code-block');
+    var status = block ? block.querySelector('.copy-status') : null;
+    var timer = null;
 
-  /* Copy buttons */
-  var copyTimers = new WeakMap();
-
-  function copyFrom(button) {
-    var text = button.getAttribute('data-copy-text');
-    if (text === null) {
+    button.addEventListener('click', function () {
       var target = document.getElementById(button.getAttribute('data-copy-target') || '');
-      if (!target) return;
-      text = target.textContent;
-    }
-    if (!navigator.clipboard || typeof navigator.clipboard.writeText !== 'function') return;
+      var text = target ? target.innerText : '';
+      if (!text) return;
 
-    navigator.clipboard.writeText(text).then(function () {
-      button.classList.add('is-copied');
-      var status = button.parentElement ? button.parentElement.querySelector('.copy-status') : null;
-      if (status) status.textContent = button.getAttribute('data-copied-label') || 'Copied';
-      var previous = copyTimers.get(button);
-      if (previous) clearTimeout(previous);
-      copyTimers.set(button, setTimeout(function () {
-        button.classList.remove('is-copied');
-        if (status) status.textContent = '';
-        copyTimers.delete(button);
-      }, 2000));
-    }).catch(function () {});
-  }
+      var done = function () {
+        button.classList.add('copied');
+        button.setAttribute('aria-label', doneLabel);
+        if (status) status.textContent = doneLabel;
+        window.clearTimeout(timer);
+        timer = window.setTimeout(function () {
+          button.classList.remove('copied');
+          button.setAttribute('aria-label', originalLabel);
+          if (status) status.textContent = '';
+        }, 2000);
+      };
 
-  all('.copy-btn').forEach(function (button) {
-    button.addEventListener('click', function () { copyFrom(button); });
+      var fallback = function () {
+        try {
+          var area = document.createElement('textarea');
+          area.value = text;
+          area.setAttribute('readonly', '');
+          area.style.position = 'fixed';
+          area.style.opacity = '0';
+          document.body.appendChild(area);
+          area.select();
+          var ok = document.execCommand('copy');
+          area.remove();
+          if (ok) done();
+        } catch (error) {
+          /* leave the button unchanged if copying is unavailable */
+        }
+      };
+
+      if (navigator.clipboard && window.isSecureContext) {
+        navigator.clipboard.writeText(text).then(done).catch(fallback);
+      } else {
+        fallback();
+      }
+    });
   });
 
-  /* GitHub data */
-  var CACHE_KEY = 'mote.www.github';
-  var CACHE_TTL = 60 * 60 * 1000;
-  var REPO_API = 'https://api.github.com/repos/usxs/mote';
-  var RELEASE_API = 'https://api.github.com/repos/usxs/mote/releases/latest';
+  /* GitHub stars and latest release -------------------------------------- */
+  var REPO = 'usxs/mote';
+  var CACHE_KEY = 'mote-github-stats-v2';
+  var CACHE_TTL = 12 * 60 * 60 * 1000;
 
-  function readCache() {
-    try {
-      var data = JSON.parse(localStorage.getItem(CACHE_KEY) || 'null');
-      return data && typeof data === 'object' ? data : {};
-    } catch (error) {
-      return {};
+  function formatCount(value) {
+    if (value >= 1000) {
+      var rounded = Math.round(value / 100) / 10;
+      return (rounded % 1 === 0 ? rounded.toFixed(0) : rounded.toFixed(1)) + 'k';
     }
+    return String(value);
   }
 
-  function writeCache(cache) {
+  function reveal(selector, value) {
+    if (!value) return;
+    all(selector).forEach(function (el) {
+      el.textContent = value;
+      el.removeAttribute('hidden');
+    });
+  }
+
+  function paintGitHub(data) {
+    if (!data) return;
+    if (data.stars) reveal('[data-github-stars]', formatCount(data.stars));
+    reveal('[data-github-release]', data.version);
+  }
+
+  function loadGitHub() {
+    var hasTargets = document.querySelector('[data-github-stars], [data-github-release]');
+    if (!hasTargets) return;
+
+    var cached = null;
     try {
-      localStorage.setItem(CACHE_KEY, JSON.stringify(cache));
-    } catch (error) {}
-  }
+      cached = JSON.parse(localStorage.getItem(CACHE_KEY) || 'null');
+    } catch (error) {
+      cached = null;
+    }
+    if (cached && Date.now() - cached.t < CACHE_TTL) {
+      paintGitHub(cached);
+      return;
+    }
 
-  function revealContainer() {
-    all('[data-github-stats]').forEach(function (el) { el.hidden = false; });
-  }
+    var controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    var timer = window.setTimeout(function () {
+      if (controller) controller.abort();
+    }, 3000);
+    var options = controller ? { signal: controller.signal } : {};
 
-  function showStars(count) {
-    var text = count > 1000 ? (count / 1000).toFixed(1).replace(/\.0$/, '') + 'k' : String(count);
-    all('[data-github-stars]').forEach(function (el) {
-      el.textContent = text;
-      el.hidden = false;
-      var stat = el.closest ? el.closest('.repo-stat') : null;
-      if (stat) stat.hidden = false;
-    });
-    revealContainer();
-  }
-
-  function showVersion(version) {
-    all('[data-github-version]').forEach(function (el) {
-      el.textContent = version;
-      el.hidden = false;
-      var stat = el.closest ? el.closest('.repo-stat') : null;
-      if (stat) stat.hidden = false;
-    });
-    revealContainer();
-  }
-
-  function fetchJson(url) {
-    return new Promise(function (resolve, reject) {
-      var done = false;
-      var controller = typeof AbortController === 'function' ? new AbortController() : null;
-      var timer = setTimeout(function () {
-        if (done) return;
-        done = true;
-        if (controller) controller.abort();
-        reject(new Error('timeout'));
-      }, 3000);
-      var options = { headers: { Accept: 'application/vnd.github+json' }, cache: 'no-store' };
-      if (controller) options.signal = controller.signal;
-      fetch(url, options).then(function (response) {
-        if (!response.ok) throw new Error('HTTP ' + response.status);
-        return response.json();
-      }).then(function (data) {
-        if (done) return;
-        done = true;
-        clearTimeout(timer);
-        resolve(data);
-      }).catch(function (error) {
-        if (done) return;
-        done = true;
-        clearTimeout(timer);
-        reject(error);
-      });
-    });
-  }
-
-  function loadGithub() {
-    var cache = readCache();
-    var now = Date.now();
-    var stars = cache.stars && cache.stars.expires > now && typeof cache.stars.value === 'number' ? cache.stars : null;
-    var version = cache.version && typeof cache.version.value === 'string' && cache.version.value ? cache.version : null;
-
-    if (stars) showStars(stars.value);
-    else fetchJson(REPO_API).then(function (data) {
-      if (data && typeof data.stargazers_count === 'number' && isFinite(data.stargazers_count)) {
-        cache.stars = { value: data.stargazers_count, expires: Date.now() + CACHE_TTL };
-        writeCache(cache);
-        showStars(data.stargazers_count);
+    Promise.all([
+      fetch('https://api.github.com/repos/' + REPO, options),
+      fetch('https://api.github.com/repos/' + REPO + '/releases/latest', options),
+    ]).then(function (responses) {
+      if (!responses[0].ok || !responses[1].ok) throw new Error('github api');
+      return Promise.all([responses[0].json(), responses[1].json()]);
+    }).then(function (payloads) {
+      window.clearTimeout(timer);
+      var data = {
+        t: Date.now(),
+        stars: payloads[0].stargazers_count,
+        version: payloads[1].tag_name,
+      };
+      try {
+        localStorage.setItem(CACHE_KEY, JSON.stringify(data));
+      } catch (error) {
+        /* ignore quota or privacy-mode errors */
       }
-    }).catch(function () {});
-
-    if (version) showVersion(version.value);
-    if (!version || version.expires <= now) fetchJson(RELEASE_API).then(function (data) {
-      if (data && typeof data.tag_name === 'string' && data.tag_name) {
-        cache.version = { value: data.tag_name, expires: Date.now() + CACHE_TTL };
-        writeCache(cache);
-        showVersion(data.tag_name);
-      } else if (version) {
-        showVersion(version.value);
-      }
+      paintGitHub(data);
     }).catch(function () {
-      if (version) showVersion(version.value);
+      window.clearTimeout(timer);
+      /* keep the static fallback stats */
     });
   }
 
-  var githubStarted = false;
-  function startGithub() {
-    if (githubStarted) return;
-    githubStarted = true;
-    loadGithub();
-  }
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', startGithub, { once: true });
-  else startGithub();
+  all('[data-year]').forEach(function (el) {
+    el.textContent = String(new Date().getFullYear());
+  });
+
+  loadGitHub();
 })();
