@@ -19,21 +19,28 @@ docker compose logs -f
 
 首次启动日志会提示监听地址。打开 `http://<主机>:8787/`，会自动跳转到固定初始化入口 `/setup`；该入口与 `MOTE_ADMIN_PATH` 无关，初始化完成后返回 404。
 
+Docker 镜像已内置官方主题，首次启动会预置到容器内 `/themes`；如需持久化或自行管理主题，可额外挂载 `-v mote-themes:/themes`。
+
 ## 方式二：下载二进制
 
-从 [Releases](https://github.com/usxs/mote/releases) 下载对应平台文件：
+从 [Releases](https://github.com/usxs/mote/releases) 下载对应平台的后端二进制和官方主题包 `folio.zip`：
 
 ```bash
 chmod +x mote-linux-amd64
+mkdir -p themes/folio
+unzip -q folio.zip -d themes/folio
 MOTE_DATA_DIR=./data ./mote-linux-amd64
 ```
 
 Windows PowerShell：
 
 ```powershell
+Expand-Archive -Path folio.zip -DestinationPath themes\folio
 $env:MOTE_DATA_DIR=".\data"
 .\mote-windows-amd64.exe
 ```
+
+也可以运行 `bash scripts/fetch-theme.sh --dest themes` 自动下载并解压官方主题。后端不再内嵌默认主题，裸二进制部署必须准备主题：解压到程序同级的 `themes/folio/`，或通过 `MOTE_THEMES_DIR` 指定主题目录。没有可用主题时公开页面返回 503，后台仍可上传和管理主题。
 
 默认监听 `:8787`。用 `MOTE_LISTEN=127.0.0.1:9000` 可改端口；用 `-listen` 参数也可以。
 
@@ -43,10 +50,11 @@ $env:MOTE_DATA_DIR=".\data"
 git clone https://github.com/usxs/mote.git
 cd mote
 CGO_ENABLED=0 go build -trimpath -o mote ./cmd/mote
+bash scripts/fetch-theme.sh --dest themes
 MOTE_DATA_DIR=./data ./mote
 ```
 
-需要 Go 1.27 或更高版本。
+需要 Go 1.27 或更高版本。首次运行前请安装官方主题（或手动放到 `themes/`）。
 
 ## 首次初始化
 
@@ -73,7 +81,7 @@ MOTE_DATA_DIR=./data ./mote
 4. 如果部署在公网，建议在反向代理层再加一层访问控制，或设置 `MOTE_SETUP_TOKEN` 后再暴露到公网。
 
 !!! tip "数据目录"
-    所有状态都在 `MOTE_DATA_DIR`（默认 `./data`）：`config.json`、`mote.db`、`uploads/`。备份这个目录即可。
+    数据状态在 `MOTE_DATA_DIR`（默认 `./data`）：`config.json`、`mote.db`、`uploads/`；前台主题位于主题目录（`MOTE_THEMES_DIR`、程序同级 `themes/`，或数据目录下的 `themes/`）。升级前请同时备份数据目录与主题目录。
 
 ## 下一步
 

@@ -24,7 +24,7 @@ import (
 func newBatch2TestServer(t *testing.T) (*Server, *store.Store) {
 	t.Helper()
 	dir := t.TempDir()
-	st, err := store.Open(config.Database{Driver: "sqlite"}, dir)
+	st, err := openStore(config.Database{Driver: "sqlite"}, dir)
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}

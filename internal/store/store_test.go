@@ -9,14 +9,14 @@ import (
 
 	_ "modernc.org/sqlite"
 
-	"github.com/usxs/mote/internal/config"
+	"github.com/usxs/mote/internal/markdown"
 	"github.com/usxs/mote/internal/store"
 )
 
 func newTestStore(t *testing.T) *store.Store {
 	t.Helper()
 	dir := t.TempDir()
-	st, err := store.Open(config.Database{Driver: "sqlite"}, dir)
+	st, err := store.Open(store.Options{Driver: "sqlite", DataDir: dir, RenderMarkdown: markdown.Render})
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
@@ -277,7 +277,7 @@ func TestSearchArchiveAndStats(t *testing.T) {
 func TestAPIKeyKindMigrationClearsLegacyCredentials(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
-	st, err := store.Open(config.Database{Driver: "sqlite"}, dir)
+	st, err := store.Open(store.Options{Driver: "sqlite", DataDir: dir, RenderMarkdown: markdown.Render})
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
@@ -318,7 +318,7 @@ func TestAPIKeyKindMigrationClearsLegacyCredentials(t *testing.T) {
 		t.Fatalf("close raw sqlite: %v", err)
 	}
 
-	st, err = store.Open(config.Database{Driver: "sqlite"}, dir)
+	st, err = store.Open(store.Options{Driver: "sqlite", DataDir: dir, RenderMarkdown: markdown.Render})
 	if err != nil {
 		t.Fatalf("reopen store: %v", err)
 	}

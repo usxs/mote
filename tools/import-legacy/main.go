@@ -21,7 +21,7 @@ import (
 
 	_ "golang.org/x/image/webp"
 
-	"github.com/usxs/mote/internal/config"
+	"github.com/usxs/mote/internal/markdown"
 	"github.com/usxs/mote/internal/store"
 )
 
@@ -66,7 +66,12 @@ func run(src, dbPath, uploads string, dry bool) error {
 		return fmt.Errorf("legacy backend not found under %s", backend)
 	}
 	ctx := context.Background()
-	st, err := store.Open(config.Database{Driver: "sqlite", DSN: dbPath}, filepath.Dir(dbPath))
+	st, err := store.Open(store.Options{
+		Driver:         "sqlite",
+		DSN:            dbPath,
+		DataDir:        filepath.Dir(dbPath),
+		RenderMarkdown: markdown.Render,
+	})
 	if err != nil {
 		return fmt.Errorf("open mote db: %w", err)
 	}

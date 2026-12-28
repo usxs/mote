@@ -34,7 +34,23 @@ func (s *Store) syncSearchDocumentBestEffort(ctx context.Context, kind string, r
 	// even if the request is canceled while the response is being sent.
 	syncCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 	defer cancel()
-	_ = s.syncSearchDocument(syncCtx, kind, refID)
+	var lastErr error
+	for attempt := 0; attempt < 3; attempt++ {
+		if attempt > 0 {
+			select {
+			case <-syncCtx.Done():
+				s.searchStale.Store(true)
+				return
+			case <-time.After(time.Duration(attempt*50) * time.Millisecond):
+			}
+		}
+		if lastErr = s.syncSearchDocument(syncCtx, kind, refID); lastErr == nil {
+			return
+		}
+	}
+	// Keep serving correct results from the portable LIKE path instead of a
+	// stale FTS index until a full rebuild succeeds.
+	s.searchStale.Store(true)
 }
 
 func (s *Store) syncSearchDocument(ctx context.Context, kind string, refID int64) error {

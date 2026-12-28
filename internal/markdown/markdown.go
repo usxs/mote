@@ -6,6 +6,7 @@ package markdown
 
 import (
 	"bytes"
+	stdhtml "html"
 	"regexp"
 	"strings"
 
@@ -61,9 +62,22 @@ var unsafeURLAttribute = regexp.MustCompile(`(?i)(href|src)\s*=\s*("[^"]*"|'[^']
 func RenderSafe(src string) string {
 	out := Render(src)
 	return unsafeURLAttribute.ReplaceAllStringFunc(out, func(attr string) string {
-		lower := strings.ToLower(attr)
-		if strings.Contains(lower, "javascript:") || strings.Contains(lower, "vbscript:") || strings.Contains(lower, "data:") {
-			if strings.HasPrefix(lower, "href") {
+		eq := strings.IndexByte(attr, '=')
+		if eq < 0 {
+			return attr
+		}
+		name := strings.ToLower(strings.TrimSpace(attr[:eq]))
+		value := strings.Trim(strings.TrimSpace(attr[eq+1:]), `"'`)
+		value = stdhtml.UnescapeString(value)
+		value = strings.Map(func(r rune) rune {
+			if r <= 0x20 || r == 0x7f {
+				return -1
+			}
+			return r
+		}, value)
+		lower := strings.ToLower(value)
+		if strings.HasPrefix(lower, "javascript:") || strings.HasPrefix(lower, "vbscript:") || strings.HasPrefix(lower, "data:") {
+			if name == "href" {
 				return `href="#"`
 			}
 			return `src=""`

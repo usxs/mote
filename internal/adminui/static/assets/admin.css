@@ -7557,7 +7557,7 @@ a.rank-name:hover { color: var(--accent); }
 .theme-name { margin: 0; font-size: 14px; font-weight: 650; }
 .theme-desc { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.55; min-height: 36px; }
 .theme-meta { margin: 0; color: var(--muted-2); font-family: var(--mono); font-size: 10.5px; }
-.theme-actions { display: flex; gap: 6px; margin-top: auto; padding-top: 10px; }
+.theme-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; padding-top: 10px; }
 
 .chip {
   display: inline-flex;

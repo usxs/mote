@@ -193,7 +193,14 @@ func NewManager(opts ManagerOptions) *Manager {
 	}
 	if m.store != nil {
 		if raw := m.store.Setting(ConfigKey, ""); raw != "" {
-			m.cfg = ParseConfig(raw)
+			cfg, err := ParseConfigStrict(raw)
+			m.cfg = cfg
+			if err != nil {
+				log.Printf("autobackup: stored config could not be parsed, using defaults: %v", err)
+				m.state.LastError = "自动备份配置无法解析，已使用默认配置"
+				m.state.LastErrorPhase = "config"
+				m.state.LastErrorAt = time.Now().Unix()
+			}
 		}
 		if raw := m.store.Setting(StateKey, ""); raw != "" {
 			var st State
@@ -294,9 +301,26 @@ func (m *Manager) checkDue() {
 		return
 	}
 	if m.state.NextRunAt == 0 {
-		cfg := m.cfg
-		m.state.NextRunAt = cfg.NextRun(now, LoadLocation(meta.Timezone)).Unix()
-		m.persistLocked()
+		next := nextRunUnix(m.cfg, now, meta)
+		if next != 0 {
+			m.state.NextRunAt = next
+			if m.state.LastErrorPhase == "config" {
+				m.state.LastError = ""
+				m.state.LastErrorPhase = ""
+			}
+			m.persistLocked()
+			m.mu.Unlock()
+			return
+		}
+		// An enabled schedule that produces no next run is invalid (for
+		// example a corrupt stored clock time). Report it once instead of
+		// re-persisting state every scheduler tick.
+		if m.cfg.Enabled && m.state.LastErrorPhase != "config" {
+			m.state.LastError = "自动备份计划无效，请检查频率与时间配置"
+			m.state.LastErrorPhase = "config"
+			m.state.LastErrorAt = now.Unix()
+			m.persistLocked()
+		}
 		m.mu.Unlock()
 		return
 	}
@@ -306,16 +330,16 @@ func (m *Manager) checkDue() {
 	}
 	cfg := m.cfg
 	due := time.Unix(m.state.NextRunAt, 0)
-	if st, err := backup.Pending(meta.DataDir); err == nil && st != nil {
-		m.state.LastError = "存在待完成的恢复操作，本次自动备份已跳过"
+	st, pendingErr := backup.Pending(meta.DataDir)
+	if pendingErr != nil || st != nil {
+		if pendingErr != nil {
+			m.state.LastError = "读取待处理恢复状态失败：" + pendingErr.Error()
+		} else {
+			m.state.LastError = "存在待完成的恢复操作，本次自动备份已跳过"
+		}
 		m.state.LastErrorPhase = "restore_pending"
 		m.state.LastErrorAt = now.Unix()
-		next := cfg.NextRunAfter(now, LoadLocation(meta.Timezone), due)
-		if next.IsZero() {
-			m.state.NextRunAt = 0
-		} else {
-			m.state.NextRunAt = next.Unix()
-		}
+		m.state.NextRunAt = nextRunAfterUnix(cfg, now, meta, due)
 		m.persistLocked()
 		m.mu.Unlock()
 		return
@@ -352,7 +376,16 @@ func (m *Manager) RunManual() error {
 		m.mu.Unlock()
 		return ErrBusy
 	}
-	if st, err := backup.Pending(meta.DataDir); err == nil && st != nil {
+	st, pendingErr := backup.Pending(meta.DataDir)
+	if pendingErr != nil {
+		m.state.LastError = "读取待处理恢复状态失败：" + pendingErr.Error()
+		m.state.LastErrorPhase = "restore_pending"
+		m.state.LastErrorAt = now.Unix()
+		m.persistLocked()
+		m.mu.Unlock()
+		return fmt.Errorf("检查待处理恢复状态失败：%w", pendingErr)
+	}
+	if st != nil {
 		m.state.LastError = "存在待完成的恢复操作，请先完成恢复或重启服务"
 		m.state.LastErrorPhase = "restore_pending"
 		m.state.LastErrorAt = now.Unix()
@@ -413,7 +446,7 @@ func (m *Manager) runJob(ctx context.Context, source string, scheduledFor time.T
 	m.persistLocked()
 	m.mu.Unlock()
 
-	localWarning := PruneLocal(dir, cfg.Keep)
+	localWarning := PruneLocalExcept(dir, cfg.Keep, name)
 	cleanupWarning := localWarning
 
 	if cfg.Remote.Type != "off" {
@@ -440,7 +473,7 @@ func (m *Manager) runJob(ctx context.Context, source string, scheduledFor time.T
 		m.persistLocked()
 		m.mu.Unlock()
 
-		remoteWarning := PruneRemote(ctx, remote, cfg.Keep)
+		remoteWarning := PruneRemoteExcept(ctx, remote, cfg.Keep, name)
 		cleanupWarning = joinWarnings(localWarning, remoteWarning)
 	}
 
@@ -594,10 +627,28 @@ func (m *Manager) recordFailure(ctx context.Context, cfg Config, meta Meta, name
 			SiteTitle:  meta.SiteTitle,
 			Timezone:   meta.Timezone,
 		}
-		if nerr := m.notifier(ctx, info); nerr != nil {
+		nctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		if nerr := m.notifier(nctx, info); nerr != nil {
 			log.Printf("autobackup: failure notification failed: %v", nerr)
 		}
+		cancel()
 	}
+}
+
+func nextRunUnix(cfg Config, now time.Time, meta Meta) int64 {
+	next := cfg.NextRun(now, LoadLocation(meta.Timezone))
+	if next.IsZero() {
+		return 0
+	}
+	return next.Unix()
+}
+
+func nextRunAfterUnix(cfg Config, now time.Time, meta Meta, scheduledFor time.Time) int64 {
+	next := cfg.NextRunAfter(now, LoadLocation(meta.Timezone), scheduledFor)
+	if next.IsZero() {
+		return 0
+	}
+	return next.Unix()
 }
 
 func (m *Manager) advanceNextLocked(scheduledFor time.Time, now time.Time, meta Meta) {
@@ -673,8 +724,7 @@ func (m *Manager) SaveConfig(ctx context.Context, in Config) (Config, error) {
 	oldCfg, oldState := m.cfg, m.state
 	m.cfg = cfg
 	if cfg.Enabled {
-		now := m.now()
-		m.state.NextRunAt = cfg.NextRun(now, LoadLocation(meta.Timezone)).Unix()
+		m.state.NextRunAt = nextRunUnix(cfg, m.now(), meta)
 	} else {
 		m.state.NextRunAt = 0
 	}

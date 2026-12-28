@@ -61,24 +61,27 @@ type RemoteConfig struct {
 }
 
 type WebDAVConfig struct {
-	URL         string `json:"url"`
-	Directory   string `json:"directory"`
-	Username    string `json:"username"`
-	Password    string `json:"password,omitempty"`
-	PasswordSet bool   `json:"password_set,omitempty"`
+	URL           string `json:"url"`
+	Directory     string `json:"directory"`
+	Username      string `json:"username"`
+	Password      string `json:"password,omitempty"`
+	PasswordSet   bool   `json:"password_set,omitempty"`
+	ClearPassword bool   `json:"clear_password,omitempty"`
 }
 
 type S3Config struct {
-	Endpoint        string `json:"endpoint"`
-	Region          string `json:"region"`
-	Bucket          string `json:"bucket"`
-	Prefix          string `json:"prefix"`
-	AccessKey       string `json:"access_key"`
-	SecretKey       string `json:"secret_key,omitempty"`
-	SecretKeySet    bool   `json:"secret_key_set,omitempty"`
-	SessionToken    string `json:"session_token,omitempty"`
-	SessionTokenSet bool   `json:"session_token_set,omitempty"`
-	PathStyle       *bool  `json:"path_style"`
+	Endpoint          string `json:"endpoint"`
+	Region            string `json:"region"`
+	Bucket            string `json:"bucket"`
+	Prefix            string `json:"prefix"`
+	AccessKey         string `json:"access_key"`
+	SecretKey         string `json:"secret_key,omitempty"`
+	SecretKeySet      bool   `json:"secret_key_set,omitempty"`
+	ClearSecretKey    bool   `json:"clear_secret_key,omitempty"`
+	SessionToken      string `json:"session_token,omitempty"`
+	SessionTokenSet   bool   `json:"session_token_set,omitempty"`
+	ClearSessionToken bool   `json:"clear_session_token,omitempty"`
+	PathStyle         *bool  `json:"path_style"`
 }
 
 func boolPtr(v bool) *bool { return &v }
@@ -108,14 +111,25 @@ func DefaultConfig() Config {
 	}
 }
 
-// ParseConfig decodes stored JSON over the defaults.
+// ParseConfig decodes stored JSON over the defaults and falls back to the
+// defaults when the stored value is corrupt. Callers that need to report the
+// corruption should use ParseConfigStrict.
 func ParseConfig(raw string) Config {
+	cfg, _ := ParseConfigStrict(raw)
+	return cfg
+}
+
+// ParseConfigStrict decodes stored JSON over the defaults and reports a corrupt
+// stored configuration instead of silently treating it as defaults.
+func ParseConfigStrict(raw string) (Config, error) {
 	cfg := DefaultConfig()
 	if strings.TrimSpace(raw) != "" {
-		_ = json.Unmarshal([]byte(raw), &cfg)
+		if err := json.Unmarshal([]byte(raw), &cfg); err != nil {
+			return DefaultConfig(), fmt.Errorf("自动备份配置格式错误：%w", err)
+		}
 	}
 	fillDefaults(&cfg)
-	return cfg
+	return cfg, nil
 }
 
 func fillDefaults(cfg *Config) {
@@ -156,10 +170,13 @@ func (c Config) Public() Config {
 	out := c
 	out.Remote.WebDAV.Password = ""
 	out.Remote.WebDAV.PasswordSet = c.Remote.WebDAV.Password != ""
+	out.Remote.WebDAV.ClearPassword = false
 	out.Remote.S3.SecretKey = ""
 	out.Remote.S3.SecretKeySet = c.Remote.S3.SecretKey != ""
+	out.Remote.S3.ClearSecretKey = false
 	out.Remote.S3.SessionToken = ""
 	out.Remote.S3.SessionTokenSet = c.Remote.S3.SessionToken != ""
+	out.Remote.S3.ClearSessionToken = false
 	return out
 }
 
@@ -220,9 +237,12 @@ func NormalizeConfig(in, current Config) (Config, error) {
 		return Config{}, err
 	}
 	cfg.Remote.WebDAV.Directory = dir
-	if cfg.Remote.WebDAV.Password == "" {
+	if cfg.Remote.WebDAV.ClearPassword {
+		cfg.Remote.WebDAV.Password = ""
+	} else if cfg.Remote.WebDAV.Password == "" {
 		cfg.Remote.WebDAV.Password = current.Remote.WebDAV.Password
 	}
+	cfg.Remote.WebDAV.ClearPassword = false
 	cfg.Remote.WebDAV.PasswordSet = false
 
 	// S3 fields.
@@ -242,12 +262,18 @@ func NormalizeConfig(in, current Config) (Config, error) {
 	}
 	cfg.Remote.S3.Prefix = prefix
 	cfg.Remote.S3.AccessKey = strings.TrimSpace(cfg.Remote.S3.AccessKey)
-	if cfg.Remote.S3.SecretKey == "" {
+	if cfg.Remote.S3.ClearSecretKey {
+		cfg.Remote.S3.SecretKey = ""
+	} else if cfg.Remote.S3.SecretKey == "" {
 		cfg.Remote.S3.SecretKey = current.Remote.S3.SecretKey
 	}
-	if cfg.Remote.S3.SessionToken == "" {
+	if cfg.Remote.S3.ClearSessionToken {
+		cfg.Remote.S3.SessionToken = ""
+	} else if cfg.Remote.S3.SessionToken == "" {
 		cfg.Remote.S3.SessionToken = current.Remote.S3.SessionToken
 	}
+	cfg.Remote.S3.ClearSecretKey = false
+	cfg.Remote.S3.ClearSessionToken = false
 	cfg.Remote.S3.SecretKeySet = false
 	cfg.Remote.S3.SessionTokenSet = false
 	if cfg.Remote.S3.PathStyle == nil {

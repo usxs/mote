@@ -11,30 +11,44 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/go-sql-driver/mysql"
 	_ "github.com/go-sql-driver/mysql"
 	_ "modernc.org/sqlite"
-
-	"github.com/usxs/mote/internal/config"
 )
 
 // Store wraps a SQL database and caches site settings for hot paths.
 type Store struct {
-	db      *sql.DB
-	dialect string // "sqlite" or "mysql"
-	fts     bool   // SQLite FTS5 search index is available
+	db             *sql.DB
+	dialect        string      // "sqlite" or "mysql"
+	fts            bool        // SQLite FTS5 search index is available
+	searchStale    atomic.Bool // an incremental index update failed; use LIKE until rebuilt
+	renderMarkdown func(string) string
 
 	settingsMu sync.RWMutex
 	settings   map[string]string
 }
 
+// Options controls how Open connects to the database and how stored content is
+// rendered. RenderMarkdown is required so the persistence layer does not import
+// the HTTP/rendering presentation layer directly; callers inject markdown.Render.
+type Options struct {
+	Driver         string
+	DSN            string
+	DataDir        string
+	RenderMarkdown func(string) string
+}
+
 // Open connects to the configured database, checks connectivity and applies
 // migrations. It is safe to call repeatedly with different configs; the caller
 // owns the returned store and must Close it.
-func Open(cfg config.Database, dataDir string) (*Store, error) {
-	driver := strings.ToLower(strings.TrimSpace(cfg.Driver))
+func Open(opt Options) (*Store, error) {
+	if opt.RenderMarkdown == nil {
+		return nil, fmt.Errorf("store: render markdown function is required")
+	}
+	driver := strings.ToLower(strings.TrimSpace(opt.Driver))
 	if driver == "" {
 		driver = "sqlite"
 	}
@@ -44,10 +58,10 @@ func Open(cfg config.Database, dataDir string) (*Store, error) {
 	)
 	switch driver {
 	case "sqlite":
-		dsn := strings.TrimSpace(cfg.DSN)
+		dsn := strings.TrimSpace(opt.DSN)
 		var u *url.URL
 		if dsn == "" {
-			u = &url.URL{Scheme: "file", Path: filepath.Join(dataDir, "mote.db")}
+			u = &url.URL{Scheme: "file", Path: filepath.Join(opt.DataDir, "mote.db")}
 		} else if strings.HasPrefix(dsn, "file:") {
 			u, err = url.Parse(dsn)
 			if err != nil {
@@ -72,7 +86,7 @@ func Open(cfg config.Database, dataDir string) (*Store, error) {
 		db.SetMaxIdleConns(4)
 		db.SetConnMaxLifetime(0)
 	case "mysql":
-		raw := strings.TrimSpace(cfg.DSN)
+		raw := strings.TrimSpace(opt.DSN)
 		if raw == "" {
 			return nil, fmt.Errorf("mysql dsn is empty")
 		}
@@ -108,7 +122,7 @@ func Open(cfg config.Database, dataDir string) (*Store, error) {
 		return nil, fmt.Errorf("connect %s: %w", driver, err)
 	}
 
-	s := &Store{db: db, dialect: driver, settings: map[string]string{}}
+	s := &Store{db: db, dialect: driver, renderMarkdown: opt.RenderMarkdown, settings: map[string]string{}}
 	if err := s.Migrate(ctx); err != nil {
 		_ = db.Close()
 		return nil, err
@@ -128,6 +142,10 @@ func Open(cfg config.Database, dataDir string) (*Store, error) {
 	}
 	s.RebuildSearchBestEffort(ctx)
 	return s, nil
+}
+
+func (s *Store) render(source string) string {
+	return s.renderMarkdown(source)
 }
 
 // Close closes the underlying database.
@@ -159,147 +177,31 @@ func (s *Store) Migrate(ctx context.Context) error {
 	if err := s.db.QueryRowContext(ctx, `SELECT COALESCE(MAX(version), 0) FROM schema_migrations`).Scan(&current); err != nil {
 		return fmt.Errorf("read schema version: %w", err)
 	}
-	schema := schemaSQLite
-	if s.dialect == "mysql" {
-		schema = schemaMySQL
+	migrations := []func(context.Context) error{
+		s.migrateV2, s.migrateV3, s.migrateV4, s.migrateV5,
+		s.migrateV6, s.migrateV7, s.migrateV8, s.migrateV9,
+		s.migrateV10, s.migrateV11, s.migrateV12, s.migrateV13,
+		s.migrateV14, s.migrateV15, s.migrateV16, s.migrateV17,
 	}
-	if current < 1 {
-		for _, stmt := range splitStatements(schema) {
-			if _, err := s.db.ExecContext(ctx, stmt); err != nil {
-				return fmt.Errorf("apply schema: %w\nstatement: %s", err, firstLine(stmt))
+	for version := current + 1; version <= len(migrations)+1; version++ {
+		if version == 1 {
+			schema := schemaSQLite
+			if s.dialect == "mysql" {
+				schema = schemaMySQL
 			}
-		}
-		if _, err := s.db.ExecContext(ctx, `INSERT INTO schema_migrations (version, applied_at) VALUES (1, ?)`, time.Now().Unix()); err != nil {
-			return fmt.Errorf("record schema version: %w", err)
-		}
-		current = 1
-	}
-	if current < 2 {
-		if err := s.migrateV2(ctx); err != nil {
+			for _, stmt := range splitStatements(schema) {
+				if _, err := s.db.ExecContext(ctx, stmt); err != nil {
+					return fmt.Errorf("apply schema: %w\nstatement: %s", err, firstLine(stmt))
+				}
+			}
+		} else if err := migrations[version-2](ctx); err != nil {
 			return err
 		}
-		if _, err := s.db.ExecContext(ctx, `INSERT INTO schema_migrations (version, applied_at) VALUES (2, ?)`, time.Now().Unix()); err != nil {
-			return fmt.Errorf("record schema version 2: %w", err)
-		}
-		current = 2
-	}
-	if current < 3 {
-		if err := s.migrateV3(ctx); err != nil {
-			return err
-		}
-		if _, err := s.db.ExecContext(ctx, `INSERT INTO schema_migrations (version, applied_at) VALUES (3, ?)`, time.Now().Unix()); err != nil {
-			return fmt.Errorf("record schema version 3: %w", err)
-		}
-		current = 3
-	}
-	if current < 4 {
-		if err := s.migrateV4(ctx); err != nil {
-			return err
-		}
-		if _, err := s.db.ExecContext(ctx, `INSERT INTO schema_migrations (version, applied_at) VALUES (4, ?)`, time.Now().Unix()); err != nil {
-			return fmt.Errorf("record schema version 4: %w", err)
-		}
-		current = 4
-	}
-	if current < 5 {
-		if err := s.migrateV5(ctx); err != nil {
-			return err
-		}
-		if _, err := s.db.ExecContext(ctx, `INSERT INTO schema_migrations (version, applied_at) VALUES (5, ?)`, time.Now().Unix()); err != nil {
-			return fmt.Errorf("record schema version 5: %w", err)
-		}
-		current = 5
-	}
-	if current < 6 {
-		if err := s.migrateV6(ctx); err != nil {
-			return err
-		}
-		if _, err := s.db.ExecContext(ctx, `INSERT INTO schema_migrations (version, applied_at) VALUES (6, ?)`, time.Now().Unix()); err != nil {
-			return fmt.Errorf("record schema version 6: %w", err)
-		}
-	}
-	if current < 7 {
-		if err := s.migrateV7(ctx); err != nil {
-			return err
-		}
-		if _, err := s.db.ExecContext(ctx, `INSERT INTO schema_migrations (version, applied_at) VALUES (7, ?)`, time.Now().Unix()); err != nil {
-			return fmt.Errorf("record schema version 7: %w", err)
-		}
-	}
-	if current < 8 {
-		if err := s.migrateV8(ctx); err != nil {
-			return err
-		}
-		if _, err := s.db.ExecContext(ctx, `INSERT INTO schema_migrations (version, applied_at) VALUES (8, ?)`, time.Now().Unix()); err != nil {
-			return fmt.Errorf("record schema version 8: %w", err)
-		}
-	}
-	if current < 9 {
-		if err := s.migrateV9(ctx); err != nil {
-			return err
-		}
-		if _, err := s.db.ExecContext(ctx, `INSERT INTO schema_migrations (version, applied_at) VALUES (9, ?)`, time.Now().Unix()); err != nil {
-			return fmt.Errorf("record schema version 9: %w", err)
-		}
-	}
-	if current < 10 {
-		if err := s.migrateV10(ctx); err != nil {
-			return err
-		}
-		if _, err := s.db.ExecContext(ctx, `INSERT INTO schema_migrations (version, applied_at) VALUES (10, ?)`, time.Now().Unix()); err != nil {
-			return fmt.Errorf("record schema version 10: %w", err)
-		}
-	}
-	if current < 11 {
-		if err := s.migrateV11(ctx); err != nil {
-			return err
-		}
-		if _, err := s.db.ExecContext(ctx, `INSERT INTO schema_migrations (version, applied_at) VALUES (11, ?)`, time.Now().Unix()); err != nil {
-			return fmt.Errorf("record schema version 11: %w", err)
-		}
-		current = 11
-	}
-	if current < 12 {
-		if err := s.migrateV12(ctx); err != nil {
-			return err
-		}
-		if _, err := s.db.ExecContext(ctx, `INSERT INTO schema_migrations (version, applied_at) VALUES (12, ?)`, time.Now().Unix()); err != nil {
-			return fmt.Errorf("record schema version 12: %w", err)
-		}
-		current = 12
-	}
-	if current < 13 {
-		if err := s.migrateV13(ctx); err != nil {
-			return err
-		}
-		if _, err := s.db.ExecContext(ctx, `INSERT INTO schema_migrations (version, applied_at) VALUES (13, ?)`, time.Now().Unix()); err != nil {
-			return fmt.Errorf("record schema version 13: %w", err)
-		}
-		current = 13
-	}
-	if current < 14 {
-		if err := s.migrateV14(ctx); err != nil {
-			return err
-		}
-		if _, err := s.db.ExecContext(ctx, `INSERT INTO schema_migrations (version, applied_at) VALUES (14, ?)`, time.Now().Unix()); err != nil {
-			return fmt.Errorf("record schema version 14: %w", err)
-		}
-		current = 14
-	}
-	if current < 15 {
-		if err := s.migrateV15(ctx); err != nil {
-			return err
-		}
-		if _, err := s.db.ExecContext(ctx, `INSERT INTO schema_migrations (version, applied_at) VALUES (15, ?)`, time.Now().Unix()); err != nil {
-			return fmt.Errorf("record schema version 15: %w", err)
-		}
-	}
-	if current < 16 {
-		if err := s.migrateV16(ctx); err != nil {
-			return err
-		}
-		if _, err := s.db.ExecContext(ctx, `INSERT INTO schema_migrations (version, applied_at) VALUES (16, ?)`, time.Now().Unix()); err != nil {
-			return fmt.Errorf("record schema version 16: %w", err)
+		if _, err := s.db.ExecContext(ctx, `INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)`, version, time.Now().Unix()); err != nil {
+			if version == 1 {
+				return fmt.Errorf("record schema version: %w", err)
+			}
+			return fmt.Errorf("record schema version %d: %w", version, err)
 		}
 	}
 	return nil
@@ -326,30 +228,21 @@ func (s *Store) migrateV12(ctx context.Context) error {
 			return fmt.Errorf("add %s.%s: %w", col.table, col.name, err)
 		}
 	}
-	table := `CREATE TABLE IF NOT EXISTS redirects (
-		id INTEGER PRIMARY KEY AUTOINCREMENT,
-		source TEXT NOT NULL UNIQUE,
-		target TEXT NOT NULL,
-		auto INTEGER NOT NULL DEFAULT 0,
-		hits INTEGER NOT NULL DEFAULT 0,
-		last_hit_at INTEGER NOT NULL DEFAULT 0,
-		created_at INTEGER NOT NULL DEFAULT 0,
-		updated_at INTEGER NOT NULL DEFAULT 0
-	)`
-	if s.dialect == "mysql" {
-		table = `CREATE TABLE IF NOT EXISTS redirects (
-			id BIGINT PRIMARY KEY AUTO_INCREMENT,
-			source VARCHAR(500) NOT NULL,
-			target VARCHAR(500) NOT NULL,
-			auto TINYINT NOT NULL DEFAULT 0,
-			hits BIGINT NOT NULL DEFAULT 0,
-			last_hit_at BIGINT NOT NULL DEFAULT 0,
-			created_at BIGINT NOT NULL DEFAULT 0,
-			updated_at BIGINT NOT NULL DEFAULT 0,
-			UNIQUE KEY uk_redirects_source (source)
-		) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`
-	}
-	if _, err := s.db.ExecContext(ctx, table); err != nil {
+	tables := renderDDL(s.dialect, "\t\t", "\t\t\t", []ddlTable{{
+		name: "redirects",
+		columns: []ddlColumn{
+			{"id INTEGER PRIMARY KEY AUTOINCREMENT", "id BIGINT PRIMARY KEY AUTO_INCREMENT"},
+			{"source TEXT NOT NULL UNIQUE", "source VARCHAR(500) NOT NULL"},
+			{"target TEXT NOT NULL", "target VARCHAR(500) NOT NULL"},
+			{"auto INTEGER NOT NULL DEFAULT 0", "auto TINYINT NOT NULL DEFAULT 0"},
+			{"hits INTEGER NOT NULL DEFAULT 0", "hits BIGINT NOT NULL DEFAULT 0"},
+			{"last_hit_at INTEGER NOT NULL DEFAULT 0", "last_hit_at BIGINT NOT NULL DEFAULT 0"},
+			{"created_at INTEGER NOT NULL DEFAULT 0", "created_at BIGINT NOT NULL DEFAULT 0"},
+			{"updated_at INTEGER NOT NULL DEFAULT 0", "updated_at BIGINT NOT NULL DEFAULT 0"},
+		},
+		mysqlExtra: []string{"UNIQUE KEY uk_redirects_source (source)"},
+	}})
+	if _, err := s.db.ExecContext(ctx, tables[0]); err != nil {
 		return fmt.Errorf("create redirects: %w", err)
 	}
 	return nil
@@ -598,30 +491,20 @@ func (s *Store) migrateV8SQLite(ctx context.Context) error {
 
 // migrateV6 adds editable notification templates for email and Bark.
 func (s *Store) migrateV6(ctx context.Context) error {
-	table := `CREATE TABLE IF NOT EXISTS notification_templates (
-		scene TEXT PRIMARY KEY,
-		subject TEXT NOT NULL DEFAULT '',
-		html TEXT NOT NULL DEFAULT '',
-		bark_title TEXT NOT NULL DEFAULT '',
-		bark_body TEXT NOT NULL DEFAULT '',
-		bark_group TEXT NOT NULL DEFAULT '',
-		bark_icon TEXT NOT NULL DEFAULT '',
-		bark_sound TEXT NOT NULL DEFAULT '',
-		updated_at INTEGER NOT NULL DEFAULT 0
-	)`
-	if s.dialect == "mysql" {
-		table = `CREATE TABLE IF NOT EXISTS notification_templates (
-			scene VARCHAR(80) PRIMARY KEY,
-			subject TEXT NULL,
-			html LONGTEXT NULL,
-			bark_title TEXT NULL,
-			bark_body TEXT NULL,
-			bark_group VARCHAR(191) NOT NULL DEFAULT '',
-			bark_icon VARCHAR(500) NOT NULL DEFAULT '',
-			bark_sound VARCHAR(191) NOT NULL DEFAULT '',
-			updated_at BIGINT NOT NULL DEFAULT 0
-		) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`
-	}
+	table := renderDDL(s.dialect, "\t\t", "\t\t\t", []ddlTable{{
+		name: "notification_templates",
+		columns: []ddlColumn{
+			{"scene TEXT PRIMARY KEY", "scene VARCHAR(80) PRIMARY KEY"},
+			{"subject TEXT NOT NULL DEFAULT ''", "subject TEXT NULL"},
+			{"html TEXT NOT NULL DEFAULT ''", "html LONGTEXT NULL"},
+			{"bark_title TEXT NOT NULL DEFAULT ''", "bark_title TEXT NULL"},
+			{"bark_body TEXT NOT NULL DEFAULT ''", "bark_body TEXT NULL"},
+			{"bark_group TEXT NOT NULL DEFAULT ''", "bark_group VARCHAR(191) NOT NULL DEFAULT ''"},
+			{"bark_icon TEXT NOT NULL DEFAULT ''", "bark_icon VARCHAR(500) NOT NULL DEFAULT ''"},
+			{"bark_sound TEXT NOT NULL DEFAULT ''", "bark_sound VARCHAR(191) NOT NULL DEFAULT ''"},
+			{"updated_at INTEGER NOT NULL DEFAULT 0", "updated_at BIGINT NOT NULL DEFAULT 0"},
+		},
+	}})[0]
 	if _, err := s.db.ExecContext(ctx, table); err != nil {
 		return fmt.Errorf("create notification_templates: %w", err)
 	}
@@ -630,95 +513,67 @@ func (s *Store) migrateV6(ctx context.Context) error {
 
 // migrateV5 adds the link exchange and site monitor modules.
 func (s *Store) migrateV5(ctx context.Context) error {
-	var statements []string
-	if s.dialect == "mysql" {
-		statements = []string{
-			`CREATE TABLE IF NOT EXISTS links (
-				id BIGINT PRIMARY KEY AUTO_INCREMENT,
-				name VARCHAR(191) NOT NULL,
-				url VARCHAR(500) NOT NULL UNIQUE,
-				icon VARCHAR(500) NULL,
-				email VARCHAR(191) NULL,
-				description TEXT NULL,
-				status VARCHAR(20) NOT NULL DEFAULT 'pending',
-				sort_order BIGINT NOT NULL DEFAULT 0,
-				created_at BIGINT NOT NULL DEFAULT 0,
-				updated_at BIGINT NOT NULL DEFAULT 0,
-				INDEX idx_links_status (status, sort_order)
-			) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
-			`CREATE TABLE IF NOT EXISTS monitors (
-				id BIGINT PRIMARY KEY AUTO_INCREMENT,
-				name VARCHAR(191) NOT NULL,
-				url VARCHAR(500) NOT NULL,
-				interval_sec BIGINT NOT NULL DEFAULT 300,
-				timeout_sec BIGINT NOT NULL DEFAULT 10,
-				enabled TINYINT NOT NULL DEFAULT 1,
-				last_status BIGINT NOT NULL DEFAULT 0,
-				is_up TINYINT NOT NULL DEFAULT 0,
-				last_latency_ms BIGINT NOT NULL DEFAULT 0,
-				last_checked_at BIGINT NOT NULL DEFAULT 0,
-				created_at BIGINT NOT NULL DEFAULT 0,
-				updated_at BIGINT NOT NULL DEFAULT 0,
-				INDEX idx_monitors_enabled (enabled)
-			) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
-			`CREATE TABLE IF NOT EXISTS monitor_logs (
-				id BIGINT PRIMARY KEY AUTO_INCREMENT,
-				monitor_id BIGINT NOT NULL,
-				status_code BIGINT NOT NULL DEFAULT 0,
-				is_up TINYINT NOT NULL DEFAULT 0,
-				latency_ms BIGINT NOT NULL DEFAULT 0,
-				error_msg TEXT NULL,
-				checked_at BIGINT NOT NULL DEFAULT 0,
-				INDEX idx_monitor_logs_monitor (monitor_id, checked_at),
-				INDEX idx_monitor_logs_checked (checked_at),
-				CONSTRAINT fk_monitor_logs_monitor FOREIGN KEY (monitor_id) REFERENCES monitors(id) ON DELETE CASCADE
-			) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
-		}
-	} else {
-		statements = []string{
-			`CREATE TABLE IF NOT EXISTS links (
-				id INTEGER PRIMARY KEY AUTOINCREMENT,
-				name TEXT NOT NULL,
-				url TEXT NOT NULL UNIQUE,
-				icon TEXT NOT NULL DEFAULT '',
-				email TEXT NOT NULL DEFAULT '',
-				description TEXT NOT NULL DEFAULT '',
-				status TEXT NOT NULL DEFAULT 'pending',
-				sort_order INTEGER NOT NULL DEFAULT 0,
-				created_at INTEGER NOT NULL DEFAULT 0,
-				updated_at INTEGER NOT NULL DEFAULT 0
-			)`,
-			`CREATE INDEX IF NOT EXISTS idx_links_status ON links (status, sort_order)`,
-			`CREATE TABLE IF NOT EXISTS monitors (
-				id INTEGER PRIMARY KEY AUTOINCREMENT,
-				name TEXT NOT NULL,
-				url TEXT NOT NULL,
-				interval_sec INTEGER NOT NULL DEFAULT 300,
-				timeout_sec INTEGER NOT NULL DEFAULT 10,
-				enabled INTEGER NOT NULL DEFAULT 1,
-				last_status INTEGER NOT NULL DEFAULT 0,
-				is_up INTEGER NOT NULL DEFAULT 0,
-				last_latency_ms INTEGER NOT NULL DEFAULT 0,
-				last_checked_at INTEGER NOT NULL DEFAULT 0,
-				created_at INTEGER NOT NULL DEFAULT 0,
-				updated_at INTEGER NOT NULL DEFAULT 0
-			)`,
-			`CREATE INDEX IF NOT EXISTS idx_monitors_enabled ON monitors (enabled)`,
-			`CREATE TABLE IF NOT EXISTS monitor_logs (
-				id INTEGER PRIMARY KEY AUTOINCREMENT,
-				monitor_id INTEGER NOT NULL,
-				status_code INTEGER NOT NULL DEFAULT 0,
-				is_up INTEGER NOT NULL DEFAULT 0,
-				latency_ms INTEGER NOT NULL DEFAULT 0,
-				error_msg TEXT NOT NULL DEFAULT '',
-				checked_at INTEGER NOT NULL DEFAULT 0,
-				FOREIGN KEY (monitor_id) REFERENCES monitors(id) ON DELETE CASCADE
-			)`,
-			`CREATE INDEX IF NOT EXISTS idx_monitor_logs_monitor ON monitor_logs (monitor_id, checked_at)`,
-			`CREATE INDEX IF NOT EXISTS idx_monitor_logs_checked ON monitor_logs (checked_at)`,
-		}
+	tables := []ddlTable{
+		{
+			name: "links",
+			columns: []ddlColumn{
+				{"id INTEGER PRIMARY KEY AUTOINCREMENT", "id BIGINT PRIMARY KEY AUTO_INCREMENT"},
+				{"name TEXT NOT NULL", "name VARCHAR(191) NOT NULL"},
+				{"url TEXT NOT NULL UNIQUE", "url VARCHAR(500) NOT NULL UNIQUE"},
+				{"icon TEXT NOT NULL DEFAULT ''", "icon VARCHAR(500) NULL"},
+				{"email TEXT NOT NULL DEFAULT ''", "email VARCHAR(191) NULL"},
+				{"description TEXT NOT NULL DEFAULT ''", "description TEXT NULL"},
+				{"status TEXT NOT NULL DEFAULT 'pending'", "status VARCHAR(20) NOT NULL DEFAULT 'pending'"},
+				{"sort_order INTEGER NOT NULL DEFAULT 0", "sort_order BIGINT NOT NULL DEFAULT 0"},
+				{"created_at INTEGER NOT NULL DEFAULT 0", "created_at BIGINT NOT NULL DEFAULT 0"},
+				{"updated_at INTEGER NOT NULL DEFAULT 0", "updated_at BIGINT NOT NULL DEFAULT 0"},
+			},
+			mysqlExtra:    []string{"INDEX idx_links_status (status, sort_order)"},
+			sqliteIndexes: []string{"CREATE INDEX IF NOT EXISTS idx_links_status ON links (status, sort_order)"},
+		},
+		{
+			name: "monitors",
+			columns: []ddlColumn{
+				{"id INTEGER PRIMARY KEY AUTOINCREMENT", "id BIGINT PRIMARY KEY AUTO_INCREMENT"},
+				{"name TEXT NOT NULL", "name VARCHAR(191) NOT NULL"},
+				{"url TEXT NOT NULL", "url VARCHAR(500) NOT NULL"},
+				{"interval_sec INTEGER NOT NULL DEFAULT 300", "interval_sec BIGINT NOT NULL DEFAULT 300"},
+				{"timeout_sec INTEGER NOT NULL DEFAULT 10", "timeout_sec BIGINT NOT NULL DEFAULT 10"},
+				{"enabled INTEGER NOT NULL DEFAULT 1", "enabled TINYINT NOT NULL DEFAULT 1"},
+				{"last_status INTEGER NOT NULL DEFAULT 0", "last_status BIGINT NOT NULL DEFAULT 0"},
+				{"is_up INTEGER NOT NULL DEFAULT 0", "is_up TINYINT NOT NULL DEFAULT 0"},
+				{"last_latency_ms INTEGER NOT NULL DEFAULT 0", "last_latency_ms BIGINT NOT NULL DEFAULT 0"},
+				{"last_checked_at INTEGER NOT NULL DEFAULT 0", "last_checked_at BIGINT NOT NULL DEFAULT 0"},
+				{"created_at INTEGER NOT NULL DEFAULT 0", "created_at BIGINT NOT NULL DEFAULT 0"},
+				{"updated_at INTEGER NOT NULL DEFAULT 0", "updated_at BIGINT NOT NULL DEFAULT 0"},
+			},
+			mysqlExtra:    []string{"INDEX idx_monitors_enabled (enabled)"},
+			sqliteIndexes: []string{"CREATE INDEX IF NOT EXISTS idx_monitors_enabled ON monitors (enabled)"},
+		},
+		{
+			name: "monitor_logs",
+			columns: []ddlColumn{
+				{"id INTEGER PRIMARY KEY AUTOINCREMENT", "id BIGINT PRIMARY KEY AUTO_INCREMENT"},
+				{"monitor_id INTEGER NOT NULL", "monitor_id BIGINT NOT NULL"},
+				{"status_code INTEGER NOT NULL DEFAULT 0", "status_code BIGINT NOT NULL DEFAULT 0"},
+				{"is_up INTEGER NOT NULL DEFAULT 0", "is_up TINYINT NOT NULL DEFAULT 0"},
+				{"latency_ms INTEGER NOT NULL DEFAULT 0", "latency_ms BIGINT NOT NULL DEFAULT 0"},
+				{"error_msg TEXT NOT NULL DEFAULT ''", "error_msg TEXT NULL"},
+				{"checked_at INTEGER NOT NULL DEFAULT 0", "checked_at BIGINT NOT NULL DEFAULT 0"},
+			},
+			sqliteExtra: []string{"FOREIGN KEY (monitor_id) REFERENCES monitors(id) ON DELETE CASCADE"},
+			mysqlExtra: []string{
+				"INDEX idx_monitor_logs_monitor (monitor_id, checked_at)",
+				"INDEX idx_monitor_logs_checked (checked_at)",
+				"CONSTRAINT fk_monitor_logs_monitor FOREIGN KEY (monitor_id) REFERENCES monitors(id) ON DELETE CASCADE",
+			},
+			sqliteIndexes: []string{
+				"CREATE INDEX IF NOT EXISTS idx_monitor_logs_monitor ON monitor_logs (monitor_id, checked_at)",
+				"CREATE INDEX IF NOT EXISTS idx_monitor_logs_checked ON monitor_logs (checked_at)",
+			},
+		},
 	}
-	for _, stmt := range statements {
+	for _, stmt := range renderDDL(s.dialect, "\t\t\t\t", "\t\t\t\t", tables) {
 		if _, err := s.db.ExecContext(ctx, stmt); err != nil {
 			return fmt.Errorf("migrate v5: %w\nstatement: %s", err, firstLine(stmt))
 		}
@@ -749,29 +604,20 @@ func (s *Store) migrateV4(ctx context.Context) error {
 			return fmt.Errorf("add admins.%s: %w", col.name, err)
 		}
 	}
-	table := `CREATE TABLE IF NOT EXISTS webauthn_credentials (
-		id INTEGER PRIMARY KEY AUTOINCREMENT,
-		admin_id INTEGER NOT NULL,
-		name TEXT NOT NULL DEFAULT '',
-		credential_id TEXT NOT NULL UNIQUE,
-		data TEXT NOT NULL DEFAULT '',
-		sign_count INTEGER NOT NULL DEFAULT 0,
-		created_at INTEGER NOT NULL DEFAULT 0,
-		last_used_at INTEGER NOT NULL DEFAULT 0
-	)`
-	if s.dialect == "mysql" {
-		table = `CREATE TABLE IF NOT EXISTS webauthn_credentials (
-			id BIGINT PRIMARY KEY AUTO_INCREMENT,
-			admin_id BIGINT NOT NULL,
-			name VARCHAR(191) NOT NULL DEFAULT '',
-			credential_id VARCHAR(255) NOT NULL UNIQUE,
-			data LONGTEXT NULL,
-			sign_count BIGINT NOT NULL DEFAULT 0,
-			created_at BIGINT NOT NULL DEFAULT 0,
-			last_used_at BIGINT NOT NULL DEFAULT 0,
-			INDEX idx_webauthn_admin (admin_id)
-		) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`
-	}
+	table := renderDDL(s.dialect, "\t\t", "\t\t\t", []ddlTable{{
+		name: "webauthn_credentials",
+		columns: []ddlColumn{
+			{"id INTEGER PRIMARY KEY AUTOINCREMENT", "id BIGINT PRIMARY KEY AUTO_INCREMENT"},
+			{"admin_id INTEGER NOT NULL", "admin_id BIGINT NOT NULL"},
+			{"name TEXT NOT NULL DEFAULT ''", "name VARCHAR(191) NOT NULL DEFAULT ''"},
+			{"credential_id TEXT NOT NULL UNIQUE", "credential_id VARCHAR(255) NOT NULL UNIQUE"},
+			{"data TEXT NOT NULL DEFAULT ''", "data LONGTEXT NULL"},
+			{"sign_count INTEGER NOT NULL DEFAULT 0", "sign_count BIGINT NOT NULL DEFAULT 0"},
+			{"created_at INTEGER NOT NULL DEFAULT 0", "created_at BIGINT NOT NULL DEFAULT 0"},
+			{"last_used_at INTEGER NOT NULL DEFAULT 0", "last_used_at BIGINT NOT NULL DEFAULT 0"},
+		},
+		mysqlExtra: []string{"INDEX idx_webauthn_admin (admin_id)"},
+	}})[0]
 	if _, err := s.db.ExecContext(ctx, table); err != nil {
 		return fmt.Errorf("create webauthn_credentials: %w", err)
 	}

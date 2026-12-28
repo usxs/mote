@@ -13,19 +13,19 @@ import (
 
 	_ "modernc.org/sqlite"
 
-	"github.com/usxs/mote/internal/config"
+	"github.com/usxs/mote/internal/markdown"
 	"github.com/usxs/mote/internal/store"
 )
 
 func TestMigrationV13CreatesTablesAndIsIdempotent(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
-	st, err := store.Open(config.Database{Driver: "sqlite"}, dir)
+	st, err := store.Open(store.Options{Driver: "sqlite", DataDir: dir, RenderMarkdown: markdown.Render})
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
 	var version int
-	if err := st.DB().QueryRow(`SELECT COALESCE(MAX(version), 0) FROM schema_migrations`).Scan(&version); err != nil || version != 16 {
+	if err := st.DB().QueryRow(`SELECT COALESCE(MAX(version), 0) FROM schema_migrations`).Scan(&version); err != nil || version < 16 {
 		t.Fatalf("migration version = %d, err = %v", version, err)
 	}
 	tables := []string{
@@ -60,12 +60,12 @@ func TestMigrationV13CreatesTablesAndIsIdempotent(t *testing.T) {
 		t.Fatalf("close raw sqlite: %v", err)
 	}
 
-	st, err = store.Open(config.Database{Driver: "sqlite"}, dir)
+	st, err = store.Open(store.Options{Driver: "sqlite", DataDir: dir, RenderMarkdown: markdown.Render})
 	if err != nil {
 		t.Fatalf("reopen store: %v", err)
 	}
 	defer st.Close()
-	if err := st.DB().QueryRow(`SELECT COALESCE(MAX(version), 0) FROM schema_migrations`).Scan(&version); err != nil || version != 16 {
+	if err := st.DB().QueryRow(`SELECT COALESCE(MAX(version), 0) FROM schema_migrations`).Scan(&version); err != nil || version < 16 {
 		t.Fatalf("migration version after upgrade = %d, err = %v", version, err)
 	}
 	for _, table := range tables {

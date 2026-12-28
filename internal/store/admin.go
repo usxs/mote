@@ -6,10 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/usxs/mote/internal/model"
 )
 
-// ErrNotFound is returned when a row does not exist.
-var ErrNotFound = errors.New("not found")
+var ErrNotFound = model.ErrNotFound
 
 // CountAdmins returns the number of administrator accounts.
 func (s *Store) CountAdmins(ctx context.Context) (int, error) {
@@ -67,14 +68,6 @@ func (s *Store) UpdateAdminPassword(ctx context.Context, id int64, hash string) 
 func (s *Store) UpdateAdminUsername(ctx context.Context, id int64, username string) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE admins SET username = ?, updated_at = ? WHERE id = ?`, username, time.Now().Unix(), id)
 	return err
-}
-
-// AdminAccount is a credential-safe account listing used by the CLI.
-type AdminAccount struct {
-	ID          int64
-	Username    string
-	TOTPEnabled bool
-	CreatedAt   int64
 }
 
 // ListAdmins returns every administrator without password or secret fields.

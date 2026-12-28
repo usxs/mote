@@ -534,6 +534,7 @@ const CAMPAIGN_BADGES = {
   draft: ['草稿', 'badge-draft'],
   sending: ['发送中', 'badge-pending'],
   sent: ['已发送', 'badge-published'],
+  failed: ['发送失败', 'badge-rejected'],
 };
 
 function campaignBadge(status) {
@@ -841,7 +842,7 @@ export function newsletterPage() {
             },
           }));
         }
-        if (campaign.status === 'sending' || (campaign.status === 'sent' && Number(campaign.failed) > 0)) {
+        if (campaign.status === 'sending' || campaign.status === 'failed' || (campaign.status === 'sent' && Number(campaign.failed) > 0)) {
           actions.append(button('重试失败', {
             variant: 'secondary', size: 'sm',
             onClick: async () => {

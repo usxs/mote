@@ -19,8 +19,9 @@ import (
 
 const remoteUserAgent = "Mote-AutoBackup/1.0 (+https://github.com/usxs/mote)"
 
-// newRemoteHTTPClient follows same-origin redirects only, so Authorization
-// headers are never forwarded to another host.
+// newRemoteHTTPClient follows same-origin redirects for safe methods only, so
+// Authorization headers are never forwarded to another host and WebDAV
+// write/delete requests are not silently rewritten into GET.
 func newRemoteHTTPClient() *http.Client {
 	return &http.Client{
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
@@ -29,6 +30,12 @@ func newRemoteHTTPClient() *http.Client {
 			}
 			if len(via) > 0 && !sameOrigin(req.URL, via[0].URL) {
 				return http.ErrUseLastResponse
+			}
+			if len(via) > 0 {
+				orig := via[0]
+				if (orig.Method != http.MethodGet && orig.Method != http.MethodHead) || req.Method != orig.Method {
+					return errors.New("WebDAV 写入请求不支持会改变请求方法的重定向")
+				}
 			}
 			return nil
 		},
@@ -203,19 +210,21 @@ func (w *WebDAVRemote) Upload(ctx context.Context, localPath, name string) error
 	if err != nil {
 		return fmt.Errorf("读取本地备份失败：%v", err)
 	}
+	if err := w.ensureDirectory(ctx); err != nil {
+		return err
+	}
 	finalURL := w.endpointURL(name)
 	tempName := "." + name + "." + randomHex(6) + ".uploading"
 	tempURL := w.endpointURL(tempName)
-
-	if err := w.putFile(ctx, tempURL, localPath, info.Size()); err != nil {
-		return err
-	}
 	tempExists := true
 	defer func() {
 		if tempExists {
 			w.deleteBestEffort(tempURL)
 		}
 	}()
+	if err := w.putFile(ctx, tempURL, localPath, info.Size()); err != nil {
+		return err
+	}
 
 	moveReq, err := w.newRequest(ctx, "MOVE", tempURL, nil)
 	if err != nil {

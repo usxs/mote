@@ -8,10 +8,10 @@ import {
   safeHref, setButtonBusy, flashButtonSuccess, textInput, truncate,
   passkeySupported, passkeyErrorMessage, createPasskey, credentialToJSON, labelTable,
   identifyDevice, deviceGlyph, collapsibleList,
-} from './core.js?v=1.0.9';
-import { autoBackupPanel } from './auto_backup.js?v=1.0.9';
-import { createRedirectsPanel } from './redirects.js?v=1.0.9';
-import { transferPanel, webhookSettingsPanel, indexNowSettingsPanel } from './batch2.js?v=1.0.9';
+} from './core.js?v=1.1.0';
+import { autoBackupPanel } from './auto_backup.js?v=1.1.0';
+import { createRedirectsPanel } from './redirects.js?v=1.1.0';
+import { transferPanel, webhookSettingsPanel, indexNowSettingsPanel } from './batch2.js?v=1.1.0';
 
 /* ------------------------------------------------------------------ */
 /* Shared bits                                                         */
@@ -1825,8 +1825,8 @@ export async function settingsPage({ ctx, query }) {
     hint: '已删除内容在回收站中保留的天数；0 表示不自动清理。默认 30 天，最长 3650 天。',
   });
 
-  /* Site-level fields that used to live in the built-in theme's settings
-     screen. They remain backend-owned because every theme reads them. */
+  /* Site-level fields that used to live in the theme settings screen.
+     They remain backend-owned because every theme reads them. */
   const footerInput = h('textarea', {
     class: 'input', rows: 2, maxlength: '500',
     placeholder: '显示在公开站点页脚的文案',
@@ -2474,6 +2474,12 @@ export async function settingsPage({ ctx, query }) {
   const barkKeyField = field('Bark Device Key', barkKey, {
     status: notificationLoadError ? '' : (notification.bark_key_set ? '已设置，留空保持不变' : '尚未设置'),
   });
+  const clearSMTPPassword = checkboxField('清空已保存的 SMTP 密码', false, {
+    hint: '勾选并保存后会删除已保存的密码。',
+  });
+  const clearBarkKey = checkboxField('清空已保存的 Bark Device Key', false, {
+    hint: '勾选并保存后会删除已保存的 Device Key。',
+  });
 
   const notifyError = h('div', { class: 'form-error', role: 'alert', hidden: true });
   const notifySave = button('保存通知设置', { variant: 'primary', icon: 'check', type: 'submit' });
@@ -2489,6 +2495,7 @@ export async function settingsPage({ ctx, query }) {
     h('div', { class: 'form-grid' },
       field('SMTP 用户名', smtpUser),
       smtpPasswordField),
+    clearSMTPPassword,
     h('div', { class: 'form-grid' },
       field('发件人', smtpFrom, { hint: '可写 “Mote <noreply@example.com>”。' }),
       field('加密方式', smtpTLS)),
@@ -2499,6 +2506,7 @@ export async function settingsPage({ ctx, query }) {
       field('Bark 服务地址', barkServer, { hint: '默认 https://api.day.app。' }),
       field('Bark 分组', barkGroup)),
     barkKeyField,
+    clearBarkKey,
     h('div', { class: 'form-actions' }, notifyTest, notifySave));
 
   function showNotifyError(message) {
@@ -2525,11 +2533,15 @@ export async function settingsPage({ ctx, query }) {
         bark_server: barkServer.value.trim(),
         bark_device_key: barkKey.value,
         bark_group: barkGroup.value.trim(),
+        clear_smtp_password: clearSMTPPassword.control.checked,
+        clear_bark_device_key: clearBarkKey.control.checked,
       };
       const saved = await api('/api/admin/notify', { method: 'PUT', body });
       notification = saved.data || {};
       smtpPassword.value = '';
       barkKey.value = '';
+      clearSMTPPassword.control.checked = false;
+      clearBarkKey.control.checked = false;
       setFieldStatus(smtpPasswordField, notification.password_set ? '已设置，留空保持不变' : '尚未设置');
       setFieldStatus(barkKeyField, notification.bark_key_set ? '已设置，留空保持不变' : '尚未设置');
       toast('通知设置已保存', 'success');

@@ -127,6 +127,36 @@ func TestValidateIP(t *testing.T) {
 	}
 }
 
+func TestAllowLoopbackOptIn(t *testing.T) {
+	opts := Options{AllowPrivate: true, AllowLoopback: true}
+	for _, ip := range []string{"127.0.0.1", "127.8.9.10", "::1", "::ffff:127.0.0.1", "10.0.0.5", "192.168.1.2", "fc00::1"} {
+		if err := validateIP(net.ParseIP(ip), opts); err != nil {
+			t.Errorf("validateIP(%s) with AllowLoopback = %v, want nil", ip, err)
+		}
+	}
+	// Cloud metadata, unspecified and multicast/link-local stay blocked.
+	for _, ip := range []string{"169.254.169.254", "169.254.170.2", "168.63.129.16", "100.100.100.200", "fd00:ec2::254", "0.0.0.0", "::", "fe80::1", "224.0.0.1", "ff02::1"} {
+		if err := validateIP(net.ParseIP(ip), opts); !errors.Is(err, ErrBlockedURL) {
+			t.Errorf("validateIP(%s) with AllowLoopback = %v, want ErrBlockedURL", ip, err)
+		}
+	}
+
+	stubLookup(t, func(ctx context.Context, host string) ([]net.IPAddr, error) {
+		return []net.IPAddr{{IP: net.ParseIP("127.0.0.1")}}, nil
+	})
+	for _, raw := range []string{"http://127.0.0.1:8080/", "http://[::1]:8080/", "http://localhost:8080/", "http://app.localhost/"} {
+		if _, err := ValidateURL(raw, Options{AllowHTTP: true, AllowPrivate: true, AllowLoopback: true}); err != nil {
+			t.Errorf("ValidateURL(%q) with AllowLoopback = %v, want nil", raw, err)
+		}
+	}
+	// Metadata hostnames are never exempted, even with every opt-in enabled.
+	for _, raw := range []string{"http://metadata.google.internal/", "http://metadata/", "http://instance-data/", "http://printer.local/"} {
+		if _, err := ValidateURL(raw, Options{AllowHTTP: true, AllowPrivate: true, AllowLoopback: true}); !errors.Is(err, ErrBlockedURL) {
+			t.Errorf("ValidateURL(%q) with AllowLoopback = %v, want ErrBlockedURL", raw, err)
+		}
+	}
+}
+
 func TestValidateURLValid(t *testing.T) {
 	var lookedUp []string
 	stubLookup(t, func(ctx context.Context, host string) ([]net.IPAddr, error) {

@@ -7,12 +7,11 @@ import (
 	"testing"
 
 	"github.com/usxs/mote/internal/config"
-	"github.com/usxs/mote/internal/store"
 )
 
 func TestBatch2ModulesDefaultOffAndToggle(t *testing.T) {
 	dir := t.TempDir()
-	st, err := store.Open(config.Database{Driver: "sqlite"}, dir)
+	st, err := openStore(config.Database{Driver: "sqlite"}, dir)
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}

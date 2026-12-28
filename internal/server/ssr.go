@@ -933,7 +933,7 @@ func (s *Server) renderPostList(posts []store.Post, sc SiteConfig) string {
 			b.WriteString(`<time datetime="` + ssrEscape(iso) + `">` + ssrEscape(date) + `</time>`)
 		}
 		b.WriteString(`</div><h2 class="post-card-title"><a href="/post/` + ssrEscape(url.PathEscape(post.Slug)) + `">` + ssrEscape(post.Title) + `</a></h2>`)
-		if post.Excerpt != "" {
+		if !post.Encrypted && post.Excerpt != "" {
 			b.WriteString(`<p class="post-card-excerpt">` + ssrEscape(post.Excerpt) + `</p>`)
 		}
 		if post.ReadingMinutes > 0 {

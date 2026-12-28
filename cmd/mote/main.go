@@ -102,7 +102,7 @@ func run() error {
 	// A backup uploaded from the admin console is applied before the database
 	// is opened, so the live SQLite file is never swapped under a running pool.
 	var restoreNotice *server.RestoreNotice
-	if restored, err := backup.ApplyPending(context.Background(), cfg); err != nil {
+	if restored, err := backup.ApplyPending(context.Background(), backupEnv(*cfg)); err != nil {
 		// Keep the site available with its existing data. The pending marker is
 		// left in place so the restore can be retried or replaced.
 		slog.Error("apply pending restore failed; starting with existing data", "error", err)
@@ -121,7 +121,7 @@ func run() error {
 
 	var st *store.Store
 	if cfg.Initialized {
-		st, err = store.Open(cfg.Database, cfg.DataDir)
+		st, err = openStore(cfg)
 		if err != nil {
 			return fmt.Errorf("open database: %w", err)
 		}
@@ -130,7 +130,7 @@ func run() error {
 			slog.Warn("purge expired sessions failed", "error", err)
 		}
 	} else {
-		slog.Info("instance is not initialised yet; the setup wizard will start", "url", "http://"+displayHost(cfg.Listen)+cfg.AdminPath+"/setup")
+		slog.Info("instance is not initialised yet; the setup wizard will start", "url", "http://"+displayHost(cfg.Listen)+"/setup")
 	}
 
 	adminFS, err := fs.Sub(adminui.FS, "static")
@@ -190,7 +190,7 @@ func run() error {
 	go func() {
 		slog.Info("mote is running", "listen", cfg.Listen, "scheme", scheme, "version", version.Version, "data", cfg.DataDir)
 		if !cfg.Initialized {
-			slog.Info("open the setup wizard", "url", scheme+"://"+displayHost(cfg.Listen)+cfg.AdminPath+"/setup")
+			slog.Info("open the setup wizard", "url", scheme+"://"+displayHost(cfg.Listen)+"/setup")
 		}
 		errCh <- serve()
 	}()

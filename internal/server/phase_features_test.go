@@ -208,6 +208,28 @@ func TestMonitorManualCheckAndLogs(t *testing.T) {
 	if code != http.StatusOK || !strings.Contains(string(body), `"status_code":200`) {
 		t.Fatalf("monitor logs: %d %s", code, body)
 	}
+
+	code, _, body = c.call(http.MethodGet, "/api/v1/monitors", "", nil)
+	if code != http.StatusOK {
+		t.Fatalf("public monitors: %d %s", code, body)
+	}
+	if strings.Contains(string(body), `"url"`) || strings.Contains(string(body), upstream.URL) {
+		t.Fatalf("public monitors leaked configured URL: %s", body)
+	}
+	var public struct {
+		Data struct {
+			Monitors []map[string]any `json:"monitors"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(body, &public); err != nil {
+		t.Fatal(err)
+	}
+	if len(public.Data.Monitors) != 1 || public.Data.Monitors[0]["name"] != "Upstream" {
+		t.Fatalf("unexpected public monitors payload: %s", body)
+	}
+	if _, ok := public.Data.Monitors[0]["interval_sec"]; ok {
+		t.Fatalf("public monitors exposed admin configuration: %s", body)
+	}
 }
 
 func jsonNumber(v int64) string {

@@ -60,16 +60,17 @@ func (s *Server) newAutoBackupManager() *autobackup.Manager {
 			if st == nil {
 				return errors.New("数据库尚未就绪")
 			}
-			_, err := backup.Create(ctx, &cfg, st.DB(), version.Version, w)
+			_, err := backup.Create(ctx, backupEnv(cfg), st.DB(), version.Version, w)
 			return err
 		},
 		Notifier: s.autoBackupNotifier,
 	})
 }
 
-// syncAutoBackup stops any previous manager and starts one against the current
-// database. It is called after New and whenever the store is replaced.
-func (s *Server) syncAutoBackup() {
+// startAutoBackupManager starts a manager against the current database,
+// replacing any previous one. The lifecycle manager calls it when the
+// autobackup component starts or is restarted.
+func (s *Server) startAutoBackupManager() {
 	s.autoBackupMu.Lock()
 	defer s.autoBackupMu.Unlock()
 	if s.autoBackupMgr != nil {

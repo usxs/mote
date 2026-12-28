@@ -127,6 +127,12 @@ func sortNewestFirst(files []FileInfo) {
 // PruneLocal deletes managed backups beyond keep (0 disables pruning). It is
 // best-effort and returns a cleanup warning instead of failing the backup.
 func PruneLocal(dir string, keep int) string {
+	return PruneLocalExcept(dir, keep, "")
+}
+
+// PruneLocalExcept is PruneLocal but never deletes exclude (the backup that
+// was just created), even if its timestamp sorts older after a clock rollback.
+func PruneLocalExcept(dir string, keep int, exclude string) string {
 	if keep <= 0 {
 		return ""
 	}
@@ -134,19 +140,48 @@ func PruneLocal(dir string, keep int) string {
 	if err != nil {
 		return "读取本地备份列表失败：" + err.Error()
 	}
-	if len(files) <= keep {
+	targets := pruneTargets(files, keep, exclude)
+	if len(targets) == 0 {
 		return ""
 	}
 	var failures []string
-	for _, f := range files[keep:] {
-		if err := os.Remove(filepath.Join(dir, f.Name)); err != nil && !errors.Is(err, os.ErrNotExist) {
-			failures = append(failures, f.Name)
+	for _, name := range targets {
+		if err := os.Remove(filepath.Join(dir, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			failures = append(failures, name)
 		}
 	}
 	if len(failures) > 0 {
 		return "删除本地旧备份失败：" + strings.Join(failures, "、")
 	}
 	return ""
+}
+
+func pruneTargets(files []FileInfo, keep int, exclude string) []string {
+	if keep <= 0 {
+		return nil
+	}
+	others := make([]FileInfo, 0, len(files))
+	for _, f := range files {
+		if exclude != "" && f.Name == exclude {
+			continue
+		}
+		others = append(others, f)
+	}
+	allowedOthers := keep
+	if exclude != "" {
+		allowedOthers = keep - 1
+	}
+	if allowedOthers < 0 {
+		allowedOthers = 0
+	}
+	if len(others) <= allowedOthers {
+		return nil
+	}
+	targets := make([]string, 0, len(others)-allowedOthers)
+	for _, f := range others[allowedOthers:] {
+		targets = append(targets, f.Name)
+	}
+	return targets
 }
 
 // Remote is a single configured remote backup target.
@@ -163,6 +198,10 @@ type RemoteFactory func(cfg RemoteConfig) (Remote, error)
 // PruneRemote deletes managed remote backups beyond keep. List or delete
 // failures only produce a cleanup warning, never an upload failure.
 func PruneRemote(ctx context.Context, remote Remote, keep int) string {
+	return PruneRemoteExcept(ctx, remote, keep, "")
+}
+
+func PruneRemoteExcept(ctx context.Context, remote Remote, keep int, exclude string) string {
 	if keep <= 0 {
 		return ""
 	}
@@ -183,13 +222,11 @@ func PruneRemote(ctx context.Context, remote Remote, keep int) string {
 		files = append(files, FileInfo{Name: name})
 	}
 	sortNewestFirst(files)
-	if len(files) <= keep {
-		return ""
-	}
+	targets := pruneTargets(files, keep, exclude)
 	var failures []string
-	for _, f := range files[keep:] {
-		if err := remote.DeleteBackup(ctx, f.Name); err != nil {
-			failures = append(failures, f.Name)
+	for _, name := range targets {
+		if err := remote.DeleteBackup(ctx, name); err != nil {
+			failures = append(failures, name)
 		}
 	}
 	if len(failures) > 0 {

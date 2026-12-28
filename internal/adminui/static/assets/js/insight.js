@@ -5,8 +5,8 @@ import {
   toast, confirmDialog, formModal, openModal, emptyState, errorState, loadingState,
   formatDateTime, formatDate, formatNumber, formatRelative, statusBadge, statusLabel,
   isHttpUrl, setButtonBusy, textInput, truncate,
-} from './core.js?v=1.0.9';
-import { themeSettingsPage } from './system.js?v=1.0.9';
+} from './core.js?v=1.1.0';
+import { themeSettingsPage } from './system.js?v=1.1.0';
 
 /* ------------------------------------------------------------------ */
 /* Shared bits                                                         */
@@ -793,7 +793,7 @@ export async function modulesPage() {
 
 function builtinThemeHint() {
   return h('div', { class: 'notice' },
-    h('strong', {}, '单二进制兜底'),
+    h('strong', {}, '内置兜底'),
     h('p', {}, '基础功能默认开启；Webhook 通知、IndexNow 与邮件订阅默认关闭。配置与文件均保存在数据目录，关闭模块不会删除已有数据，随时可以重新开启。'));
 }
 
@@ -906,16 +906,20 @@ export async function themesPage({ ctx }) {
       };
 
       const settings = await themeSettingsPage({ ctx, embedded: true });
-      root.replaceChildren(
-        demo ? h('div', { class: 'notice notice-warning' }, svgIcon('info'),
-          h('span', {}, '演示站的主题为只读体验，不能上传、切换或删除主题。')) : null,
+      const children = [
         card('主题', '主题按目录存放，切换立即生效。必须保留一个启用的主题，启用中的主题需先切换后才能删除；已安装主题损坏或缺失时会自动回退到可用主题。', grid),
         settings,
         card('安装或更新主题', '上传 .zip 包，根目录或单层包装目录中需包含 theme.json 与 index.html；上传同名主题包会原子更新主题文件并保留主题设置。服务端已做 Zip Slip 路径穿越校验。', [
           h('div', { class: 'theme-upload' }, field('主题包', fileInput), uploadBtn),
           h('pre', { class: 'code-block' }, `{\n  "id": "paper",\n  "name": "Paper",\n  "version": "1.0.0",\n  "author": "you",\n  "description": "A quiet reading theme.",\n  "preview": "preview.png"\n}`),
           h('p', { class: 'field-hint' }, `主题目录：${res.data.dir || '数据目录/themes'}`),
-        ]));
+        ]),
+      ];
+      if (demo) {
+        children.unshift(h('div', { class: 'notice notice-warning' }, svgIcon('info'),
+          h('span', {}, '演示站的主题为只读体验，不能上传、切换或删除主题。')));
+      }
+      root.replaceChildren(...children);
     } catch (err) {
       root.replaceChildren(errorState(err, load));
     }

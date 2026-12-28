@@ -32,10 +32,14 @@ const (
 // Options controls outbound requests made through this package.
 type Options struct {
 	AllowPrivate bool
-	AllowHTTP    bool
-	Timeout      time.Duration
-	MaxRedirects int
-	MaxBytes     int64
+	// AllowLoopback permits loopback destinations (127.0.0.0/8, ::1 and
+	// localhost names) for administrator-configured self-hosted integrations.
+	// Metadata, link-local and unspecified addresses stay blocked.
+	AllowLoopback bool
+	AllowHTTP     bool
+	Timeout       time.Duration
+	MaxRedirects  int
+	MaxBytes      int64
 }
 
 // lookupIP is a package-level hook used by tests.
@@ -94,18 +98,27 @@ func normalizeHost(host string) (string, error) {
 	return host, nil
 }
 
-func checkHostname(host string) error {
+func checkHostname(host string, opts Options) error {
 	if host == "" {
 		return blockedf("empty hostname")
 	}
 	if ip := net.ParseIP(host); ip != nil {
 		return nil
 	}
-	// Reject well-known local/metadata names without DNS resolution.
-	if host == "localhost" || host == "local" || host == "metadata" || host == "instance-data" ||
-		host == "metadata.goog" || host == "metadata.google.internal" || host == "instance-data.ec2.internal" ||
-		host == "localhost.localdomain" || host == "ip6-localhost" || host == "ip6-loopback" ||
-		strings.HasSuffix(host, ".localhost") || strings.HasSuffix(host, ".local") {
+	// Always reject known metadata names without DNS resolution.
+	if host == "metadata" || host == "instance-data" ||
+		host == "metadata.goog" || host == "metadata.google.internal" || host == "instance-data.ec2.internal" {
+		return blockedf("blocked hostname %q", host)
+	}
+	if host == "localhost" || host == "localhost.localdomain" || host == "ip6-localhost" || host == "ip6-loopback" ||
+		strings.HasSuffix(host, ".localhost") {
+		if opts.AllowLoopback {
+			return nil
+		}
+		return blockedf("blocked hostname %q", host)
+	}
+	// .local mDNS names remain blocked to avoid multicast DNS spoofing.
+	if host == "local" || strings.HasSuffix(host, ".local") {
 		return blockedf("blocked hostname %q", host)
 	}
 	for _, label := range strings.Split(host, ".") {
@@ -146,9 +159,14 @@ func validateIP(ip net.IP, opts Options) error {
 		if addr == netip.MustParseAddr("168.63.129.16") || addr == netip.MustParseAddr("100.100.100.200") {
 			return blockedf("metadata address %s is not allowed", addr)
 		}
+		if b[0] == 127 {
+			if opts.AllowLoopback {
+				return nil
+			}
+			return blockedf("non-public IPv4 %s", addr)
+		}
 		switch {
 		case b[0] == 0,
-			b[0] == 127,
 			b[0] == 169 && b[1] == 254,
 			b[0] >= 224,
 			b[0] == 192 && b[1] == 0 && b[2] == 0,
@@ -172,8 +190,14 @@ func validateIP(ip net.IP, opts Options) error {
 		if addr == netip.MustParseAddr("fd00:ec2::254") {
 			return blockedf("metadata address %s is not allowed", addr)
 		}
+		if addr == netip.MustParseAddr("::1") {
+			if opts.AllowLoopback {
+				return nil
+			}
+			return blockedf("non-public IPv6 %s", addr)
+		}
 		for _, p := range []string{
-			"::/128", "::1/128", "fe80::/10", "ff00::/8", "fec0::/10",
+			"::/128", "fe80::/10", "ff00::/8", "fec0::/10",
 			"2001:db8::/32", "3fff::/20", "2001::/23",
 			"2002::/16", "64:ff9b::/96", "64:ff9b:1::/48", "100::/64",
 		} {
@@ -239,7 +263,7 @@ func ValidateURL(raw string, opts Options) (*url.URL, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := checkHostname(host); err != nil {
+	if err := checkHostname(host, opts); err != nil {
 		return nil, err
 	}
 	if ip := net.ParseIP(host); ip != nil {

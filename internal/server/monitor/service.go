@@ -1,4 +1,4 @@
-package server
+package monitor
 
 import (
 	"context"
@@ -7,10 +7,13 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/usxs/mote/internal/safehttp"
+	"github.com/usxs/mote/internal/server/httpx"
 	"github.com/usxs/mote/internal/store"
 )
 
@@ -20,44 +23,50 @@ const (
 	monitorUserAgent = "Mote-Monitor/1.0 (+https://github.com/usxs/mote)"
 )
 
+// Deps are the narrow ports the monitor service needs from the server.
+type Deps struct {
+	DB              func() *store.Store
+	DispatchWebhook func(event string, data map[string]any)
+}
+
+// Service owns monitor scheduling, active checks, and HTTP handlers.
+type Service struct {
+	deps Deps
+}
+
+// New creates a monitor service.
+func New(deps Deps) *Service { return &Service{deps: deps} }
+
+func (s *Service) db() *store.Store {
+	if s.deps.DB == nil {
+		return nil
+	}
+	return s.deps.DB()
+}
+
+func (s *Service) requireStore(w http.ResponseWriter) *store.Store {
+	return httpx.RequireStore(w, s.db())
+}
+
+var monitorURLUserInfo = regexp.MustCompile(`(?i)(https?://)([^/@\s]+)@`)
+
+// sanitizeText strips URL userinfo and truncates free-form text before it is
+// persisted in logs or sent to webhook subscribers.
+func sanitizeText(value string, limit int) string {
+	value = monitorURLUserInfo.ReplaceAllString(strings.TrimSpace(value), "${1}***@")
+	if limit > 0 {
+		runes := []rune(value)
+		if len(runes) > limit {
+			value = string(runes[:limit])
+		}
+	}
+	return value
+}
+
 // ---------------- Scheduler ----------------
 
-// syncMonitorScheduler starts or stops the monitoring loop to match the module
-// switch. It never leaves a previous goroutine running.
-func (s *Server) syncMonitorScheduler() {
-	s.monitorSyncMu.Lock()
-	defer s.monitorSyncMu.Unlock()
-
-	if cancel := s.monitorCancel; cancel != nil {
-		cancel()
-		s.monitorCancel = nil
-		s.monitorWG.Wait()
-	}
-	if s.db() == nil || !s.moduleEnabled("monitor") {
-		return
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	s.monitorCancel = cancel
-	s.monitorWG.Add(1)
-	go func() {
-		defer s.monitorWG.Done()
-		s.runMonitorScheduler(ctx)
-	}()
-}
-
-func (s *Server) stopMonitorScheduler() {
-	s.monitorSyncMu.Lock()
-	cancel := s.monitorCancel
-	s.monitorCancel = nil
-	s.monitorSyncMu.Unlock()
-	if cancel != nil {
-		cancel()
-		s.monitorWG.Wait()
-	}
-}
-
-func (s *Server) runMonitorScheduler(ctx context.Context) {
-	s.runDueMonitorChecks(ctx)
+func (s *Service) Run(ctx context.Context) {
+	s.runDueChecks(ctx)
 	ticker := time.NewTicker(monitorTick)
 	defer ticker.Stop()
 	for {
@@ -65,12 +74,12 @@ func (s *Server) runMonitorScheduler(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			s.runDueMonitorChecks(ctx)
+			s.runDueChecks(ctx)
 		}
 	}
 }
 
-func (s *Server) runDueMonitorChecks(ctx context.Context) {
+func (s *Service) runDueChecks(ctx context.Context) {
 	st := s.db()
 	if st == nil {
 		return
@@ -103,7 +112,7 @@ func (s *Server) runDueMonitorChecks(ctx context.Context) {
 			if ctx.Err() != nil {
 				return
 			}
-			_, _ = s.checkMonitor(ctx, m)
+			_, _ = s.Check(ctx, m)
 		}()
 	}
 	wg.Wait()
@@ -111,7 +120,7 @@ func (s *Server) runDueMonitorChecks(ctx context.Context) {
 
 // ---------------- Check execution ----------------
 
-func (s *Server) checkMonitor(ctx context.Context, m store.Monitor) (*store.Monitor, error) {
+func (s *Service) Check(ctx context.Context, m store.Monitor) (*store.Monitor, error) {
 	timeout := time.Duration(m.TimeoutSec) * time.Second
 	if timeout < time.Second {
 		timeout = 10 * time.Second
@@ -128,17 +137,24 @@ func (s *Server) checkMonitor(ctx context.Context, m store.Monitor) (*store.Moni
 	started := time.Now()
 	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, m.URL, nil)
 	if err != nil {
-		errMsg = truncateRunes(err.Error(), 500)
+		errMsg = sanitizeText(err.Error(), 500)
 	} else {
 		req.Header.Set("User-Agent", monitorUserAgent)
 		req.Header.Set("Accept", "*/*")
-		client := &http.Client{Timeout: timeout}
+		client := safehttp.NewClient(safehttp.Options{
+			AllowHTTP:     true,
+			AllowPrivate:  true,
+			AllowLoopback: true,
+			Timeout:       timeout,
+			MaxRedirects:  3,
+			MaxBytes:      monitorMaxBody + 1,
+		})
 		resp, err := client.Do(req)
 		if err != nil {
-			errMsg = truncateRunes(err.Error(), 500)
+			errMsg = sanitizeText(err.Error(), 500)
 		} else {
 			statusCode = resp.StatusCode
-			isUp = statusCode == http.StatusOK
+			isUp = statusCode >= 200 && statusCode < 300
 			if !isUp {
 				errMsg = fmt.Sprintf("HTTP %d", statusCode)
 			}
@@ -165,14 +181,14 @@ func (s *Server) checkMonitor(ctx context.Context, m store.Monitor) (*store.Moni
 			event = "monitor.up"
 		}
 		if event != "" {
-			s.dispatchWebhook(event, map[string]any{
+			s.deps.DispatchWebhook(event, map[string]any{
 				"id":          m.ID,
 				"name":        m.Name,
-				"url":         sanitizeWebhookText(m.URL, 500),
+				"url":         sanitizeText(m.URL, 500),
 				"status_code": statusCode,
 				"is_up":       isUp,
 				"latency_ms":  latency,
-				"error":       sanitizeWebhookText(errMsg, 500),
+				"error":       sanitizeText(errMsg, 500),
 				"checked_at":  time.Now().Unix(),
 			})
 		}
@@ -229,7 +245,7 @@ func (req monitorRequest) input(current *store.Monitor) (store.MonitorInput, err
 	return in, nil
 }
 
-func (s *Server) handleAdminMonitors(w http.ResponseWriter, r *http.Request) {
+func (s *Service) HandleAdminMonitors(w http.ResponseWriter, r *http.Request) {
 	st := s.requireStore(w)
 	if st == nil {
 		return
@@ -238,175 +254,150 @@ func (s *Server) handleAdminMonitors(w http.ResponseWriter, r *http.Request) {
 	case http.MethodGet:
 		monitors, err := st.ListMonitors(r.Context())
 		if err != nil {
-			writeStoreError(w, err)
+			httpx.WriteStoreError(w, err)
 			return
 		}
 		uptime7d, _ := st.MonitorUptime(r.Context(), time.Now().AddDate(0, 0, -7).Unix())
-		writeOK(w, map[string]any{"monitors": monitors, "uptime": uptime7d}, nil)
+		httpx.WriteOK(w, map[string]any{"monitors": monitors, "uptime": uptime7d}, nil)
 	case http.MethodPost:
 		var req monitorRequest
-		if !decodeJSON(w, r, &req, 32<<10) {
+		if !httpx.DecodeJSON(w, r, &req, 32<<10) {
 			return
 		}
 		in, err := req.input(nil)
 		if err != nil {
-			s.badRequest(w, err.Error())
+			httpx.BadRequest(w, err.Error())
 			return
 		}
 		m, err := st.CreateMonitor(r.Context(), in)
 		if err != nil {
-			writeStoreError(w, err)
+			httpx.WriteStoreError(w, err)
 			return
 		}
-		writeCreated(w, m)
+		httpx.WriteCreated(w, m)
 	default:
 		w.Header().Set("Allow", "GET, POST")
-		writeFail(w, http.StatusMethodNotAllowed, "method_not_allowed", "方法不允许")
+		httpx.WriteFail(w, http.StatusMethodNotAllowed, "method_not_allowed", "方法不允许")
 	}
 }
 
-func (s *Server) handleAdminMonitor(w http.ResponseWriter, r *http.Request) {
+func (s *Service) HandleAdminMonitor(w http.ResponseWriter, r *http.Request) {
 	st := s.requireStore(w)
 	if st == nil {
 		return
 	}
-	id, ok := pathID(r, "id")
+	id, ok := httpx.PathID(r, "id")
 	if !ok {
-		s.badRequest(w, "ID 无效")
+		httpx.BadRequest(w, "ID 无效")
 		return
 	}
 	switch r.Method {
 	case http.MethodPut:
 		current, err := st.GetMonitor(r.Context(), id)
 		if err != nil {
-			writeStoreError(w, err)
+			httpx.WriteStoreError(w, err)
 			return
 		}
 		var req monitorRequest
-		if !decodeJSON(w, r, &req, 32<<10) {
+		if !httpx.DecodeJSON(w, r, &req, 32<<10) {
 			return
 		}
 		in, err := req.input(current)
 		if err != nil {
-			s.badRequest(w, err.Error())
+			httpx.BadRequest(w, err.Error())
 			return
 		}
 		updated, err := st.UpdateMonitor(r.Context(), id, in)
 		if err != nil {
-			writeStoreError(w, err)
+			httpx.WriteStoreError(w, err)
 			return
 		}
-		writeOK(w, updated, nil)
+		httpx.WriteOK(w, updated, nil)
 	case http.MethodDelete:
 		if err := st.DeleteMonitor(r.Context(), id); err != nil {
-			writeStoreError(w, err)
+			httpx.WriteStoreError(w, err)
 			return
 		}
-		writeOK(w, map[string]bool{"deleted": true}, nil)
+		httpx.WriteOK(w, map[string]bool{"deleted": true}, nil)
 	default:
 		w.Header().Set("Allow", "PUT, DELETE")
-		writeFail(w, http.StatusMethodNotAllowed, "method_not_allowed", "方法不允许")
+		httpx.WriteFail(w, http.StatusMethodNotAllowed, "method_not_allowed", "方法不允许")
 	}
 }
 
-func (s *Server) handleAdminMonitorCheck(w http.ResponseWriter, r *http.Request) {
+func (s *Service) HandleAdminMonitorCheck(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", "POST")
-		writeFail(w, http.StatusMethodNotAllowed, "method_not_allowed", "方法不允许")
+		httpx.WriteFail(w, http.StatusMethodNotAllowed, "method_not_allowed", "方法不允许")
 		return
 	}
 	st := s.requireStore(w)
 	if st == nil {
 		return
 	}
-	id, ok := pathID(r, "id")
+	id, ok := httpx.PathID(r, "id")
 	if !ok {
-		s.badRequest(w, "ID 无效")
+		httpx.BadRequest(w, "ID 无效")
 		return
 	}
 	m, err := st.GetMonitor(r.Context(), id)
 	if err != nil {
-		writeStoreError(w, err)
+		httpx.WriteStoreError(w, err)
 		return
 	}
-	updated, err := s.checkMonitor(r.Context(), *m)
+	updated, err := s.Check(r.Context(), *m)
 	if err != nil {
-		writeStoreError(w, err)
+		httpx.WriteStoreError(w, err)
 		return
 	}
-	writeOK(w, updated, nil)
+	httpx.WriteOK(w, updated, nil)
 }
 
-func (s *Server) handleAdminMonitorLogs(w http.ResponseWriter, r *http.Request) {
+func (s *Service) HandleAdminMonitorLogs(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		w.Header().Set("Allow", "GET")
-		writeFail(w, http.StatusMethodNotAllowed, "method_not_allowed", "方法不允许")
+		httpx.WriteFail(w, http.StatusMethodNotAllowed, "method_not_allowed", "方法不允许")
 		return
 	}
 	st := s.requireStore(w)
 	if st == nil {
 		return
 	}
-	id, ok := pathID(r, "id")
+	id, ok := httpx.PathID(r, "id")
 	if !ok {
-		s.badRequest(w, "ID 无效")
+		httpx.BadRequest(w, "ID 无效")
 		return
 	}
-	logs, err := st.ListMonitorLogs(r.Context(), id, queryInt(r, "limit", 100, 1, 500))
+	logs, err := st.ListMonitorLogs(r.Context(), id, httpx.QueryInt(r, "limit", 100, 1, 500))
 	if err != nil {
-		writeStoreError(w, err)
+		httpx.WriteStoreError(w, err)
 		return
 	}
-	writeOK(w, logs, nil)
-}
-
-// ---------------- Probe settings ----------------
-
-func (s *Server) handleAdminProbeSettings(w http.ResponseWriter, r *http.Request) {
-	st := s.requireStore(w)
-	if st == nil {
-		return
-	}
-	switch r.Method {
-	case http.MethodGet:
-		sc, err := s.siteSettings()
-		if err != nil {
-			writeStoreError(w, err)
-			return
-		}
-		writeOK(w, sc.Probe, nil)
-	case http.MethodPut:
-		var req ProbeConfig
-		if !decodeJSON(w, r, &req, 16<<10) {
-			return
-		}
-		req = req.normalized()
-		if err := req.Validate(); err != nil {
-			s.badRequest(w, err.Error())
-			return
-		}
-		if err := st.SetSettings(r.Context(), map[string]string{"site.probe": probeSettingsJSON(req)}); err != nil {
-			writeStoreError(w, err)
-			return
-		}
-		s.probeMu.Lock()
-		s.probeCache = nil
-		s.probeMu.Unlock()
-		writeOK(w, req, nil)
-	default:
-		w.Header().Set("Allow", "GET, PUT")
-		writeFail(w, http.StatusMethodNotAllowed, "method_not_allowed", "方法不允许")
-	}
+	httpx.WriteOK(w, logs, nil)
 }
 
 // ---------------- Public read-only API ----------------
 
-// handlePublicMonitors exposes the same decorated monitor rows the admin UI
-// uses, but only for enabled monitors and without any write capability.
-func (s *Server) handlePublicMonitors(w http.ResponseWriter, r *http.Request) {
+// publicMonitor is the redacted projectable view returned by the public API.
+// Target URLs, intervals, timeouts and internal timestamps stay admin-only.
+type publicMonitor struct {
+	ID            int64   `json:"id"`
+	Name          string  `json:"name"`
+	IsUp          bool    `json:"is_up"`
+	LastStatus    int     `json:"last_status"`
+	LastLatencyMS int64   `json:"last_latency_ms"`
+	LastCheckedAt int64   `json:"last_checked_at"`
+	Uptime24h     float64 `json:"uptime_24h"`
+	Uptime7d      float64 `json:"uptime_7d"`
+	Recent        []int   `json:"recent,omitempty"`
+}
+
+// HandlePublicMonitors exposes decorated monitor status for enabled monitors
+// without target URLs or write capability.
+func (s *Service) HandlePublicMonitors(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		w.Header().Set("Allow", "GET")
-		writeFail(w, http.StatusMethodNotAllowed, "method_not_allowed", "方法不允许")
+		httpx.WriteFail(w, http.StatusMethodNotAllowed, "method_not_allowed", "方法不允许")
 		return
 	}
 	st := s.requireStore(w)
@@ -415,16 +406,27 @@ func (s *Server) handlePublicMonitors(w http.ResponseWriter, r *http.Request) {
 	}
 	all, err := st.ListMonitors(r.Context())
 	if err != nil {
-		writeStoreError(w, err)
+		httpx.WriteStoreError(w, err)
 		return
 	}
-	monitors := make([]store.Monitor, 0, len(all))
+	monitors := make([]publicMonitor, 0, len(all))
 	for _, m := range all {
-		if m.Enabled {
-			monitors = append(monitors, m)
+		if !m.Enabled {
+			continue
 		}
+		monitors = append(monitors, publicMonitor{
+			ID:            m.ID,
+			Name:          m.Name,
+			IsUp:          m.IsUp,
+			LastStatus:    m.LastStatus,
+			LastLatencyMS: m.LastLatencyMS,
+			LastCheckedAt: m.LastCheckedAt,
+			Uptime24h:     m.Uptime24h,
+			Uptime7d:      m.Uptime7d,
+			Recent:        m.Recent,
+		})
 	}
-	writeOK(w, map[string]any{
+	httpx.WriteOK(w, map[string]any{
 		"monitors":   monitors,
 		"updated_at": time.Now().Unix(),
 	}, nil)

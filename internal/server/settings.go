@@ -14,11 +14,15 @@ import (
 	"github.com/usxs/mote/internal/backup"
 	"github.com/usxs/mote/internal/config"
 	"github.com/usxs/mote/internal/i18n"
+	"github.com/usxs/mote/internal/server/sitecfg"
 	"github.com/usxs/mote/internal/store"
 	"github.com/usxs/mote/internal/version"
 )
 
 // SiteConfig is the public personality of the instance.
+// ProbeConfig aliases the pure configuration type in sitecfg.
+type ProbeConfig = sitecfg.ProbeConfig
+
 type SiteConfig struct {
 	Title           string `json:"title"`
 	Description     string `json:"description"`
@@ -256,7 +260,7 @@ func (sc SiteConfig) normalized() SiteConfig {
 	sc.Analytics = strings.TrimSpace(sc.Analytics)
 	sc.CORSOrigins = strings.TrimSpace(sc.CORSOrigins)
 	sc.SiteURL = strings.TrimRight(strings.TrimSpace(sc.SiteURL), "/")
-	sc.Probe = sc.Probe.normalized()
+	sc.Probe = sc.Probe.Normalized()
 	sc.SEO = sc.SEO.normalized()
 	sc.Stats.Umami = sc.Stats.Umami.normalized()
 	sc.Stats.UptimeKumaURL = strings.TrimRight(strings.TrimSpace(sc.Stats.UptimeKumaURL), "/")
@@ -612,12 +616,7 @@ func seoSettingsJSON(seo SEOConfig) string {
 }
 
 func probeSettingsJSON(probe ProbeConfig) string {
-	probe = probe.normalized()
-	raw, err := json.Marshal(probe)
-	if err != nil {
-		return "{}"
-	}
-	return string(raw)
+	return sitecfg.JSON(probe)
 }
 
 func (s *Server) saveSiteSettings(ctx context.Context, sc SiteConfig) error {

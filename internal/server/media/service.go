@@ -1,14 +1,17 @@
-package server
+package media
 
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"image"
 	"image/gif"
 	_ "image/jpeg"
 	_ "image/png"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/url"
@@ -20,36 +23,89 @@ import (
 
 	"github.com/gen2brain/vpx/webp"
 	"github.com/usxs/mote/internal/mediapath"
+	"github.com/usxs/mote/internal/server/httpx"
 	"github.com/usxs/mote/internal/store"
 	"golang.org/x/image/draw"
 )
+
+// Deps are the narrow ports the media service needs from the server.
+type Deps struct {
+	DB          func() *store.Store
+	Uploads     func() string
+	Demo        func() bool
+	Initialized func() bool
+}
+
+// Service owns media storage, image processing and all media HTTP handlers.
+type Service struct {
+	deps Deps
+}
+
+// New creates a media service.
+func New(deps Deps) *Service { return &Service{deps: deps} }
+
+func (s *Service) db() *store.Store {
+	if s.deps.DB == nil {
+		return nil
+	}
+	return s.deps.DB()
+}
+
+func (s *Service) requireStore(w http.ResponseWriter) *store.Store {
+	return httpx.RequireStore(w, s.db())
+}
+
+func (s *Service) uploadsDir() string {
+	if s.deps.Uploads == nil {
+		return ""
+	}
+	return s.deps.Uploads()
+}
+
+func (s *Service) demoMode() bool {
+	return s.deps.Demo != nil && s.deps.Demo()
+}
+
+func (s *Service) initialized() bool {
+	return s.deps.Initialized == nil || s.deps.Initialized()
+}
+
+func randomHex(n int) string {
+	buf := make([]byte, n)
+	if _, err := rand.Read(buf); err != nil {
+		return strconv.FormatInt(time.Now().UnixNano(), 16)
+	}
+	return hex.EncodeToString(buf)
+}
 
 const maxMediaSize = 25 << 20
 
 // Demo uploads stay smaller so an hourly reset does not have to copy large
 // files back and forth.
-func (s *Server) mediaUploadLimit() int64 {
-	if s.demo {
+// UploadLimit reports the per-file upload cap, lower in demo mode.
+func (s *Service) UploadLimit() int64 {
+	if s.demoMode() {
 		return 10 << 20
 	}
 	return maxMediaSize
 }
 
-func (s *Server) mediaUploadLimitLabel() string {
-	if s.demo {
+// UploadLimitLabel formats the upload cap for error messages.
+func (s *Service) UploadLimitLabel() string {
+	if s.demoMode() {
 		return "10MB"
 	}
 	return "25MB"
 }
 
-func (s *Server) mediaDiskPath(raw string) (string, bool) {
-	return mediapath.Resolve(s.uploads, raw)
+func (s *Service) mediaDiskPath(raw string) (string, bool) {
+	return mediapath.Resolve(s.uploadsDir(), raw)
 }
 
 // mediaHotlinkAllowed enforces same-origin or empty Referer access for media.
 // It intentionally compares only the authority host: reverse proxies often
 // terminate TLS before the request reaches Mote.
-func (s *Server) mediaHotlinkAllowed(w http.ResponseWriter, r *http.Request) bool {
+func (s *Service) mediaHotlinkAllowed(w http.ResponseWriter, r *http.Request) bool {
 	w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
 	w.Header().Add("Vary", "Referer")
 	ref := strings.TrimSpace(r.Header.Get("Referer"))
@@ -88,7 +144,7 @@ func sameMediaAuthority(u *url.URL, r *http.Request) bool {
 
 // handleMedia serves uploaded files from the uploads directory with stable
 // flat paths. Directory listings, nested paths and traversal are rejected.
-func (s *Server) handleMedia(w http.ResponseWriter, r *http.Request) {
+func (s *Service) HandleFile(w http.ResponseWriter, r *http.Request) {
 	// A missing upload must not be cached by the browser or an edge cache:
 	// otherwise a temporary mount problem turns into a long-lived broken image.
 	w.Header().Set("Cache-Control", "no-store")
@@ -107,6 +163,14 @@ func (s *Server) handleMedia(w http.ResponseWriter, r *http.Request) {
 	}
 	if info, err := os.Stat(dest); err == nil && info.Mode().IsRegular() {
 		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		// Never let a browser sniff an uploaded file into an active content
+		// type: only whitelisted image extensions get an image MIME type.
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		if ct, ok := mediaMIMEByExt[strings.ToLower(filepath.Ext(dest))]; ok {
+			w.Header().Set("Content-Type", ct)
+		} else {
+			w.Header().Set("Content-Type", "application/octet-stream")
+		}
 		http.ServeFile(w, r, dest)
 		return
 	}
@@ -121,36 +185,67 @@ var mediaTypes = map[string]string{
 	"image/avif": ".avif",
 }
 
-func (s *Server) handleAdminListMedia(w http.ResponseWriter, r *http.Request) {
+var mediaMIMEByExt = map[string]string{
+	".jpg":  "image/jpeg",
+	".jpeg": "image/jpeg",
+	".png":  "image/png",
+	".gif":  "image/gif",
+	".webp": "image/webp",
+	".avif": "image/avif",
+}
+
+// isAVIF verifies the ISO-BMFF ftyp box declares an AVIF brand before an
+// uploaded or imported file is stored and served as image/avif.
+func isAVIF(data []byte) bool {
+	if len(data) < 16 || string(data[4:8]) != "ftyp" {
+		return false
+	}
+	boxSize := int(data[0])<<24 | int(data[1])<<16 | int(data[2])<<8 | int(data[3])
+	if boxSize < 16 || boxSize > len(data) {
+		return false
+	}
+	if brand := string(data[8:12]); brand == "avif" || brand == "avis" {
+		return true
+	}
+	for off := 16; off+4 <= boxSize; off += 4 {
+		brand := string(data[off : off+4])
+		if brand == "avif" || brand == "avis" {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Service) HandleAdminListMedia(w http.ResponseWriter, r *http.Request) {
 	st := s.requireStore(w)
 	if st == nil {
 		return
 	}
 	q := strings.TrimSpace(r.URL.Query().Get("q"))
-	page := queryInt(r, "page", 1, 1, 100000)
-	limit := queryInt(r, "limit", 30, 1, 100)
+	page := httpx.QueryInt(r, "page", 1, 1, 100000)
+	limit := httpx.QueryInt(r, "limit", 30, 1, 100)
 	var groupID int64
 	if raw := strings.TrimSpace(r.URL.Query().Get("group_id")); raw != "" {
 		id, err := strconv.ParseInt(raw, 10, 64)
 		if err != nil || id <= 0 {
-			writeFail(w, http.StatusBadRequest, "invalid_group", "分组无效")
+			httpx.WriteFail(w, http.StatusBadRequest, "invalid_group", "分组无效")
 			return
 		}
 		if _, err := st.GetMediaGroup(r.Context(), id); err != nil {
-			writeStoreError(w, err)
+			httpx.WriteStoreError(w, err)
 			return
 		}
 		groupID = id
 	}
 	items, meta, err := st.ListMediaByGroup(r.Context(), q, groupID, page, limit)
 	if err != nil {
-		writeStoreError(w, err)
+		httpx.WriteStoreError(w, err)
 		return
 	}
-	writeOK(w, items, map[string]any{"pagination": meta})
+	httpx.WriteOK(w, items, map[string]any{"pagination": meta})
 }
 
-func (s *Server) resolveUploadGroup(ctx context.Context, st *store.Store, raw string) (*store.MediaGroup, error) {
+func (s *Service) resolveUploadGroup(ctx context.Context, st *store.Store, raw string) (*store.MediaGroup, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return st.DefaultMediaGroup(ctx)
@@ -162,25 +257,25 @@ func (s *Server) resolveUploadGroup(ctx context.Context, st *store.Store, raw st
 	return st.GetMediaGroup(ctx, id)
 }
 
-func (s *Server) handleAdminUploadMedia(w http.ResponseWriter, r *http.Request) {
+func (s *Service) HandleAdminUploadMedia(w http.ResponseWriter, r *http.Request) {
 	st := s.requireStore(w)
 	if st == nil {
 		return
 	}
-	limit := s.mediaUploadLimit()
+	limit := s.UploadLimit()
 	r.Body = http.MaxBytesReader(w, r.Body, limit+1<<20)
 	if err := r.ParseMultipartForm(8 << 20); err != nil {
-		writeFail(w, http.StatusRequestEntityTooLarge, "file_too_large", "文件不能超过 "+s.mediaUploadLimitLabel())
+		httpx.WriteFail(w, http.StatusRequestEntityTooLarge, "file_too_large", "文件不能超过 "+s.UploadLimitLabel())
 		return
 	}
 	file, header, err := r.FormFile("file")
 	if err != nil {
-		s.badRequest(w, "请选择要上传的文件")
+		httpx.BadRequest(w, "请选择要上传的文件")
 		return
 	}
 	defer file.Close()
 	if header.Size > limit {
-		writeFail(w, http.StatusRequestEntityTooLarge, "file_too_large", "文件不能超过 "+s.mediaUploadLimitLabel())
+		httpx.WriteFail(w, http.StatusRequestEntityTooLarge, "file_too_large", "文件不能超过 "+s.UploadLimitLabel())
 		return
 	}
 	head := make([]byte, 512)
@@ -189,41 +284,41 @@ func (s *Server) handleAdminUploadMedia(w http.ResponseWriter, r *http.Request) 
 	mime := strings.Split(http.DetectContentType(head), ";")[0]
 	ext, allowed := mediaTypes[mime]
 	if !allowed {
-		writeFail(w, http.StatusUnsupportedMediaType, "unsupported_type", "仅支持 JPG/PNG/GIF/WebP/AVIF 图片")
+		httpx.WriteFail(w, http.StatusUnsupportedMediaType, "unsupported_type", "仅支持 JPG/PNG/GIF/WebP/AVIF 图片")
 		return
 	}
 	if _, err := file.Seek(0, io.SeekStart); err != nil {
-		writeFail(w, http.StatusBadRequest, "upload_failed", "读取文件失败")
+		httpx.WriteFail(w, http.StatusBadRequest, "upload_failed", "读取文件失败")
 		return
 	}
-	if !s.configSnapshot().Initialized {
+	if !s.initialized() {
 		// setup is complete by the time this route is reachable; keep the guard
 		// for safety so media never lands in an uninitialised data directory.
-		writeFail(w, http.StatusServiceUnavailable, "setup_required", "站点尚未初始化")
+		httpx.WriteFail(w, http.StatusServiceUnavailable, "setup_required", "站点尚未初始化")
 		return
 	}
 	group, err := s.resolveUploadGroup(r.Context(), st, r.FormValue("group_id"))
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
-			writeFail(w, http.StatusNotFound, "group_not_found", "分组不存在")
+			httpx.WriteFail(w, http.StatusNotFound, "group_not_found", "分组不存在")
 			return
 		}
-		writeStoreError(w, err)
+		httpx.WriteStoreError(w, err)
 		return
 	}
-	media, err := s.processMediaUpload(file, safeFilename(header.Filename), mime, ext)
+	media, err := s.ProcessUpload(file, SafeFilename(header.Filename), mime, ext)
 	if err != nil {
-		writeFail(w, http.StatusBadRequest, "upload_failed", err.Error())
+		httpx.WriteFail(w, http.StatusBadRequest, "upload_failed", err.Error())
 		return
 	}
 	media.GroupID = group.ID
 	media.GroupUUID = group.UUID
 	if err := st.CreateMedia(r.Context(), media); err != nil {
-		s.removeMediaFiles(media)
-		writeStoreError(w, err)
+		s.RemoveFiles(media)
+		httpx.WriteStoreError(w, err)
 		return
 	}
-	writeCreated(w, media)
+	httpx.WriteCreated(w, media)
 }
 
 var imageWidths = []int{320, 640, 1280, 2560}
@@ -233,14 +328,19 @@ var imageWidths = []int{320, 640, 1280, 2560}
 // be represented faithfully by the encoder, so those keep the original file as
 // a compatibility path. Group membership is database metadata only; files
 // always stay in the flat uploads directory.
-func (s *Server) processMediaUpload(file io.Reader, filename, mime, ext string) (*store.Media, error) {
-	if mime == "image/avif" {
-		return s.storeOriginalUpload(file, filename, mime, ext)
-	}
-	limit := s.mediaUploadLimit()
+// ProcessUpload validates an uploaded image, produces responsive WebP variants
+// (or preserves AVIF / animated GIF originals) and returns media metadata.
+func (s *Service) ProcessUpload(file io.Reader, filename, mime, ext string) (*store.Media, error) {
+	limit := s.UploadLimit()
 	data, err := io.ReadAll(io.LimitReader(file, limit+1))
 	if err != nil || int64(len(data)) > limit {
-		return nil, errors.New("文件不能超过 " + s.mediaUploadLimitLabel())
+		return nil, errors.New("文件不能超过 " + s.UploadLimitLabel())
+	}
+	if mime == "image/avif" {
+		if !isAVIF(data) {
+			return nil, errors.New("无法读取图片尺寸")
+		}
+		return s.storeBytes(filename, mime, ext, data, nil)
 	}
 	if mime == "image/gif" && isAnimatedGIF(data) {
 		return s.storeBytes(filename, "image/gif", ".gif", data, nil)
@@ -276,14 +376,14 @@ func (s *Server) processMediaUpload(file io.Reader, filename, mime, ext string) 
 		if height < 1 {
 			height = 1
 		}
-		resized := resizeImage(img, width, height)
+		resized := ResizeImage(img, width, height)
 		var buf bytes.Buffer
 		if err := webp.Encode(&buf, resized, webp.EncodeOptions{Quality: 82, Method: 4}); err != nil {
 			continue
 		}
 		name := base + "-" + itoa(width) + ".webp"
-		if err := writeUploadFile(s.uploads, name, buf.Bytes()); err != nil {
-			cleanupVariants(s.uploads, variants)
+		if err := writeUploadFile(s.uploadsDir(), name, buf.Bytes()); err != nil {
+			cleanupVariants(s.uploadsDir(), variants)
 			return nil, errors.New("保存 WebP 失败")
 		}
 		variants = append(variants, store.MediaVariant{
@@ -301,46 +401,19 @@ func (s *Server) processMediaUpload(file io.Reader, filename, mime, ext string) 
 	}, nil
 }
 
-func (s *Server) storeOriginalUpload(file io.Reader, filename, mime, ext string) (*store.Media, error) {
-	if err := os.MkdirAll(s.uploads, 0o755); err != nil {
-		return nil, errors.New("保存文件失败")
-	}
+func (s *Service) storeBytes(filename, mime, ext string, data []byte, variants []store.MediaVariant) (*store.Media, error) {
 	name := randomHex(12) + ext
-	dest := filepath.Join(s.uploads, name)
-	out, err := os.OpenFile(dest, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
-	if err != nil {
-		return nil, errors.New("保存文件失败")
-	}
-	limit := s.mediaUploadLimit()
-	size, err := io.Copy(out, io.LimitReader(file, limit+1))
-	closeErr := out.Close()
-	if err != nil || closeErr != nil || size > limit {
-		_ = os.Remove(dest)
-		if err == nil && closeErr == nil && size > limit {
-			return nil, errors.New("文件不能超过 " + s.mediaUploadLimitLabel())
-		}
-		return nil, errors.New("保存文件失败")
-	}
-	m := &store.Media{Path: mediapath.URL(name), Filename: filename, MIME: mime, Size: size, CreatedAt: time.Now().Unix()}
-	if width, height, err := imageDimensions(dest); err == nil {
-		m.Width, m.Height = width, height
-	}
-	return m, nil
-}
-
-func (s *Server) storeBytes(filename, mime, ext string, data []byte, variants []store.MediaVariant) (*store.Media, error) {
-	name := randomHex(12) + ext
-	if err := writeUploadFile(s.uploads, name, data); err != nil {
+	if err := writeUploadFile(s.uploadsDir(), name, data); err != nil {
 		return nil, errors.New("保存文件失败")
 	}
 	m := &store.Media{Path: mediapath.URL(name), Filename: filename, MIME: mime, Size: int64(len(data)), Variants: variants, CreatedAt: time.Now().Unix()}
-	if width, height, err := imageDimensions(filepath.Join(s.uploads, name)); err == nil {
+	if width, height, err := imageDimensions(filepath.Join(s.uploadsDir(), name)); err == nil {
 		m.Width, m.Height = width, height
 	}
 	return m, nil
 }
 
-func (s *Server) deleteMediaFiles(m *store.Media) error {
+func (s *Service) deleteMediaFiles(m *store.Media) error {
 	if m == nil {
 		return nil
 	}
@@ -360,7 +433,8 @@ func (s *Server) deleteMediaFiles(m *store.Media) error {
 	return nil
 }
 
-func (s *Server) removeMediaFiles(m *store.Media) {
+// RemoveFiles deletes every file belonging to a media record, ignoring errors.
+func (s *Service) RemoveFiles(m *store.Media) {
 	if m == nil {
 		return
 	}
@@ -401,7 +475,8 @@ func cleanupVariants(dir string, variants []store.MediaVariant) {
 	}
 }
 
-func resizeImage(src image.Image, width, height int) image.Image {
+// ResizeImage scales src to width x height with Catmull-Rom interpolation.
+func ResizeImage(src image.Image, width, height int) image.Image {
 	dst := image.NewRGBA(image.Rect(0, 0, width, height))
 	draw.CatmullRom.Scale(dst, dst.Bounds(), src, src.Bounds(), draw.Over, nil)
 	return dst
@@ -416,33 +491,35 @@ func itoa(n int) string {
 	return strconv.Itoa(n)
 }
 
-func (s *Server) handleAdminDeleteMedia(w http.ResponseWriter, r *http.Request) {
+func (s *Service) HandleAdminDeleteMedia(w http.ResponseWriter, r *http.Request) {
 	st := s.requireStore(w)
 	if st == nil {
 		return
 	}
-	id, ok := pathID(r, "id")
+	id, ok := httpx.PathID(r, "id")
 	if !ok {
-		s.badRequest(w, "媒体 ID 无效")
+		httpx.BadRequest(w, "媒体 ID 无效")
 		return
 	}
 	media, err := st.GetMedia(r.Context(), id)
 	if err != nil {
-		writeStoreError(w, err)
-		return
-	}
-	if err := s.deleteMediaFiles(media); err != nil {
-		writeFail(w, http.StatusInternalServerError, "delete_failed", "删除文件失败")
+		httpx.WriteStoreError(w, err)
 		return
 	}
 	if err := st.DeleteMedia(r.Context(), id); err != nil {
-		writeStoreError(w, err)
+		httpx.WriteStoreError(w, err)
 		return
 	}
-	writeOK(w, map[string]any{"deleted": true}, nil)
+	if err := s.deleteMediaFiles(media); err != nil {
+		// The database record is already gone; orphaned files are harmless and
+		// can be cleaned up later, so do not report a failed deletion.
+		slog.Warn("delete media files", "media_id", id, "err", err)
+	}
+	httpx.WriteOK(w, map[string]any{"deleted": true}, nil)
 }
 
-func safeFilename(name string) string {
+// SafeFilename normalizes an upload filename into a safe basename.
+func SafeFilename(name string) string {
 	name = filepath.Base(strings.TrimSpace(name))
 	name = strings.Map(func(r rune) rune {
 		if r < 32 || r == '/' || r == '\\' {
@@ -473,4 +550,33 @@ func imageDimensions(path string) (int, int, error) {
 		return 0, 0, err
 	}
 	return cfg.Width, cfg.Height, nil
+}
+
+// HandleAdminUpdateMediaAlt updates the alt text for a media record.
+func (s *Service) HandleAdminUpdateMediaAlt(w http.ResponseWriter, r *http.Request) {
+	st := s.requireStore(w)
+	if st == nil {
+		return
+	}
+	id, ok := httpx.PathID(r, "id")
+	if !ok {
+		httpx.BadRequest(w, "媒体 ID 无效")
+		return
+	}
+	var in struct {
+		Alt string `json:"alt"`
+	}
+	if !httpx.DecodeJSON(w, r, &in, 16<<10) {
+		return
+	}
+	if len([]rune(strings.TrimSpace(in.Alt))) > 200 {
+		httpx.WriteFail(w, http.StatusBadRequest, "alt_too_long", "替代文本不能超过 200 个字符")
+		return
+	}
+	item, err := st.UpdateMediaAlt(r.Context(), id, in.Alt)
+	if err != nil {
+		httpx.WriteStoreError(w, err)
+		return
+	}
+	httpx.WriteOK(w, item, nil)
 }

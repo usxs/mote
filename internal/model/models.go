@@ -1,4 +1,4 @@
-package store
+package model
 
 // Content models. JSON field names are part of the public API contract and are
 // documented in docs/API.md and api/openapi.yaml.

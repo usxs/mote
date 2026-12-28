@@ -86,7 +86,7 @@ func runAdmin(args []string) error {
 	if !cfg.Initialized {
 		return fmt.Errorf("实例尚未初始化，请先打开后台完成安装向导（数据目录: %s）", cfg.DataDir)
 	}
-	st, err := store.Open(cfg.Database, cfg.DataDir)
+	st, err := openStore(cfg)
 	if err != nil {
 		return fmt.Errorf("打开数据库: %w", err)
 	}

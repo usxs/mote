@@ -1,12 +1,18 @@
 package contentio
 
 import (
+	"bufio"
+	"bytes"
 	"encoding/xml"
 	"fmt"
 	"io"
+	"regexp"
 	"strings"
 	"time"
+	"unicode/utf16"
 )
+
+var wxrUTF16Decl = regexp.MustCompile(`(?i)encoding\s*=\s*["']utf-16(?:le|be)?["']`)
 
 // WXRPost is a post or page extracted from a WordPress WXR export.
 type WXRPost struct {
@@ -57,11 +63,42 @@ type wxrRawItem struct {
 // Attachment items are used to resolve featured image URLs referenced by
 // wp:postmeta _thumbnail_id values.
 func ParseWXR(r io.Reader) ([]WXRPost, error) {
-	dec := xml.NewDecoder(r)
+	br := bufio.NewReader(r)
+	if head, _ := br.Peek(3); len(head) >= 3 && head[0] == 0xEF && head[1] == 0xBB && head[2] == 0xBF {
+		_, _ = br.Discard(3)
+	} else if head, _ := br.Peek(2); len(head) >= 2 &&
+		((head[0] == 0xFF && head[1] == 0xFE) || (head[0] == 0xFE && head[1] == 0xFF)) {
+		// UTF-16 cannot be sniffed by encoding/xml itself because the XML
+		// declaration bytes are not ASCII; transcode the whole document first.
+		data, err := io.ReadAll(br)
+		if err != nil {
+			return nil, err
+		}
+		bigEndian := head[0] == 0xFE
+		decoded := decodeUTF16Bytes(data[2:], bigEndian)
+		// Rewrite the XML declaration so the UTF-8 decoder does not try to
+		// apply the original UTF-16 declaration a second time.
+		decoded = wxrUTF16Decl.ReplaceAllString(decoded, `encoding="utf-8"`)
+		br = bufio.NewReader(strings.NewReader(decoded))
+	}
+	dec := xml.NewDecoder(br)
 	dec.CharsetReader = func(charset string, input io.Reader) (io.Reader, error) {
 		switch strings.ToLower(strings.TrimSpace(charset)) {
 		case "", "utf-8", "utf8", "us-ascii":
 			return input, nil
+		case "utf-16", "utf-16le", "utf-16be":
+			data, err := io.ReadAll(input)
+			if err != nil {
+				return nil, err
+			}
+			bigEndian := strings.HasSuffix(strings.ToLower(strings.TrimSpace(charset)), "be")
+			return strings.NewReader(decodeUTF16Bytes(data, bigEndian)), nil
+		case "windows-1252", "cp1252", "iso-8859-1", "latin1", "latin-1":
+			data, err := io.ReadAll(input)
+			if err != nil {
+				return nil, err
+			}
+			return strings.NewReader(decodeSingleByte(data, strings.Contains(strings.ToLower(charset), "1252"))), nil
 		default:
 			return nil, fmt.Errorf("unsupported charset %q", charset)
 		}
@@ -348,4 +385,36 @@ func parseWXRTime(raw string) int64 {
 		}
 	}
 	return 0
+}
+
+func decodeUTF16Bytes(data []byte, bigEndian bool) string {
+	units := make([]uint16, 0, len(data)/2)
+	for i := 0; i+1 < len(data); i += 2 {
+		if bigEndian {
+			units = append(units, uint16(data[i])<<8|uint16(data[i+1]))
+		} else {
+			units = append(units, uint16(data[i+1])<<8|uint16(data[i]))
+		}
+	}
+	return string(utf16.Decode(units))
+}
+
+var cp1252High = [32]rune{
+	0x20AC, 0x0081, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021,
+	0x02C6, 0x2030, 0x0160, 0x2039, 0x0152, 0x008D, 0x017D, 0x008F,
+	0x0090, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014,
+	0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0x009D, 0x017E, 0x0178,
+}
+
+func decodeSingleByte(data []byte, windows1252 bool) string {
+	var b bytes.Buffer
+	b.Grow(len(data) * 2)
+	for _, c := range data {
+		r := rune(c)
+		if windows1252 && c >= 0x80 && c <= 0x9F {
+			r = cp1252High[c-0x80]
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
 }

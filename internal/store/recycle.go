@@ -11,11 +11,6 @@ import (
 
 // Recycle-bin helpers shared by posts, pages and moments.
 
-type BulkResult struct {
-	Applied []int64 `json:"applied"`
-	Skipped []int64 `json:"skipped"`
-}
-
 func contentKindMeta(kind string) (table, searchKind string, err error) {
 	switch kind {
 	case "post", "posts":
@@ -245,29 +240,6 @@ func (s *Store) PurgeExpiredRecycle(ctx context.Context, cutoff int64) (int64, e
 	return total, nil
 }
 
-// RecycleItem is one row in the unified recycle-bin listing.
-type RecycleItem struct {
-	Kind      string `json:"kind"`
-	ID        int64  `json:"id"`
-	Title     string `json:"title"`
-	Slug      string `json:"slug"`
-	Status    string `json:"status"`
-	DeletedAt int64  `json:"deleted_at"`
-	UpdatedAt int64  `json:"updated_at"`
-}
-
-// ContentTarget identifies one content row for mixed-kind bulk operations.
-type ContentTarget struct {
-	Kind string `json:"kind"`
-	ID   int64  `json:"id"`
-}
-
-// BulkTargetResult reports applied and skipped mixed-kind targets.
-type BulkTargetResult struct {
-	Applied []ContentTarget `json:"applied"`
-	Skipped []ContentTarget `json:"skipped"`
-}
-
 // ListRecycle returns soft-deleted posts, pages and moments ordered by most
 // recently deleted first. kind may be empty (all kinds), post, page or moment.
 func (s *Store) ListRecycle(ctx context.Context, kind, query string, page, limit int) ([]RecycleItem, PageMeta, error) {
@@ -302,7 +274,7 @@ UNION ALL SELECT 'moment' AS kind, id, substr(content, 1, 120) AS title, '' AS s
 	}
 	if query != "" {
 		like := "%" + recycleLikeEscape(strings.ToLower(query)) + "%"
-		where = append(where, `(LOWER(title) LIKE ? ESCAPE '\' OR LOWER(slug) LIKE ? ESCAPE '\')`)
+		where = append(where, `(LOWER(title) LIKE ? ESCAPE '!' OR LOWER(slug) LIKE ? ESCAPE '!')`)
 		args = append(args, like, like)
 	}
 	whereSQL := strings.Join(where, " AND ")
@@ -439,8 +411,8 @@ func (s *Store) BulkTargetAction(ctx context.Context, targets []ContentTarget, a
 }
 
 func recycleLikeEscape(s string) string {
-	s = strings.ReplaceAll(s, `\`, `\\`)
-	s = strings.ReplaceAll(s, `%`, `\%`)
-	s = strings.ReplaceAll(s, `_`, `\_`)
+	s = strings.ReplaceAll(s, "!", "!!")
+	s = strings.ReplaceAll(s, "%", "!%")
+	s = strings.ReplaceAll(s, "_", "!_")
 	return s
 }

@@ -257,7 +257,8 @@
       }
     }).catch(function () {});
 
-    fetchJson(RELEASE_API).then(function (data) {
+    if (version) showVersion(version.value);
+    if (!version || version.expires <= now) fetchJson(RELEASE_API).then(function (data) {
       if (data && typeof data.tag_name === 'string' && data.tag_name) {
         cache.version = { value: data.tag_name, expires: Date.now() + CACHE_TTL };
         writeCache(cache);

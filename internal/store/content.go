@@ -12,7 +12,6 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/usxs/mote/internal/markdown"
 	"github.com/usxs/mote/internal/secure"
 	"github.com/usxs/mote/internal/textutil"
 )
@@ -147,18 +146,6 @@ func (s *Store) uniqueSlug(ctx context.Context, table, base string, excludeID in
 }
 
 // ---------------- Posts ----------------
-
-// Decrypt returns the plaintext body of an encrypted post. Unencrypted posts
-// simply return their stored content.
-func (p *Post) Decrypt(password string) (string, error) {
-	if p == nil || !p.Encrypted {
-		if p == nil {
-			return "", ErrNotFound
-		}
-		return p.Content, nil
-	}
-	return secure.Decrypt(secure.Payload{Salt: p.EncSalt, IV: p.EncIV, Tag: p.EncTag, Data: p.EncData}, password)
-}
 
 func postSelectFields(withContent bool) string {
 	content := "'' AS content, '' AS content_html,"
@@ -385,7 +372,7 @@ func (s *Store) CreatePost(ctx context.Context, in PostInput) (*Post, error) {
 	if in.PublishedAt == 0 && in.Status == "published" {
 		in.PublishedAt = now
 	}
-	html := markdown.Render(in.Content)
+	html := s.render(in.Content)
 	excerpt := strings.TrimSpace(in.Excerpt)
 	storedContent := in.Content
 	var enc secure.Payload
@@ -476,7 +463,7 @@ func (s *Store) UpdatePost(ctx context.Context, id int64, in PostInput) (*Post, 
 		}
 	}
 	storedContent := in.Content
-	html := markdown.Render(storedContent)
+	html := s.render(storedContent)
 	excerpt := strings.TrimSpace(in.Excerpt)
 	enc := secure.Payload{Salt: current.EncSalt, IV: current.EncIV, Tag: current.EncTag, Data: current.EncData}
 	encrypted := in.Encrypted
@@ -520,7 +507,7 @@ func (s *Store) UpdatePost(ctx context.Context, id int64, in PostInput) (*Post, 
 		}
 		if in.Content == "" {
 			storedContent = plain
-			html = markdown.Render(plain)
+			html = s.render(plain)
 		}
 		enc = secure.Payload{}
 		if excerpt == "" {
@@ -730,14 +717,33 @@ func (s *Store) DeleteCategory(ctx context.Context, id int64) error {
 
 // ListTags returns tags with post counts.
 func (s *Store) ListTags(ctx context.Context, public bool) ([]Tag, error) {
-	join := `LEFT JOIN post_tags pt ON pt.tag_id = t.id LEFT JOIN posts p ON p.id = pt.post_id AND p.deleted_at = 0`
-	where := ""
+	// Count posts in a derived table driven by the (smaller) posts/post_tags
+	// side, then join the tags. The previous three-table LEFT JOIN made SQLite
+	// rescan every published post once per tag (O(tags × posts)).
+	//
+	// Admin counts keep tags with zero posts (LEFT JOIN). Public counts used to
+	// have a WHERE predicate on the nullable posts side, which effectively made
+	// the join inner and hid zero-post tags; keep that exact behavior with an
+	// inner join for public=true.
+	countWhere := `p.deleted_at = 0`
+	join := `LEFT JOIN`
+	args := []any{}
 	if public {
-		where = ` WHERE (p.status = 'published' AND p.published_at <= ` + strconv.FormatInt(time.Now().Unix(), 10) + ` AND p.hidden = 0)`
+		countWhere += ` AND p.status = 'published' AND p.published_at <= ? AND p.hidden = 0`
+		join = `JOIN`
+		args = append(args, time.Now().Unix())
 	}
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT t.id, t.name, t.slug, COUNT(p.id) FROM tags t `+join+where+`
-		GROUP BY t.id, t.name, t.slug ORDER BY COUNT(p.id) DESC, t.name ASC`)
+		SELECT t.id, t.name, t.slug, COALESCE(c.post_count, 0)
+		FROM tags t
+		`+join+` (
+			SELECT pt.tag_id, COUNT(*) AS post_count
+			FROM post_tags pt
+			JOIN posts p ON p.id = pt.post_id
+			WHERE `+countWhere+`
+			GROUP BY pt.tag_id
+		) c ON c.tag_id = t.id
+		ORDER BY COALESCE(c.post_count, 0) DESC, t.name ASC`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -794,8 +800,14 @@ func (s *Store) DeleteTag(ctx context.Context, id int64) error {
 // CreateTag adds a tag and returns it with a unique slug.
 func (s *Store) CreateTag(ctx context.Context, name, slug string) (*Tag, error) {
 	name = strings.TrimSpace(name)
-	if slug = strings.ToLower(strings.TrimSpace(slug)); slug == "" {
+	slug = strings.ToLower(strings.TrimSpace(slug))
+	if slug == "" {
 		slug = textutil.Slugify(name)
+		if slug == "" {
+			slug = LooseSlug(name)
+		}
+	} else {
+		slug = LooseSlug(slug)
 		if slug == "" {
 			slug = LooseSlug(name)
 		}

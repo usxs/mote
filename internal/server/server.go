@@ -19,8 +19,18 @@ import (
 
 	"github.com/usxs/mote/internal/autobackup"
 	"github.com/usxs/mote/internal/config"
+	"github.com/usxs/mote/internal/lifecycle"
 	"github.com/usxs/mote/internal/notify"
 	"github.com/usxs/mote/internal/renderassets"
+	"github.com/usxs/mote/internal/server/analytics"
+	"github.com/usxs/mote/internal/server/captcha"
+	"github.com/usxs/mote/internal/server/favicon"
+	"github.com/usxs/mote/internal/server/media"
+	"github.com/usxs/mote/internal/server/monitor"
+	"github.com/usxs/mote/internal/server/notifications"
+	"github.com/usxs/mote/internal/server/probe"
+	"github.com/usxs/mote/internal/server/redirects"
+	"github.com/usxs/mote/internal/server/webhooks"
 	"github.com/usxs/mote/internal/store"
 	"github.com/usxs/mote/internal/theme"
 	"github.com/usxs/mote/internal/update"
@@ -51,6 +61,14 @@ type RestoreNotice struct {
 
 // Server is the HTTP application.
 type Server struct {
+	svcMu            sync.Mutex
+	redirectsSvc     *redirects.Service
+	probeSvc         *probe.Service
+	webhooksSvc      *webhooks.Service
+	monitorSvc       *monitor.Service
+	mediaSvc         *media.Service
+	notificationsSvc *notifications.Service
+
 	mu               sync.RWMutex
 	cfg              *config.Config
 	st               *store.Store
@@ -64,9 +82,7 @@ type Server struct {
 	demo             bool
 
 	challenges         *challengeStore
-	captchas           map[string]captchaEntry
-	probeMu            sync.Mutex
-	probeCache         *probeCacheEntry
+	captchaSvc         *captcha.Service
 	snapshotMu         sync.Mutex
 	snapshotCache      []byte
 	snapshotAt         time.Time
@@ -87,43 +103,32 @@ type Server struct {
 	themeAPIBase    string
 	themeHTTPClient *http.Client
 
-	monitorSyncMu sync.Mutex
-	monitorCancel context.CancelFunc
-	monitorWG     sync.WaitGroup
-
 	autoBackupMu  sync.Mutex
 	autoBackupMgr *autobackup.Manager
-
-	recycleCleanupMu     sync.Mutex
-	recycleCleanupCancel context.CancelFunc
-	recycleCleanupWG     sync.WaitGroup
 
 	newsletterLimiter  *rateLimiter
 	newsletterSecretMu sync.Mutex
 	newsletterDelay    time.Duration
 	newsletterSendMail func(context.Context, notify.Config, notify.Message) error
-	newsletterWake     chan struct{}
-	newsletterCancel   context.CancelFunc
 
-	webhookWake      chan struct{}
-	webhookCancel    context.CancelFunc
-	webhookWG        sync.WaitGroup
-	webhookRetryBase time.Duration
-
-	indexNowWake       chan struct{}
-	indexNowCancel     context.CancelFunc
+	webhookRetryBase   time.Duration
 	indexNowHTTPClient *http.Client
-	batch2WG           sync.WaitGroup
 	linkCheckMu        sync.Mutex
-	linkCheckCancel    context.CancelFunc
-	linkCheckWG        sync.WaitGroup
 
-	umamiMu    sync.Mutex
-	umamiCache *umamiCacheEntry
-	umamiToken *umamiTokenEntry
+	workers             lifecycle.Manager
+	workersOnce         sync.Once
+	monitorWorker       *monitorWorker
+	autoBackupWorker    *autoBackupWorker
+	recycleWorker       *recycleWorker
+	webhookWorker       *webhookWorker
+	indexNowWorker      *indexNowWorker
+	newsletterWorker    *newsletterWorker
+	linkCheckWorker     *linkCheckWorker
+	notificationsWorker *notificationsWorker
 
-	faviconMu sync.Mutex
-	favicons  map[string]*faviconEntry
+	analyticsSvc *analytics.Service
+
+	faviconSvc *favicon.Service
 
 	handler http.Handler
 }
@@ -158,7 +163,6 @@ func New(opt Options) (*Server, error) {
 		setupTok:          strings.TrimSpace(opt.SetupToken),
 		demo:              opt.Config.Demo,
 		challenges:        newChallengeStore(),
-		captchas:          make(map[string]captchaEntry),
 		loginLimiter:      newRateLimiter(10, 10),
 		commentLimiter:    newRateLimiter(20, 5),
 		likeLimiter:       newRateLimiter(120, 30),
@@ -168,7 +172,7 @@ func New(opt Options) (*Server, error) {
 		adminPathLimiter:  newRateLimiter(20, 20),
 		newsletterLimiter: newRateLimiter(6, 3),
 		newsletterDelay:   newsletterDefaultDelay,
-		webhookRetryBase:  defaultWebhookRetryBase,
+		webhookRetryBase:  webhooks.DefaultWebhookRetryBase,
 		startedAt:         time.Now(),
 		themes:            theme.NewManager(opt.Config.ThemesDir()),
 		themeHTTPClient:   &http.Client{Timeout: 60 * time.Second},
@@ -195,43 +199,34 @@ func New(opt Options) (*Server, error) {
 // startBackgroundWorkers starts every database-backed worker. Callers must
 // stop any previous generation first (see stopBackgroundWorkers).
 func (s *Server) startBackgroundWorkers() {
-	s.syncMonitorScheduler()
-	s.syncAutoBackup()
-	s.startRecycleCleanup()
-	s.startWebhookWorkers()
-	s.startIndexNowWorker()
-	s.startNewsletterWorker()
-	s.startLinkCheckWorker()
+	s.ensureWorkers()
+	if err := s.workers.Start(); err != nil && !errors.Is(err, lifecycle.ErrClosed) {
+		slog.Warn("start background workers failed", "err", err)
+	}
 }
 
 // stopBackgroundWorkers stops all workers and waits for in-flight work before
 // the store is closed or swapped.
+func (s *Server) stopBackgroundWorkers() {
+	s.ensureWorkers()
+	if err := s.workers.Stop(); err != nil {
+		slog.Warn("stop background workers failed", "err", err)
+	}
+}
+
 // restartBatch2Workers stops and restarts the integration workers so module
 // switches take effect immediately without a process restart.
 func (s *Server) restartBatch2Workers() {
-	s.stopWebhookWorkers()
-	s.stopIndexNowWorker()
-	s.stopNewsletterWorker()
-	s.batch2WG.Wait()
-	s.startWebhookWorkers()
-	s.startIndexNowWorker()
-	s.startNewsletterWorker()
+	s.restartWorkers("webhooks", "indexnow", "newsletter")
 }
 
-func (s *Server) stopBackgroundWorkers() {
-	s.stopRecycleCleanup()
-	s.stopAutoBackup()
-	s.stopMonitorScheduler()
-	s.stopWebhookWorkers()
-	s.stopIndexNowWorker()
-	s.stopNewsletterWorker()
-	s.stopLinkCheckWorker()
-	s.batch2WG.Wait()
-}
-
-// Close stops background workers. It is safe to call more than once.
+// Close stops background workers permanently. It is safe to call more than
+// once and from concurrent callers.
 func (s *Server) Close() {
-	s.stopBackgroundWorkers()
+	s.ensureWorkers()
+	if err := s.workers.Close(); err != nil {
+		slog.Warn("close background workers failed", "err", err)
+	}
 }
 
 // ServeHTTP implements http.Handler.
@@ -759,8 +754,22 @@ func (s *Server) replaceConfig(cfg *config.Config) {
 func (s *Server) updateConfig(mutate func(*config.Config)) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	mutate(s.cfg)
-	return s.cfg.Save()
+	// Mutate and persist a copy so a failed write never leaves the live server
+	// running with an unsaved configuration.
+	next := *s.cfg
+	if s.cfg.PendingSite != nil {
+		pending := *s.cfg.PendingSite
+		next.PendingSite = &pending
+	}
+	if len(s.cfg.RetiredAdminPaths) > 0 {
+		next.RetiredAdminPaths = append([]string(nil), s.cfg.RetiredAdminPaths...)
+	}
+	mutate(&next)
+	if err := next.Save(); err != nil {
+		return err
+	}
+	s.cfg = &next
+	return nil
 }
 
 // ---------------- Static serving ----------------
@@ -1023,6 +1032,9 @@ func (s *Server) handleFrontend(w http.ResponseWriter, r *http.Request) {
 		}
 		if view.NoIndex {
 			w.Header().Set("X-Robots-Tag", "noindex, nofollow")
+		}
+		if !s.moduleEnabled("newsletter") {
+			sc.NewsletterFormEnabled = false
 		}
 		data = injectSEO(data, sc.Language, s.seoHead(view, sc))
 		data = injectMain(data, main)

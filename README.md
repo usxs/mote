@@ -21,9 +21,9 @@
 
 > 一个可以认真写博客、随手发瞬间、顺手收藏链接的轻量自托管站点。
 
-Mote 是一个单二进制、零构建前端的内容系统。后端使用 Go，默认 SQLite（可选 MySQL），在服务端渲染 Markdown；管理后台和公开前端都是原生 HTML/CSS/JS，由同一个进程、同一个域名直接提供。
+Mote 是一个由单个 Go 后端二进制提供服务的零构建前端内容系统：默认 SQLite（可选 MySQL），在服务端渲染 Markdown；管理后台和公开前台主题都是原生 HTML/CSS/JS，由同一个进程、同一个域名直接提供。前台主题放在外部主题目录中，按需加载。
 
-它适合想要长期写作、又不想维护一套复杂前端工具链的人：下载一个文件，或者启动一个容器，完成网页向导，就可以开始写。
+它适合想要长期写作、又不想维护一套复杂前端工具链的人：启动一个容器、运行一键脚本，或下载后端二进制并安装主题，完成网页向导，就可以开始写。
 
 <p align="center"><a href="README.en.md">English README</a> · <a href="https://www.mote.blog/docs/">文档</a> · <a href="api/openapi.yaml">API 契约</a> · <a href="https://github.com/usxs/mote/releases">Releases</a></p>
 
@@ -73,7 +73,7 @@ Mote 是一个单二进制、零构建前端的内容系统。后端使用 Go，
 ### 模块、主题与友链
 
 - **内置模块开关**：友链、探针、站点监测、数据统计默认开启，可在 **后台 → 系统 → 模块管理** 单独关闭。关闭后侧边栏与前台导航入口同步隐藏，相关页面和 API 返回 404；站点监测的后台调度器会取消并等待退出，重新开启时自动恢复，不会空转。
-- **可换主题**：前台主题不再内嵌在后端仓库，默认预置官方主题 **Mote Folio**（独立仓库 [usxs/mote-theme-folio](https://github.com/usxs/mote-theme-folio)，前端发版无需升级后端）。放在 `themes/<theme-id>/` 的主题会被自动识别。后台 **系统 → 主题管理** 支持热切换、上传 `.zip` 安装或更新、一键更新带 GitHub 仓库声明的官方主题、删除未启用主题以及配置当前主题的设置，切换无需重启。站点始终保留一个启用主题；分页、默认封面、页脚等站点级设置仍在后台站点设置中维护。
+- **可换主题**：前台主题放在外部主题目录，官方主题 **Mote Folio** 在独立仓库 [usxs/mote-theme-folio](https://github.com/usxs/mote-theme-folio) 维护，前端发版无需升级后端。Docker 镜像、一键安装脚本和离线包会预置最新 `folio.zip`，裸二进制部署需另行下载安装主题。放在 `themes/<theme-id>/` 的主题会被自动识别。后台 **系统 → 主题管理** 支持热切换、上传 `.zip` 安装或更新、一键更新带 GitHub 仓库声明的官方主题、删除未启用主题以及配置当前主题的设置，切换无需重启。站点始终保留一个启用主题；没有任何可用主题时公开页面返回 503，后台仍可管理并上传主题；分页、默认封面、页脚等站点级设置仍在后台站点设置中维护。
 - **友链系统**：前台 `/links` 展示已审核友链，提供带验证码/限流/蜜罐的申请表单；后台支持按状态筛选、通过、拒绝、编辑、排序和主动新增。公开接口只返回已通过数据且不包含站长邮箱。
 - **头像降级**：友链图标为空或加载失败时，自动显示与主题一致的首字色块，支持中英文和 Emoji。
 
@@ -94,6 +94,7 @@ Mote 是一个单二进制、零构建前端的内容系统。后端使用 Go，
 - 版本检查只认 GitHub **正式 Release**，区分正式版、预发布版和开发版，不会把 git commit 或开发构建误判成新版本；Release Notes 在后台按 Markdown 安全渲染，适配日间/夜间主题。
 - **统一通知模板**：后台 **设置 → 通知设置 → 通知模板** 可分别编辑友链审核通过、友链审核拒绝、新评论、评论通过、评论回复五种场景的邮件主题、HTML 正文与 Bark 标题/正文/分组/图标/铃声；内置品牌化响应式邮件模板，支持占位变量、实时预览与一键恢复默认。
 - **中英文双语界面**：公开页面、管理后台、初始化向导均可在中文与英文之间即时切换；初始化时优先根据浏览器 `Accept-Language`，并在服务端回退检查 `LANG` / `LC_ALL`，自动选择向导与站点默认语言。英文语言包内嵌在二进制中，不依赖外部 CDN 或翻译服务。
+- **架构与安全**：后端按领域拆分为多个子包，并由 `internal/arch` 依赖测试约束分层；v1.1.0 优化了首页与列表查询性能，并修复了全量安全审计发现的问题，详见 [CHANGELOG](CHANGELOG.md)。
 
 ## 页面展示
 
@@ -117,9 +118,9 @@ Mote 是一个单二进制、零构建前端的内容系统。后端使用 Go，
 
 | 层 | 实现 |
 | --- | --- |
-| 后端 | Go 1.27+，标准库 `net/http`，单二进制 |
+| 后端 | Go 1.27+，标准库 `net/http`，单个后端二进制 + 外部主题目录 |
 | 数据库 | SQLite（`modernc.org/sqlite`，默认，CGO-free）或 MySQL |
-| 前端 | 原生 HTML / CSS / JavaScript，无框架、无构建步骤、无 CDN |
+| 前端 | 原生 HTML / CSS / JavaScript，主题目录运行时加载，无框架、无构建步骤、无 CDN |
 | 管理后台 | 嵌入式静态 SPA，`go:embed` 打包进二进制 |
 | Markdown | `goldmark` |
 | 媒体 | `golang.org/x/image` + `gen2brain/vpx` 生成 WebP 变体 |
@@ -178,19 +179,22 @@ curl -fsSL https://raw.githubusercontent.com/usxs/mote/main/scripts/install.sh -
 
 ### 下载二进制
 
-从 [GitHub Releases](https://github.com/usxs/mote/releases) 下载对应平台的文件：
+从 [GitHub Releases](https://github.com/usxs/mote/releases) 下载对应平台的后端二进制与官方主题包 `folio.zip`（也可以运行 `bash scripts/fetch-theme.sh --dest themes` 自动下载并解压）：
 
 ```bash
 chmod +x mote-linux-amd64
+mkdir -p themes/folio
+unzip -q folio.zip -d themes/folio
 MOTE_DATA_DIR=./data ./mote-linux-amd64
 ```
 
-Windows 使用对应的 `.exe` 文件。默认监听 `:8787`。不使用脚本时，也可以直接运行下载的二进制。
+Windows 使用对应的 `.exe` 文件。默认监听 `:8787`，首次访问会自动跳转到 `/setup`。后端不再内嵌默认主题，裸二进制部署必须安装主题：可以把主题解压到程序同级的 `themes/folio/`，或通过 `MOTE_THEMES_DIR` 指定主题目录。没有可用主题时公开页面返回 503，后台仍可上传、切换和管理主题。
 
 ### 从源码构建
 
 ```bash
 CGO_ENABLED=0 go build -trimpath -o mote ./cmd/mote
+bash scripts/fetch-theme.sh --dest themes
 MOTE_DATA_DIR=./data ./mote
 ```
 
@@ -198,10 +202,11 @@ MOTE_DATA_DIR=./data ./mote
 
 ```bash
 make build        # 输出 ./bin/mote，版本号来自 git describe
+bash scripts/fetch-theme.sh --dest themes
 make run          # 开发模式运行，数据写入 ./data
 ```
 
-环境要求：Go 1.27+。前端和后台均为原生静态资源，不需要 Node.js、npm 或打包工具。
+环境要求：Go 1.27+。前端和后台均为原生静态资源，不需要 Node.js、npm 或打包工具；前台主题由 `themes/` 目录在运行时加载。
 
 ## iOS 管理端
 
@@ -427,7 +432,7 @@ themes/
 
 - 后台 **设置 → 基本设置 → 首选语言** 支持简体中文和 English，保存后立即生效，无需刷新或重启。
 - 公开页面与后台共享站点语言；切换语言会同步更新 `<html lang>`、导航、按钮、提示、邮件模板编辑器界面和版本与更新面板。
-- 英文语言包内嵌在单二进制中，由 `/api/v1/i18n/en` 提供并带长缓存；文章、页面、评论、友链等用户内容不会被机器翻译。
+- 英文语言包内嵌在后端二进制中，由 `/api/v1/i18n/en` 提供并带长缓存；文章、页面、评论、友链等用户内容不会被机器翻译。
 - 初始化向导会自动检测语言：优先读取浏览器 `Accept-Language`，无匹配时回退到服务端 `LANG`、`LC_ALL` 或 `LC_MESSAGES`。中文环境默认中文，其他环境默认英文；向导顶部仍可手动切换。
 
 ## 版本与更新
@@ -445,7 +450,7 @@ themes/
 
 版本判断使用语义化版本的核心版本比较。像 `0.4.6-29-gf9b962b` 这样的开发构建不会再被当成低于 `0.4.6` 的预发布版。GitHub API 请求失败、超时、限流、返回草稿/预发布版本或无效 tag 时，只会显示检查失败或对应状态，不会提示发现新版本。
 
-更新检查只读，不会自动下载、覆盖配置或修改数据。升级时请自行替换二进制/镜像，并保留整个数据目录。
+更新检查只读，不会自动下载、覆盖配置或修改数据。升级前请先备份数据目录（`MOTE_DATA_DIR`）与主题目录（`MOTE_THEMES_DIR` 或程序同级 `themes/`）；升级时替换二进制/镜像，数据库会在启动时自动迁移到 v17。
 
 ## 数据、备份与恢复
 
@@ -478,7 +483,7 @@ data/
 3. 复制 `MOTE_THEMES_DIR` 或程序同级的 `themes/`（如果使用）。
 4. Docker 用户备份 `mote-data` 卷以及单独挂载的主题目录。
 
-恢复：停止服务，将备份目录放回 `MOTE_DATA_DIR`，重新启动即可。数据库结构迁移会在启动时自动执行；从旧版本升级前仍建议先做完整备份。
+恢复：停止服务，将备份目录放回 `MOTE_DATA_DIR`，重新启动即可。数据库结构会在启动时自动迁移到 v17；从旧版本升级前请先完整备份数据目录与主题目录。
 
 ## 部署
 
@@ -519,27 +524,35 @@ data/
 ## 开发与测试
 
 ```bash
-go test ./...       # 单元与端到端测试
+go test ./...       # 单元与端到端测试（含 internal/arch 分层依赖测试）
+go test -race ./... # 竞态检测
 go vet ./...
 make build          # ./bin/mote
 make docker         # 构建镜像
 ```
 
-前端与后台没有 Node 构建步骤。后台代码在 `internal/adminui/static/`，修改后重新编译；站点外观由主题仓库或 `themes/` 中的独立主题提供，使用 `scripts/fetch-theme.sh` 可拉取官方主题到本地主题目录，在后台热切换后无需重新编译后端。新增 Go 代码后请运行 `go test ./...`；修改原生 JS 可用 `node --check` 做语法检查。
+前端与后台没有 Node 构建步骤。后台代码在 `internal/adminui/static/`，修改后重新编译；站点外观由主题仓库或 `themes/` 中的独立主题提供，使用 `scripts/fetch-theme.sh` 可拉取官方主题到本地主题目录，在后台热切换后无需重新编译后端。新增 Go 代码后请运行 `go test ./...` 与 `go test -race ./...`；修改原生 JS 可用 `node --check` 做语法检查。
 
 ## 项目结构
 
 ```text
-cmd/mote/               入口与启动参数
+cmd/mote/               唯一 composition root：入口、启动参数与依赖组装
 internal/config/        配置读写、初始化状态、管理员入口校验
 internal/store/         SQLite/MySQL 数据层、迁移与 CRUD
-internal/server/        HTTP API、模块开关、主题切换、调度器、RSS、向导与入口路由
+internal/server/        HTTP 组合根：路由、中间件、setup、公开/管理 API
+internal/server/*/      领域子包：httpx、sitecfg、redirects、probe、webhooks、monitor、media、modules、notifications、links、captcha、comments、indexnow、authn、newsletter、analytics、feed、favicon、themes、portability
+internal/lifecycle/     后台 worker 生命周期管理（独立启停与优雅退出）
+internal/model/         纯展示模型
+internal/backup/        备份包格式与恢复
+internal/autobackup/    自动备份调度
+internal/safehttp/      出站 HTTP SSRF 防护
 internal/theme/         主题发现、Zip 安装/更新校验与安全路径检查
 internal/notify/        SMTP、Bark 与通知模板渲染
 internal/i18n/          内嵌英文语言包与语言环境检测
 internal/adminui/       内嵌管理后台（零构建）
 internal/markdown/      Markdown 渲染
 internal/update/        GitHub Release 更新检查
+internal/arch/          可执行的架构分层依赖测试
 themes/                 主题目录（运行时读取，不参与编译；官方主题由脚本/镜像预置）
 api/openapi.yaml        OpenAPI 3.1 契约
 docs/                   文档与演示截图

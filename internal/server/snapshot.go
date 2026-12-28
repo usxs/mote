@@ -91,6 +91,9 @@ func (s *Server) buildSnapshot(ctx context.Context) ([]byte, error) {
 		if err != nil {
 			return nil, fmt.Errorf("读取文章列表: %w", err)
 		}
+		for i := range batch {
+			redactPublicPost(&batch[i])
+		}
 		posts = append(posts, batch...)
 		if len(batch) == 0 || meta.TotalPages <= 0 || page >= meta.TotalPages {
 			break
@@ -119,12 +122,7 @@ func (s *Server) buildSnapshot(ctx context.Context) ([]byte, error) {
 		}
 		applyDefaultCover(post, sc)
 		locked := post.Encrypted
-		if locked {
-			post.Content = ""
-			post.ContentHTML = ""
-			post.Excerpt = ""
-			post.Locked = true
-		}
+		redactPublicPost(post)
 		postDetails[listed.Slug] = snapshotDetail{
 			Data: post,
 			Meta: map[string]any{

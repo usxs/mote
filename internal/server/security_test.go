@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"sync"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -87,7 +88,7 @@ func TestTOTPEnrollmentAndMFALogin(t *testing.T) {
 	}
 
 	code, resp, _ = c.call(http.MethodPost, "/api/auth/2fa/enable", "", map[string]string{
-		"code": totpCodeAt(setup.Secret, time.Now(), 0),
+		"code": totpCodeAt(setup.Secret, time.Now(), -1),
 	})
 	if code != 200 {
 		t.Fatalf("2fa enable: %d %+v", code, resp.Error)
@@ -167,13 +168,50 @@ func TestTOTPEnrollmentAndMFALogin(t *testing.T) {
 
 	// Disable with a fresh TOTP code.
 	code, resp, _ = login.call(http.MethodPost, "/api/auth/2fa/disable", "", map[string]string{
-		"code": totpCodeAt(setup.Secret, time.Now(), 0),
+		"code": totpCodeAt(setup.Secret, time.Now(), 1),
 	})
 	if code != 200 {
 		t.Fatalf("2fa disable: %d %+v", code, resp.Error)
 	}
 	if code, resp, _ := login.call(http.MethodGet, "/api/auth/2fa", "", nil); code != 200 || !jsonContains(resp.Data, `"enabled":false`) {
 		t.Fatalf("status after disable: %d %s", code, resp.Data)
+	}
+}
+
+func TestTOTPSensitiveEndpointsAreRateLimited(t *testing.T) {
+	_, c := initializedClient(t)
+	code, resp, _ := c.call(http.MethodPost, "/api/auth/2fa/setup", "", nil)
+	if code != 200 {
+		t.Fatalf("2fa setup: %d %+v", code, resp.Error)
+	}
+	var setup struct {
+		Secret string `json:"secret"`
+	}
+	if err := json.Unmarshal(resp.Data, &setup); err != nil {
+		t.Fatalf("decode setup: %v", err)
+	}
+	valid := totpCodeAt(setup.Secret, time.Now(), 0)
+	code, resp, _ = c.call(http.MethodPost, "/api/auth/2fa/enable", "", map[string]string{"code": valid})
+	if code != 200 {
+		t.Fatalf("2fa enable: %d %+v", code, resp.Error)
+	}
+	wrong := "000000"
+	if wrong == valid {
+		wrong = "000001"
+	}
+	for i := 0; i < 10; i++ {
+		code, resp, _ = c.call(http.MethodPost, "/api/auth/2fa/disable", "", map[string]string{"code": wrong})
+		if code != http.StatusBadRequest || resp.Error == nil || resp.Error.Code != "invalid_code" {
+			t.Fatalf("attempt %d: %d %+v", i+1, code, resp.Error)
+		}
+	}
+	code, resp, _ = c.call(http.MethodPost, "/api/auth/2fa/disable", "", map[string]string{"code": valid})
+	if code != http.StatusTooManyRequests || resp.Error == nil || resp.Error.Code != "rate_limited" {
+		t.Fatalf("11th attempt should be rate limited: %d %+v", code, resp.Error)
+	}
+	code, resp, _ = c.call(http.MethodPost, "/api/auth/2fa/recovery-codes", "", map[string]string{"code": valid})
+	if code != http.StatusTooManyRequests || resp.Error == nil || resp.Error.Code != "rate_limited" {
+		t.Fatalf("recovery-codes should share limiter: %d %+v", code, resp.Error)
 	}
 }
 
@@ -233,4 +271,141 @@ func stringContains(haystack, needle string) bool {
 		}
 	}
 	return false
+}
+
+func enableTestTOTP(t *testing.T, srv *server.Server, c *client) (secret string, recoveryCodes []string) {
+	t.Helper()
+	code, resp, _ := c.call(http.MethodPost, "/api/auth/2fa/setup", "", nil)
+	if code != 200 {
+		t.Fatalf("2fa setup: %d %+v", code, resp.Error)
+	}
+	var setup struct {
+		Secret string `json:"secret"`
+	}
+	if err := json.Unmarshal(resp.Data, &setup); err != nil {
+		t.Fatalf("decode setup: %v", err)
+	}
+	code, resp, _ = c.call(http.MethodPost, "/api/auth/2fa/enable", "", map[string]string{
+		"code": totpCodeAt(setup.Secret, time.Now(), -1),
+	})
+	if code != 200 {
+		t.Fatalf("2fa enable: %d %+v", code, resp.Error)
+	}
+	var enabled struct {
+		RecoveryCodes []string `json:"recovery_codes"`
+	}
+	if err := json.Unmarshal(resp.Data, &enabled); err != nil {
+		t.Fatalf("decode enable: %v", err)
+	}
+	return setup.Secret, enabled.RecoveryCodes
+}
+
+func newMFAChallenge(t *testing.T, srv *server.Server) string {
+	t.Helper()
+	c := &client{t: t, srv: srv}
+	code, resp, _ := c.call(http.MethodPost, "/api/auth/login", "", map[string]string{
+		"username": "tester", "password": "very-secret-123",
+	})
+	if code != 200 {
+		t.Fatalf("login step1: %d %+v", code, resp.Error)
+	}
+	var step struct {
+		Challenge string `json:"challenge"`
+	}
+	if err := json.Unmarshal(resp.Data, &step); err != nil || step.Challenge == "" {
+		t.Fatalf("decode step1: %s (%v)", resp.Data, err)
+	}
+	return step.Challenge
+}
+
+func postMFA(t *testing.T, srv *server.Server, challenge, code string) int {
+	t.Helper()
+	c := &client{t: t, srv: srv}
+	status, _, _ := c.call(http.MethodPost, "/api/auth/login/mfa", "", map[string]string{
+		"challenge": challenge, "code": code,
+	})
+	return status
+}
+
+func TestMFARejectsReplayedTOTPAndRecoveryCode(t *testing.T) {
+	srv, c := initializedClient(t)
+	secret, recoveryCodes := enableTestTOTP(t, srv, c)
+	code := totpCodeAt(secret, time.Now(), 0)
+	if status := postMFA(t, srv, newMFAChallenge(t, srv), code); status != 200 {
+		t.Fatalf("first TOTP login = %d, want 200", status)
+	}
+	if status := postMFA(t, srv, newMFAChallenge(t, srv), code); status != http.StatusUnauthorized {
+		t.Fatalf("replayed TOTP login = %d, want 401", status)
+	}
+	if status := postMFA(t, srv, newMFAChallenge(t, srv), recoveryCodes[0]); status != 200 {
+		t.Fatalf("first recovery login = %d, want 200", status)
+	}
+	if status := postMFA(t, srv, newMFAChallenge(t, srv), recoveryCodes[0]); status != http.StatusUnauthorized {
+		t.Fatalf("replayed recovery login = %d, want 401", status)
+	}
+}
+
+func TestMFAConcurrentUseIsSingleUse(t *testing.T) {
+	srv, c := initializedClient(t)
+	secret, recoveryCodes := enableTestTOTP(t, srv, c)
+
+	// Two concurrent submissions of the same TOTP code against one challenge.
+	challenge := newMFAChallenge(t, srv)
+	totp := totpCodeAt(secret, time.Now(), 0)
+	var wg sync.WaitGroup
+	statuses := make([]int, 2)
+	for i := range statuses {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			statuses[i] = postMFACarrier(t, srv, challenge, totp)
+		}(i)
+	}
+	wg.Wait()
+	successes := 0
+	for _, status := range statuses {
+		if status == 200 {
+			successes++
+		}
+	}
+	if successes != 1 {
+		t.Fatalf("concurrent TOTP statuses = %v, want exactly one success", statuses)
+	}
+
+	// Four different challenges racing with the same recovery code: only one
+	// login may succeed and the code must be removed once.
+	challenges := make([]string, 4)
+	for i := range challenges {
+		challenges[i] = newMFAChallenge(t, srv)
+	}
+	statuses = make([]int, len(challenges))
+	for i := range challenges {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			statuses[i] = postMFACarrier(t, srv, challenges[i], recoveryCodes[0])
+		}(i)
+	}
+	wg.Wait()
+	successes = 0
+	for _, status := range statuses {
+		if status == 200 {
+			successes++
+		}
+	}
+	if successes != 1 {
+		t.Fatalf("concurrent recovery statuses = %v, want exactly one success", statuses)
+	}
+	if status := postMFA(t, srv, newMFAChallenge(t, srv), recoveryCodes[0]); status != http.StatusUnauthorized {
+		t.Fatalf("used recovery code login = %d, want 401", status)
+	}
+}
+
+func postMFACarrier(t *testing.T, srv *server.Server, challenge, code string) int {
+	t.Helper()
+	c := &client{t: t, srv: srv}
+	status, _, _ := c.call(http.MethodPost, "/api/auth/login/mfa", "", map[string]string{
+		"challenge": challenge, "code": code,
+	})
+	return status
 }

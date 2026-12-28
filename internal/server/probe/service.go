@@ -1,4 +1,4 @@
-package server
+package probe
 
 import (
 	"context"
@@ -7,54 +7,18 @@ import (
 	"io"
 	"math"
 	"net/http"
-	"net/url"
 	"strings"
+	"sync"
 	"time"
+
+	"github.com/usxs/mote/internal/safehttp"
+	"github.com/usxs/mote/internal/server/httpx"
+	"github.com/usxs/mote/internal/server/sitecfg"
+	"github.com/usxs/mote/internal/store"
 )
 
-// ProbeConfig points the public "探针" page at an external monitoring service.
-// The page itself is rendered by Mote; only the JSON feed is fetched here.
-type ProbeConfig struct {
-	Enabled  bool   `json:"enabled"`
-	Provider string `json:"provider"` // cf | minimal
-	Label    string `json:"label"`
-	URL      string `json:"url"`
-	PanelURL string `json:"panel_url"`
-}
-
-func (p ProbeConfig) normalized() ProbeConfig {
-	p.Provider = strings.ToLower(strings.TrimSpace(p.Provider))
-	if p.Provider != "minimal" {
-		p.Provider = "cf"
-	}
-	p.Label = strings.TrimSpace(p.Label)
-	if p.Label == "" {
-		if p.Provider == "minimal" {
-			p.Label = "极简探针"
-		} else {
-			p.Label = "CF 探针"
-		}
-	}
-	p.URL = strings.TrimRight(strings.TrimSpace(p.URL), "/")
-	p.PanelURL = strings.TrimSpace(p.PanelURL)
-	return p
-}
-
-func (p ProbeConfig) Validate() error {
-	if len([]rune(p.Label)) > 40 {
-		return fmt.Errorf("探针名称不能超过 40 个字符")
-	}
-	for name, raw := range map[string]string{"探针地址": p.URL, "监控后台地址": p.PanelURL} {
-		if raw == "" {
-			continue
-		}
-		u, err := url.Parse(raw)
-		if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
-			return fmt.Errorf("%s必须是完整的 http(s) 地址", name)
-		}
-	}
-	return nil
-}
+// ProbeConfig aliases the pure configuration type in sitecfg.
+type ProbeConfig = sitecfg.ProbeConfig
 
 type ProbePing struct {
 	Label string  `json:"label"`
@@ -113,13 +77,32 @@ type probeCacheEntry struct {
 
 // handlePublicProbe proxies the configured monitoring feed so browsers never
 // hit the (often CORS-less) probe origin directly.
-func (s *Server) handlePublicProbe(w http.ResponseWriter, r *http.Request) {
-	sc, err := s.siteSettings()
+// Deps are the narrow ports probe needs from the composition root.
+type Deps struct {
+	DB   func() *store.Store
+	Load func() (sitecfg.ProbeConfig, error)
+	Save func(context.Context, sitecfg.ProbeConfig) error
+}
+
+// Service serves the public probe feed and its admin configuration.
+type Service struct {
+	deps  Deps
+	mu    sync.Mutex
+	cache *probeCacheEntry
+}
+
+// New creates a probe service.
+func New(deps Deps) *Service { return &Service{deps: deps} }
+
+// HandlePublic proxies the configured monitoring feed so browsers never hit
+// the (often CORS-less) probe origin directly.
+func (s *Service) HandlePublic(w http.ResponseWriter, r *http.Request) {
+	sc, err := s.deps.Load()
 	if err != nil {
-		writeStoreError(w, err)
+		httpx.WriteStoreError(w, err)
 		return
 	}
-	probe := sc.Probe
+	probe := sc
 	result := probeResult{
 		Enabled:  probe.Enabled,
 		Provider: probe.Provider,
@@ -128,38 +111,38 @@ func (s *Server) handlePublicProbe(w http.ResponseWriter, r *http.Request) {
 		Servers:  []ProbeServer{},
 	}
 	if !probe.Enabled {
-		writeOK(w, result, nil)
+		httpx.WriteOK(w, result, nil)
 		return
 	}
 	if probe.URL == "" {
 		result.Error = "未配置探针地址"
-		writeOK(w, result, nil)
+		httpx.WriteOK(w, result, nil)
 		return
 	}
 
 	key := probe.Provider + "\x00" + probe.URL + "\x00" + probe.PanelURL
-	s.probeMu.Lock()
-	if s.probeCache != nil && s.probeCache.key == key && time.Since(s.probeCache.fetchedAt) < probeCacheTTL {
-		cached := s.probeCache.result
-		s.probeMu.Unlock()
-		writeOK(w, cached, nil)
+	s.mu.Lock()
+	if s.cache != nil && s.cache.key == key && time.Since(s.cache.fetchedAt) < probeCacheTTL {
+		cached := s.cache.result
+		s.mu.Unlock()
+		httpx.WriteOK(w, cached, nil)
 		return
 	}
-	s.probeMu.Unlock()
+	s.mu.Unlock()
 
 	result, err = fetchProbe(r.Context(), probe)
 	if err != nil {
-		writeFail(w, http.StatusBadGateway, "probe_unavailable", "暂时无法读取探针数据："+err.Error())
+		httpx.WriteFail(w, http.StatusBadGateway, "probe_unavailable", "暂时无法读取探针数据："+err.Error())
 		return
 	}
-	s.probeMu.Lock()
-	s.probeCache = &probeCacheEntry{key: key, fetchedAt: time.Now(), result: result}
-	s.probeMu.Unlock()
-	writeOK(w, result, nil)
+	s.mu.Lock()
+	s.cache = &probeCacheEntry{key: key, fetchedAt: time.Now(), result: result}
+	s.mu.Unlock()
+	httpx.WriteOK(w, result, nil)
 }
 
 func fetchProbe(ctx context.Context, probe ProbeConfig) (probeResult, error) {
-	probe = probe.normalized()
+	probe = probe.Normalized()
 	endpoint := probe.URL
 	if probe.Provider == "minimal" {
 		endpoint += "/api/nodes"
@@ -174,7 +157,14 @@ func fetchProbe(ctx context.Context, probe ProbeConfig) (probeResult, error) {
 	}
 	req.Header.Set("User-Agent", "Mote-Probe/1.0")
 	req.Header.Set("Accept", "application/json")
-	client := &http.Client{Timeout: probeTimeout}
+	client := safehttp.NewClient(safehttp.Options{
+		AllowHTTP:     true,
+		AllowPrivate:  true,
+		AllowLoopback: true,
+		Timeout:       probeTimeout,
+		MaxRedirects:  3,
+		MaxBytes:      probeMaxBytes + 1,
+	})
 	response, err := client.Do(req)
 	if err != nil {
 		if ctx.Err() != nil {
@@ -387,4 +377,45 @@ func firstNonEmpty(values ...string) string {
 		}
 	}
 	return ""
+}
+
+// HandleAdminSettings reads or updates the probe section of site settings.
+func (s *Service) HandleAdminSettings(w http.ResponseWriter, r *http.Request) {
+	var st *store.Store
+	if s.deps.DB != nil {
+		st = s.deps.DB()
+	}
+	if httpx.RequireStore(w, st) == nil {
+		return
+	}
+	switch r.Method {
+	case http.MethodGet:
+		sc, err := s.deps.Load()
+		if err != nil {
+			httpx.WriteStoreError(w, err)
+			return
+		}
+		httpx.WriteOK(w, sc, nil)
+	case http.MethodPut:
+		var req ProbeConfig
+		if !httpx.DecodeJSON(w, r, &req, 16<<10) {
+			return
+		}
+		req = req.Normalized()
+		if err := req.Validate(); err != nil {
+			httpx.BadRequest(w, err.Error())
+			return
+		}
+		if err := s.deps.Save(r.Context(), req); err != nil {
+			httpx.WriteStoreError(w, err)
+			return
+		}
+		s.mu.Lock()
+		s.cache = nil
+		s.mu.Unlock()
+		httpx.WriteOK(w, req, nil)
+	default:
+		w.Header().Set("Allow", "GET, PUT")
+		httpx.WriteFail(w, http.StatusMethodNotAllowed, "method_not_allowed", "方法不允许")
+	}
 }

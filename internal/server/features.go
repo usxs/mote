@@ -161,36 +161,6 @@ func (s *Server) handleAdminRestoreRevision(w http.ResponseWriter, r *http.Reque
 	}
 }
 
-// ---------------- Media ALT ----------------
-
-func (s *Server) handleAdminUpdateMediaAlt(w http.ResponseWriter, r *http.Request) {
-	st := s.requireStore(w)
-	if st == nil {
-		return
-	}
-	id, ok := pathID(r, "id")
-	if !ok {
-		s.badRequest(w, "媒体 ID 无效")
-		return
-	}
-	var in struct {
-		Alt string `json:"alt"`
-	}
-	if !decodeJSON(w, r, &in, 16<<10) {
-		return
-	}
-	if len([]rune(strings.TrimSpace(in.Alt))) > 200 {
-		writeFail(w, http.StatusBadRequest, "alt_too_long", "替代文本不能超过 200 个字符")
-		return
-	}
-	item, err := st.UpdateMediaAlt(r.Context(), id, in.Alt)
-	if err != nil {
-		writeStoreError(w, err)
-		return
-	}
-	writeOK(w, item, nil)
-}
-
 // ---------------- Link checks ----------------
 
 var (
@@ -454,29 +424,6 @@ func (s *Server) handleAdminRunLinkChecks(w http.ResponseWriter, r *http.Request
 	writeOK(w, items, map[string]any{"total": len(items), "broken": broken})
 }
 
-func (s *Server) startLinkCheckWorker() {
-	if s.st == nil {
-		return
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	s.linkCheckCancel = cancel
-	s.linkCheckWG.Add(1)
-	go func() {
-		defer s.linkCheckWG.Done()
-		timer := time.NewTimer(20 * time.Second)
-		defer timer.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-timer.C:
-				s.maybeRunScheduledLinkCheck(ctx)
-				timer.Reset(time.Minute)
-			}
-		}
-	}()
-}
-
 func (s *Server) maybeRunScheduledLinkCheck(ctx context.Context) {
 	st := s.db()
 	if st == nil {
@@ -497,12 +444,4 @@ func (s *Server) maybeRunScheduledLinkCheck(ctx context.Context) {
 	runCtx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
 	_, _ = s.runLinkCheck(runCtx)
-}
-
-func (s *Server) stopLinkCheckWorker() {
-	if s.linkCheckCancel != nil {
-		s.linkCheckCancel()
-		s.linkCheckCancel = nil
-	}
-	s.linkCheckWG.Wait()
 }

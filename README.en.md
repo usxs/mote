@@ -21,9 +21,9 @@
 
 > A lightweight self-hosted site for a serious blog, everyday moments and useful links.
 
-Mote is a single-binary content system with a build-free frontend. The backend is written in Go, uses SQLite by default (MySQL optional), and renders Markdown on the server. The admin console and public frontend are plain HTML/CSS/JS, served by the same process on the same origin.
+Mote is a build-free content system served by a single Go backend binary: SQLite by default (MySQL optional), Markdown rendered on the server, and a plain HTML/CSS/JS admin console and public themes served by the same process on the same origin. Frontend themes live in an external theme directory and load at runtime.
 
-It is for people who want to keep writing for years without maintaining a frontend toolchain: download one file or start one container, finish the web wizard, and start writing.
+It is for people who want to keep writing for years without maintaining a frontend toolchain: start a container, run the one-command installer, or download the backend binary and install a theme, finish the web wizard, and start writing.
 
 <p align="center"><a href="README.md">中文 README</a> · <a href="https://www.mote.blog/docs/">Documentation</a> · <a href="api/openapi.yaml">API contract</a> · <a href="https://github.com/usxs/mote/releases">Releases</a></p>
 
@@ -73,7 +73,7 @@ It is for people who want to keep writing for years without maintaining a fronte
 ### Modules, themes and links
 
 - **Built-in module switches**: links, probe, site monitoring and analytics are on by default and can be disabled individually in **Admin → System → Modules**. Disabling hides the sidebar and public navigation entries, and the related pages and APIs return 404. The monitoring scheduler cancels in-flight checks and waits for them to finish, then resumes automatically when re-enabled, so nothing is left running in the background.
-- **Swappable themes**: the public frontend is no longer embedded in the backend repository; the official default theme **Mote Folio** lives in its own repository ([usxs/mote-theme-folio](https://github.com/usxs/mote-theme-folio)) so frontend releases do not require a backend upgrade. Themes in `themes/<theme-id>/` are discovered automatically. **System → Themes** supports live switching, `.zip` install/update, one-click updates for official themes that declare a GitHub repository, deleting non-active themes and configuring the active theme's settings on one page, with no restart. At least one theme must stay enabled; site-level settings such as pagination, default cover and footer remain under site settings.
+- **Swappable themes**: public themes live in an external themes directory. The official theme **Mote Folio** is maintained in its own repository ([usxs/mote-theme-folio](https://github.com/usxs/mote-theme-folio)), so frontend releases do not require a backend upgrade. Docker images, the one-command installer and offline packages include the latest `folio.zip`; bare-binary deployments need to install a theme separately. Themes in `themes/<theme-id>/` are discovered automatically. **System → Themes** supports live switching, `.zip` install/update, one-click updates for official themes that declare a GitHub repository, deleting non-active themes and configuring the active theme's settings on one page, with no restart. At least one theme must stay enabled; when no usable theme exists, public pages return 503 while the admin stays available to upload or activate one. Site-level settings such as pagination, default cover and footer remain under site settings.
 - **Link directory**: the public `/links` page lists approved links and provides an application form with captcha, rate limiting and a honeypot. The admin can filter by status, approve, reject, edit, reorder and add links. Public APIs only return approved entries and never expose the owner's email.
 - **Avatar fallback**: when a link icon is empty or fails to load, Mote shows a themed letter avatar that supports Chinese, English and emoji.
 
@@ -93,6 +93,7 @@ It is for people who want to keep writing for years without maintaining a fronte
 - Update checks only use formal GitHub **Releases**; release, prerelease and development builds are distinguished, and git commits or development builds are never mistaken for a newer version. Release notes are rendered as safe Markdown in the admin and adapt to light and dark themes.
 - **Unified notification templates**: **Settings → Notifications → Notification templates** edits the email subject, HTML body and Bark title/body/group/icon/sound for five scenes: link approved, link rejected, new comment, comment approved and comment reply. Built-in branded responsive email layouts support placeholders, live preview and one-click reset.
 - **Chinese/English interface**: the public site, admin console and setup wizard switch between Chinese and English immediately. During setup Mote reads the browser `Accept-Language` first and falls back to server `LANG` / `LC_ALL` to choose the wizard and default site language. The English language pack is embedded in the binary and needs no external CDN or translation service.
+- **Architecture and security**: the backend is split into domain subpackages enforced by dependency tests in `internal/arch`; v1.1.0 improves home and list query performance and fixes the findings of a full security audit. See [CHANGELOG](CHANGELOG.md).
 
 ## Screenshots
 
@@ -116,9 +117,9 @@ It is for people who want to keep writing for years without maintaining a fronte
 
 | Layer | Implementation |
 | --- | --- |
-| Backend | Go 1.27+, standard `net/http`, one binary |
+| Backend | Go 1.27+, standard `net/http`, single backend binary + external theme directory |
 | Database | SQLite (`modernc.org/sqlite`, default, CGO-free) or MySQL |
-| Frontend | Plain HTML / CSS / JavaScript; no framework, build step or CDN |
+| Frontend | Plain HTML / CSS / JavaScript, themes loaded at runtime from the theme directory; no framework, build step or CDN |
 | Admin | Embedded static SPA, packaged with `go:embed` |
 | Markdown | `goldmark` |
 | Media | `golang.org/x/image` + `gen2brain/vpx` for WebP variants |
@@ -177,19 +178,22 @@ The installer seeds the latest official theme `folio.zip` into the theme directo
 
 ### Binary
 
-Download a build from [Releases](https://github.com/usxs/mote/releases):
+Download the backend binary for your platform and the official theme package `folio.zip` from [Releases](https://github.com/usxs/mote/releases) (or run `bash scripts/fetch-theme.sh --dest themes` to fetch and extract it automatically):
 
 ```bash
 chmod +x mote-linux-amd64
+mkdir -p themes/folio
+unzip -q folio.zip -d themes/folio
 MOTE_DATA_DIR=./data ./mote-linux-amd64
 ```
 
-Windows users run the matching `.exe`. The default listen address is `:8787`. You can also run a downloaded binary directly without the installer.
+Windows users run the matching `.exe`. The default listen address is `:8787`, and the first visit redirects to `/setup`. The backend no longer embeds a default theme, so bare-binary deployments must install one: extract it to `themes/folio/` next to the binary, or point `MOTE_THEMES_DIR` at another theme directory. Without a usable theme, public pages return 503 while the admin stays available to upload and switch themes.
 
 ### From source
 
 ```bash
 CGO_ENABLED=0 go build -trimpath -o mote ./cmd/mote
+bash scripts/fetch-theme.sh --dest themes
 MOTE_DATA_DIR=./data ./mote
 ```
 
@@ -197,10 +201,11 @@ Or:
 
 ```bash
 make build        # ./bin/mote, version from git describe
+bash scripts/fetch-theme.sh --dest themes
 make run          # development run with ./data
 ```
 
-Go 1.27+ is required. The frontend and admin are plain static assets; Node.js, npm and bundlers are not needed.
+Go 1.27+ is required. The frontend and admin are plain static assets; Node.js, npm and bundlers are not needed. Frontend themes are loaded at runtime from `themes/`.
 
 ## Native iOS app
 
@@ -425,7 +430,7 @@ Default emails use table/container layouts, inline CSS, the site logo/name, a cl
 
 - **Settings → General → Preferred language** offers Simplified Chinese and English. Saving applies immediately without a refresh or restart.
 - The public site and admin share the site language. Switching updates `<html lang>`, navigation, buttons, hints, the notification template editor and the version panel.
-- The English language pack is embedded in the single binary and served from `/api/v1/i18n/en` with long-lived caching. User content such as posts, pages, comments and links is never machine-translated.
+- The English language pack is embedded in the backend binary and served from `/api/v1/i18n/en` with long-lived caching. User content such as posts, pages, comments and links is never machine-translated.
 - The setup wizard detects the language automatically: browser `Accept-Language` first, then server `LANG`, `LC_ALL` or `LC_MESSAGES`. Chinese environments default to Chinese and everything else defaults to English; the wizard header still offers a manual switch.
 
 ## Versions and updates
@@ -443,7 +448,7 @@ The admin **Version & updates** panel shows:
 
 Comparison uses the semantic-version core. A development build such as `0.4.6-29-gf9b962b` is not treated as older than `0.4.6`. GitHub API failures, timeouts, rate limits, draft/prerelease releases and invalid tags never produce a false update notice.
 
-The check is read-only. It never downloads, overwrites configuration or changes data. Upgrade by replacing the binary/image and keeping the whole data directory.
+The check is read-only. It never downloads, overwrites configuration or changes data. Before upgrading, back up the data directory (`MOTE_DATA_DIR`) and the theme directory (`MOTE_THEMES_DIR` or `themes/` next to the binary); replace the binary/image and the database migrates automatically to v17 on startup.
 
 ## Data and backups
 
@@ -478,7 +483,7 @@ To back up manually:
 3. Copy `MOTE_THEMES_DIR` or the `themes/` directory next to the binary when used.
 4. Docker users should back up the `mote-data` volume and any separately mounted theme directory.
 
-To restore, stop the service, put the backup back at `MOTE_DATA_DIR`, and start Mote. Schema migrations run automatically; a full backup before upgrading is still recommended.
+To restore, stop the service, put the backup back at `MOTE_DATA_DIR`, and start Mote. The schema migrates automatically to v17 on startup; back up both the data directory and the theme directory before upgrading.
 
 ## Deployment
 
@@ -519,27 +524,35 @@ If tests, builds or notes are missing, no release is published. Confirm the tag 
 ## Development
 
 ```bash
-go test ./...       # unit and end-to-end tests
+go test ./...       # unit and end-to-end tests (including internal/arch layering tests)
+go test -race ./... # race detector
 go vet ./...
 make build          # ./bin/mote
 make docker         # build the image
 ```
 
-The frontend and admin have no Node build step. The admin lives in `internal/adminui/static/`; rebuild the binary after changing it. Site appearance comes from the standalone theme repository or themes in `themes/`; use `scripts/fetch-theme.sh` to fetch the official theme locally and hot-switch it in the admin without rebuilding the backend. Run `go test ./...` after Go changes and `node --check` for native JS changes.
+The frontend and admin have no Node build step. The admin lives in `internal/adminui/static/`; rebuild the binary after changing it. Site appearance comes from the standalone theme repository or themes in `themes/`; use `scripts/fetch-theme.sh` to fetch the official theme locally and hot-switch it in the admin without rebuilding the backend. Run `go test ./...` and `go test -race ./...` after Go changes, and `node --check` for native JS changes.
 
 ## Repository layout
 
 ```text
-cmd/mote/               entrypoint and flags
+cmd/mote/               sole composition root: entrypoint, flags and wiring
 internal/config/        config, setup state, admin-entry validation
 internal/store/         SQLite/MySQL data layer, migrations, CRUD
-internal/server/        HTTP API, module switches, themes, scheduler, RSS, setup and routing
+internal/server/        HTTP composition root: routing, middleware, setup, public/admin APIs
+internal/server/*/      domain subpackages: httpx, sitecfg, redirects, probe, webhooks, monitor, media, modules, notifications, links, captcha, comments, indexnow, authn, newsletter, analytics, feed, favicon, themes, portability
+internal/lifecycle/     background worker lifecycle management (independent start/stop, graceful exit)
+internal/model/         presentation-only models
+internal/backup/        backup package format and restore
+internal/autobackup/    automatic backup scheduler
+internal/safehttp/      outbound HTTP SSRF protection
 internal/theme/         theme discovery, Zip install/update validation and safe paths
 internal/notify/        SMTP, Bark and notification template rendering
 internal/i18n/          embedded English language pack and language detection
 internal/adminui/       embedded build-free admin console
 internal/markdown/      Markdown renderer
 internal/update/        GitHub Release checker
+internal/arch/          executable architecture layering tests
 themes/                 theme directory (read at runtime, not compiled; seeded by scripts/image)
 api/openapi.yaml        OpenAPI 3.1 contract
 docs/                   documentation and demo screenshots

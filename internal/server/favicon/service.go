@@ -1,4 +1,9 @@
-package server
+// Package favicon owns the site icon endpoints (/favicon.ico, /favicon.png and
+// /apple-touch-icon.png), including source resolution, image cropping, format
+// conversion and the in-memory icon cache. It is an isolated leaf package that
+// depends only on the standard library, mediapath and image codecs; the server
+// injects narrow port callbacks for settings, theme assets and uploads.
+package favicon
 
 import (
 	"bytes"
@@ -10,7 +15,9 @@ import (
 	"fmt"
 	"image"
 	"image/color"
-	"image/draw"
+	stdDraw "image/draw"
+	_ "image/gif"
+	_ "image/jpeg"
 	"image/png"
 	"io"
 	"io/fs"
@@ -21,9 +28,13 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
+	_ "github.com/gen2brain/vpx/webp"
 	"github.com/usxs/mote/internal/mediapath"
+	"github.com/usxs/mote/internal/safehttp"
+	xdraw "golang.org/x/image/draw"
 )
 
 const (
@@ -33,10 +44,61 @@ const (
 	faviconSourceLimit  = 8 << 20
 	faviconMaxPixels    = 40_000_000
 	faviconRemoteTTL    = 6 * time.Hour
+	faviconFailureTTL   = 30 * time.Second
 	faviconHTTPTimeout  = 6 * time.Second
 	defaultFaviconKey   = "default"
 	faviconCacheSoftCap = 16
 )
+
+// Deps are the narrow ports the favicon service needs from the composition
+// root. Every callback is resolved lazily per request and may be nil.
+type Deps struct {
+	// Favicon returns the currently configured favicon URL (trimmed by the
+	// service). When nil, DefaultFavicon is used.
+	Favicon func() string
+	// DefaultFavicon is the settings fallback (defaultSiteConfig().Favicon)
+	// used when Favicon is nil.
+	DefaultFavicon string
+	// FrontendRoot returns the active theme filesystem for embedded assets.
+	FrontendRoot func() fs.FS
+	// UploadsDir returns the current media uploads directory.
+	UploadsDir func() string
+}
+
+// Service owns the favicon cache state and handles icon requests.
+type Service struct {
+	deps Deps
+
+	mu       sync.Mutex
+	favicons map[string]*faviconEntry
+	failures map[string]time.Time
+}
+
+// New creates a favicon service with the given ports.
+func New(deps Deps) *Service {
+	return &Service{deps: deps, favicons: make(map[string]*faviconEntry), failures: make(map[string]time.Time)}
+}
+
+func (s *Service) faviconSetting() string {
+	if s.deps.Favicon != nil {
+		return s.deps.Favicon()
+	}
+	return s.deps.DefaultFavicon
+}
+
+func (s *Service) uploadsDir() string {
+	if s.deps.UploadsDir == nil {
+		return ""
+	}
+	return s.deps.UploadsDir()
+}
+
+func (s *Service) frontendRoot() fs.FS {
+	if s.deps.FrontendRoot == nil {
+		return nil
+	}
+	return s.deps.FrontendRoot()
+}
 
 type faviconSourceKind int
 
@@ -63,9 +125,18 @@ type faviconEntry struct {
 	fetchedAt time.Time
 }
 
-var faviconHTTPClient = &http.Client{Timeout: faviconHTTPTimeout}
+var faviconHTTPClient = safehttp.NewClient(safehttp.Options{
+	AllowHTTP:     true,
+	AllowPrivate:  true,
+	AllowLoopback: true,
+	Timeout:       faviconHTTPTimeout,
+	MaxRedirects:  3,
+	MaxBytes:      faviconSourceLimit + 1,
+})
 
-func (s *Server) handleFavicon(w http.ResponseWriter, r *http.Request) {
+// HandleFavicon serves the favicon routes with exact content types, ETag and
+// cache headers. Unknown paths return 404.
+func (s *Service) HandleFavicon(w http.ResponseWriter, r *http.Request) {
 	var (
 		body  []byte
 		ctype string
@@ -82,11 +153,7 @@ func (s *Server) handleFavicon(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	sc, err := s.siteSettings()
-	if err != nil {
-		sc = defaultSiteConfig()
-	}
-	entry := s.faviconEntryFor(r.Context(), sc.Favicon)
+	entry := s.faviconEntryFor(r.Context(), s.faviconSetting())
 	if entry == nil {
 		http.Error(w, "icon unavailable", http.StatusInternalServerError)
 		return
@@ -127,17 +194,24 @@ func etagMatches(header, etag string) bool {
 	return false
 }
 
-func (s *Server) faviconEntryFor(ctx context.Context, raw string) *faviconEntry {
+func (s *Service) faviconEntryFor(ctx context.Context, raw string) *faviconEntry {
 	src := s.faviconSourceFor(raw)
 	now := time.Now()
-	s.faviconMu.Lock()
+	s.mu.Lock()
 	var existing *faviconEntry
 	if s.favicons != nil {
 		existing = s.favicons[src.key]
 	}
-	s.faviconMu.Unlock()
+	failedAt := s.failures[src.key]
+	s.mu.Unlock()
 	if existing != nil && (src.kind != faviconSourceRemote || now.Sub(existing.fetchedAt) < faviconRemoteTTL) {
 		return existing
+	}
+	if !failedAt.IsZero() && now.Sub(failedAt) < faviconFailureTTL {
+		if existing != nil {
+			return existing
+		}
+		return s.defaultFaviconEntry(now)
 	}
 
 	img, err := s.readFaviconSource(ctx, src)
@@ -146,25 +220,34 @@ func (s *Server) faviconEntryFor(ctx context.Context, raw string) *faviconEntry 
 		entry, err = buildFaviconEntry(img)
 		if err == nil {
 			entry.fetchedAt = now
+			s.mu.Lock()
+			delete(s.failures, src.key)
+			s.mu.Unlock()
 			s.storeFaviconEntry(src.key, entry)
 			return entry
 		}
 	}
+	s.mu.Lock()
+	if len(s.failures) >= faviconCacheSoftCap {
+		s.failures = make(map[string]time.Time)
+	}
+	s.failures[src.key] = now
+	s.mu.Unlock()
 	if existing != nil {
 		return existing
 	}
 	return s.defaultFaviconEntry(now)
 }
 
-func (s *Server) defaultFaviconEntry(now time.Time) *faviconEntry {
-	s.faviconMu.Lock()
+func (s *Service) defaultFaviconEntry(now time.Time) *faviconEntry {
+	s.mu.Lock()
 	if s.favicons != nil {
 		if existing := s.favicons[defaultFaviconKey]; existing != nil {
-			s.faviconMu.Unlock()
+			s.mu.Unlock()
 			return existing
 		}
 	}
-	s.faviconMu.Unlock()
+	s.mu.Unlock()
 
 	entry, err := buildFaviconEntry(defaultFaviconImage())
 	if err != nil {
@@ -175,9 +258,9 @@ func (s *Server) defaultFaviconEntry(now time.Time) *faviconEntry {
 	return entry
 }
 
-func (s *Server) storeFaviconEntry(key string, entry *faviconEntry) {
-	s.faviconMu.Lock()
-	defer s.faviconMu.Unlock()
+func (s *Service) storeFaviconEntry(key string, entry *faviconEntry) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if s.favicons == nil {
 		s.favicons = make(map[string]*faviconEntry)
 	}
@@ -189,7 +272,7 @@ func (s *Server) storeFaviconEntry(key string, entry *faviconEntry) {
 	s.favicons[key] = entry
 }
 
-func (s *Server) faviconSourceFor(raw string) faviconSource {
+func (s *Service) faviconSourceFor(raw string) faviconSource {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return faviconSource{kind: faviconSourceDefault, key: defaultFaviconKey}
@@ -201,7 +284,7 @@ func (s *Server) faviconSourceFor(raw string) faviconSource {
 		}
 		clean := path.Clean("/" + strings.TrimPrefix(u.Path, "/"))
 		if strings.HasPrefix(clean, "/media/") {
-			dest, ok := mediapath.Resolve(s.uploads, clean)
+			dest, ok := mediapath.Resolve(s.uploadsDir(), clean)
 			if !ok {
 				return faviconSource{kind: faviconSourceDefault, key: defaultFaviconKey}
 			}
@@ -221,7 +304,7 @@ func (s *Server) faviconSourceFor(raw string) faviconSource {
 		if rel == "" || path.Clean(rel) != rel || strings.HasPrefix(rel, ".") || strings.HasPrefix(rel, "..") {
 			return faviconSource{kind: faviconSourceDefault, key: defaultFaviconKey}
 		}
-		if root := s.activeFrontendRoot(); root != nil {
+		if root := s.frontendRoot(); root != nil {
 			if info, err := fs.Stat(root, rel); err == nil && info.Mode().IsRegular() {
 				return faviconSource{
 					kind:     faviconSourceEmbedded,
@@ -244,7 +327,7 @@ func (s *Server) faviconSourceFor(raw string) faviconSource {
 	return faviconSource{kind: faviconSourceDefault, key: defaultFaviconKey}
 }
 
-func (s *Server) readFaviconSource(ctx context.Context, src faviconSource) (image.Image, error) {
+func (s *Service) readFaviconSource(ctx context.Context, src faviconSource) (image.Image, error) {
 	switch src.kind {
 	case faviconSourceDefault:
 		return defaultFaviconImage(), nil
@@ -264,7 +347,7 @@ func (s *Server) readFaviconSource(ctx context.Context, src faviconSource) (imag
 		if src.size > faviconSourceLimit {
 			return nil, errors.New("favicon file too large")
 		}
-		root := s.activeFrontendRoot()
+		root := s.frontendRoot()
 		if root == nil {
 			return nil, errors.New("frontend assets unavailable")
 		}
@@ -351,6 +434,12 @@ func buildFaviconEntry(src image.Image) (*faviconEntry, error) {
 	}, nil
 }
 
+func resizeImage(src image.Image, width, height int) image.Image {
+	dst := image.NewRGBA(image.Rect(0, 0, width, height))
+	xdraw.CatmullRom.Scale(dst, dst.Bounds(), src, src.Bounds(), xdraw.Over, nil)
+	return dst
+}
+
 func squareCrop(src image.Image) image.Image {
 	b := src.Bounds()
 	w, h := b.Dx(), b.Dy()
@@ -363,7 +452,7 @@ func squareCrop(src image.Image) image.Image {
 	}
 	dst := image.NewRGBA(image.Rect(0, 0, side, side))
 	offset := image.Pt(b.Min.X+(w-side)/2, b.Min.Y+(h-side)/2)
-	draw.Draw(dst, dst.Bounds(), src, offset, draw.Src)
+	stdDraw.Draw(dst, dst.Bounds(), src, offset, stdDraw.Src)
 	return dst
 }
 

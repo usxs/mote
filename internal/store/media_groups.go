@@ -26,31 +26,18 @@ var (
 // default group. Media URLs and files stay flat, so no files or references in
 // posts/settings need rewriting.
 func (s *Store) migrateV10(ctx context.Context) error {
-	var statements []string
-	if s.dialect == "mysql" {
-		statements = []string{
-			`CREATE TABLE IF NOT EXISTS media_groups (
-				id BIGINT PRIMARY KEY AUTO_INCREMENT,
-				name VARCHAR(191) NOT NULL,
-				uuid VARCHAR(64) NOT NULL UNIQUE,
-				is_default TINYINT NOT NULL DEFAULT 0,
-				created_at BIGINT NOT NULL DEFAULT 0,
-				updated_at BIGINT NOT NULL DEFAULT 0
-			) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
-		}
-	} else {
-		statements = []string{
-			`CREATE TABLE IF NOT EXISTS media_groups (
-				id INTEGER PRIMARY KEY AUTOINCREMENT,
-				name TEXT NOT NULL,
-				uuid TEXT NOT NULL UNIQUE,
-				is_default INTEGER NOT NULL DEFAULT 0,
-				created_at INTEGER NOT NULL DEFAULT 0,
-				updated_at INTEGER NOT NULL DEFAULT 0
-			)`,
-			`CREATE INDEX IF NOT EXISTS idx_media_groups_default ON media_groups (is_default)`,
-		}
-	}
+	statements := renderDDL(s.dialect, "\t\t\t\t", "\t\t\t\t", []ddlTable{{
+		name: "media_groups",
+		columns: []ddlColumn{
+			{"id INTEGER PRIMARY KEY AUTOINCREMENT", "id BIGINT PRIMARY KEY AUTO_INCREMENT"},
+			{"name TEXT NOT NULL", "name VARCHAR(191) NOT NULL"},
+			{"uuid TEXT NOT NULL UNIQUE", "uuid VARCHAR(64) NOT NULL UNIQUE"},
+			{"is_default INTEGER NOT NULL DEFAULT 0", "is_default TINYINT NOT NULL DEFAULT 0"},
+			{"created_at INTEGER NOT NULL DEFAULT 0", "created_at BIGINT NOT NULL DEFAULT 0"},
+			{"updated_at INTEGER NOT NULL DEFAULT 0", "updated_at BIGINT NOT NULL DEFAULT 0"},
+		},
+		sqliteIndexes: []string{"CREATE INDEX IF NOT EXISTS idx_media_groups_default ON media_groups (is_default)"},
+	}})
 	for _, stmt := range statements {
 		if _, err := s.db.ExecContext(ctx, stmt); err != nil {
 			return fmt.Errorf("migrate v10: %w", err)

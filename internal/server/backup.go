@@ -8,8 +8,23 @@ import (
 	"time"
 
 	"github.com/usxs/mote/internal/backup"
+	"github.com/usxs/mote/internal/config"
 	"github.com/usxs/mote/internal/version"
 )
+
+// backupEnv adapts server configuration to the backup package's plain-value
+// environment so backup does not import config.
+func backupEnv(cfg config.Config) backup.Env {
+	return backup.Env{
+		DataDir:    cfg.DataDir,
+		UploadsDir: cfg.UploadsDir(),
+		SQLiteFile: cfg.SQLiteFile(),
+		Database: backup.Database{
+			Driver: cfg.Database.Driver,
+			DSN:    cfg.Database.DSN,
+		},
+	}
+}
 
 // handleAdminBackup streams a zip containing the database and uploads.
 func (s *Server) handleAdminBackup(w http.ResponseWriter, r *http.Request) {
@@ -35,7 +50,7 @@ func (s *Server) handleAdminBackup(w http.ResponseWriter, r *http.Request) {
 		_ = tmp.Close()
 		_ = os.Remove(tmpName)
 	}()
-	info, err := backup.Create(r.Context(), &cfg, st.DB(), version.Version, tmp)
+	info, err := backup.Create(r.Context(), backupEnv(cfg), st.DB(), version.Version, tmp)
 	if err != nil {
 		writeFail(w, http.StatusInternalServerError, "backup_failed", "生成备份失败: "+err.Error())
 		return

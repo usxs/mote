@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/usxs/mote/internal/markdown"
 	"github.com/usxs/mote/internal/mediapath"
 	"github.com/usxs/mote/internal/textutil"
 )
@@ -156,7 +155,7 @@ func (s *Store) CreateMoment(ctx context.Context, in MomentInput) (*Moment, erro
 	res, err := s.db.ExecContext(ctx, `
 		INSERT INTO moments (content, content_html, images, status, pinned, hidden, created_at, updated_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		strings.TrimSpace(in.Content), markdown.Render(in.Content), string(images), status, in.Pinned, in.Hidden, now, now)
+		strings.TrimSpace(in.Content), s.render(in.Content), string(images), status, in.Pinned, in.Hidden, now, now)
 	if err != nil {
 		return nil, err
 	}
@@ -178,7 +177,7 @@ func (s *Store) UpdateMoment(ctx context.Context, id int64, in MomentInput) (*Mo
 	images, _ := json.Marshal(normalizeImages(in.Images))
 	_, err = s.db.ExecContext(ctx, `
 		UPDATE moments SET content = ?, content_html = ?, images = ?, status = ?, pinned = ?, hidden = ?, updated_at = ? WHERE id = ?`,
-		strings.TrimSpace(in.Content), markdown.Render(in.Content), string(images), status, in.Pinned, in.Hidden, time.Now().Unix(), id)
+		strings.TrimSpace(in.Content), s.render(in.Content), string(images), status, in.Pinned, in.Hidden, time.Now().Unix(), id)
 	if err != nil {
 		return nil, err
 	}
@@ -259,7 +258,7 @@ func (s *Store) CreatePage(ctx context.Context, in PageInput) (*Page, error) {
 	res, err := s.db.ExecContext(ctx, `
 		INSERT INTO pages (slug, title, content, content_html, status, pinned, hidden, created_at, updated_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		slug, strings.TrimSpace(in.Title), in.Content, markdown.Render(in.Content), status, in.Pinned, in.Hidden, now, now)
+		slug, strings.TrimSpace(in.Title), in.Content, s.render(in.Content), status, in.Pinned, in.Hidden, now, now)
 	if err != nil {
 		return nil, err
 	}
@@ -287,7 +286,10 @@ func (s *Store) UpdatePage(ctx context.Context, id int64, in PageInput) (*Page, 
 	if err != nil {
 		return nil, err
 	}
-	status := normalizeStatus(in.Status, "draft", "published")
+	status := current.Status
+	if strings.TrimSpace(in.Status) != "" {
+		status = normalizeStatus(in.Status, "draft", "published")
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
@@ -295,7 +297,7 @@ func (s *Store) UpdatePage(ctx context.Context, id int64, in PageInput) (*Page, 
 	defer func() { _ = tx.Rollback() }()
 	_, err = tx.ExecContext(ctx, `
 		UPDATE pages SET slug = ?, title = ?, content = ?, content_html = ?, status = ?, pinned = ?, hidden = ?, updated_at = ? WHERE id = ?`,
-		slug, strings.TrimSpace(in.Title), in.Content, markdown.Render(in.Content), status, in.Pinned, in.Hidden, time.Now().Unix(), id)
+		slug, strings.TrimSpace(in.Title), in.Content, s.render(in.Content), status, in.Pinned, in.Hidden, time.Now().Unix(), id)
 	if err != nil {
 		return nil, err
 	}
@@ -513,9 +515,13 @@ func (s *Store) UpdateCommentStatus(ctx context.Context, id int64, status string
 	if err != nil {
 		return err
 	}
-	n, _ := res.RowsAffected()
-	if n == 0 {
-		return ErrNotFound
+	if n, _ := res.RowsAffected(); n == 0 {
+		var one int
+		err := s.db.QueryRowContext(ctx, `SELECT 1 FROM comments WHERE id = ?`, id).Scan(&one)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+		return err
 	}
 	return nil
 }

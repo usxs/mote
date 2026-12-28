@@ -26,20 +26,22 @@ const (
 // Config is the persistent notification configuration. Password and
 // BarkDeviceKey are secrets and are never returned by the admin API.
 type Config struct {
-	Enabled       bool   `json:"enabled"`
-	SMTPHost      string `json:"smtp_host"`
-	SMTPPort      int    `json:"smtp_port"`
-	SMTPUsername  string `json:"smtp_username"`
-	SMTPPassword  string `json:"smtp_password,omitempty"`
-	SMTPFrom      string `json:"smtp_from"`
-	SMTPTLS       string `json:"smtp_tls"` // tls | starttls | none
-	AdminEmail    string `json:"admin_email"`
-	BarkEnabled   bool   `json:"bark_enabled"`
-	BarkServer    string `json:"bark_server"`
-	BarkDeviceKey string `json:"bark_device_key,omitempty"`
-	BarkGroup     string `json:"bark_group"`
-	PasswordSet   bool   `json:"password_set,omitempty"`
-	BarkKeySet    bool   `json:"bark_key_set,omitempty"`
+	Enabled            bool   `json:"enabled"`
+	SMTPHost           string `json:"smtp_host"`
+	SMTPPort           int    `json:"smtp_port"`
+	SMTPUsername       string `json:"smtp_username"`
+	SMTPPassword       string `json:"smtp_password,omitempty"`
+	SMTPFrom           string `json:"smtp_from"`
+	SMTPTLS            string `json:"smtp_tls"` // tls | starttls | none
+	AdminEmail         string `json:"admin_email"`
+	BarkEnabled        bool   `json:"bark_enabled"`
+	BarkServer         string `json:"bark_server"`
+	BarkDeviceKey      string `json:"bark_device_key,omitempty"`
+	BarkGroup          string `json:"bark_group"`
+	PasswordSet        bool   `json:"password_set,omitempty"`
+	BarkKeySet         bool   `json:"bark_key_set,omitempty"`
+	ClearSMTPPassword  bool   `json:"clear_smtp_password,omitempty"`
+	ClearBarkDeviceKey bool   `json:"clear_bark_device_key,omitempty"`
 }
 
 // FromSettings reads notify.* keys. The getter is Store.Setting.
@@ -149,6 +151,8 @@ func (c Config) Values() map[string]string {
 func (c Config) Public() Config {
 	c.PasswordSet = c.SMTPPassword != ""
 	c.BarkKeySet = c.BarkDeviceKey != ""
+	c.ClearSMTPPassword = false
+	c.ClearBarkDeviceKey = false
 	c.SMTPPassword = ""
 	c.BarkDeviceKey = ""
 	return c

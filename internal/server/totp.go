@@ -1,216 +1,12 @@
 package server
 
 import (
-	"crypto/hmac"
-	"crypto/rand"
-	"crypto/sha1"
-	"crypto/sha256"
-	"crypto/subtle"
-	"encoding/base32"
-	"encoding/base64"
-	"encoding/hex"
-	"encoding/json"
-	"fmt"
-	"math/big"
 	"net/http"
-	"net/url"
-	"strings"
+	"strconv"
 	"time"
-
-	qrcode "github.com/skip2/go-qrcode"
 
 	"github.com/usxs/mote/internal/store"
 )
-
-const (
-	totpPeriod      = 30 * time.Second
-	totpDigits      = 6
-	recoveryCodeLen = 10
-	recoveryCount   = 10
-)
-
-var recoveryAlphabet = []byte("ABCDEFGHJKLMNPQRSTUVWXYZ23456789")
-
-// generateTOTPSecret returns a 160-bit base32 secret without padding.
-func generateTOTPSecret() (string, error) {
-	buf := make([]byte, 20)
-	if _, err := rand.Read(buf); err != nil {
-		return "", err
-	}
-	return base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(buf), nil
-}
-
-// totpCode computes the RFC 6238 code for a counter value.
-func totpCode(secret string, counter uint64) (string, error) {
-	secret = strings.ToUpper(strings.ReplaceAll(strings.TrimSpace(secret), " ", ""))
-	key, err := base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(secret)
-	if err != nil {
-		return "", err
-	}
-	buf := make([]byte, 8)
-	for i := 7; i >= 0; i-- {
-		buf[i] = byte(counter & 0xff)
-		counter >>= 8
-	}
-	mac := hmac.New(sha1.New, key)
-	mac.Write(buf)
-	sum := mac.Sum(nil)
-	offset := sum[len(sum)-1] & 0x0f
-	value := (uint32(sum[offset])&0x7f)<<24 |
-		uint32(sum[offset+1])<<16 |
-		uint32(sum[offset+2])<<8 |
-		uint32(sum[offset+3])
-	mod := uint32(1)
-	for i := 0; i < totpDigits; i++ {
-		mod *= 10
-	}
-	return fmt.Sprintf("%0*d", totpDigits, value%mod), nil
-}
-
-// verifyTOTP accepts the current code and one period on either side to absorb
-// small clock differences between the server and the authenticator.
-func verifyTOTP(secret, code string, now time.Time) bool {
-	code = normalizeNumericCode(code)
-	if len(code) != totpDigits {
-		return false
-	}
-	counter := uint64(now.Unix() / int64(totpPeriod/time.Second))
-	for _, offset := range []int64{0, -1, 1} {
-		c := counter
-		if offset < 0 {
-			if c == 0 {
-				continue
-			}
-			c--
-		} else {
-			c += uint64(offset)
-		}
-		want, err := totpCode(secret, c)
-		if err == nil && subtle.ConstantTimeCompare([]byte(want), []byte(code)) == 1 {
-			return true
-		}
-	}
-	return false
-}
-
-func normalizeNumericCode(code string) string {
-	var b strings.Builder
-	for _, r := range code {
-		if r >= '0' && r <= '9' {
-			b.WriteRune(r)
-		}
-	}
-	return b.String()
-}
-
-// otpauthURI builds the standard provisioning URI for authenticator apps.
-func otpauthURI(issuer, account, secret string) string {
-	label := url.PathEscape(issuer) + ":" + url.PathEscape(account)
-	q := url.Values{}
-	q.Set("secret", secret)
-	q.Set("issuer", issuer)
-	q.Set("algorithm", "SHA1")
-	q.Set("digits", fmt.Sprintf("%d", totpDigits))
-	q.Set("period", fmt.Sprintf("%d", int(totpPeriod/time.Second)))
-	return "otpauth://totp/" + label + "?" + q.Encode()
-}
-
-func qrDataURL(content string, size int) string {
-	if size <= 0 {
-		size = 240
-	}
-	png, err := qrcode.Encode(content, qrcode.Medium, size)
-	if err != nil {
-		return ""
-	}
-	return "data:image/png;base64," + base64.StdEncoding.EncodeToString(png)
-}
-
-func totpQRDataURL(uri string) string {
-	return qrDataURL(uri, 240)
-}
-
-// ---------------- Recovery codes ----------------
-
-func generateRecoveryCodes() ([]string, error) {
-	out := make([]string, 0, recoveryCount)
-	for i := 0; i < recoveryCount; i++ {
-		raw := make([]byte, recoveryCodeLen)
-		for j := range raw {
-			n, err := rand.Int(rand.Reader, big.NewInt(int64(len(recoveryAlphabet))))
-			if err != nil {
-				return nil, err
-			}
-			raw[j] = recoveryAlphabet[n.Int64()]
-		}
-		code := string(raw)
-		out = append(out, code[:4]+"-"+code[4:])
-	}
-	return out, nil
-}
-
-func normalizeRecoveryCode(code string) string {
-	var b strings.Builder
-	for _, r := range strings.ToUpper(strings.TrimSpace(code)) {
-		if (r >= 'A' && r <= 'Z') || (r >= '2' && r <= '9') {
-			b.WriteRune(r)
-		}
-	}
-	return b.String()
-}
-
-func hashRecoveryCode(code string) string {
-	sum := sha256.Sum256([]byte(normalizeRecoveryCode(code)))
-	return hex.EncodeToString(sum[:])
-}
-
-func parseRecoveryHashes(raw string) []string {
-	var out []string
-	_ = json.Unmarshal([]byte(strings.TrimSpace(raw)), &out)
-	return out
-}
-
-func marshalRecoveryHashes(codes []string) string {
-	hashes := make([]string, 0, len(codes))
-	for _, code := range codes {
-		hashes = append(hashes, hashRecoveryCode(code))
-	}
-	b, _ := json.Marshal(hashes)
-	return string(b)
-}
-
-// consumeRecoveryCode verifies and removes one recovery code. It returns the
-// remaining hashes as JSON and whether the code matched.
-func consumeRecoveryCode(raw string, code string) (string, bool) {
-	hashes := parseRecoveryHashes(raw)
-	target := hashRecoveryCode(code)
-	for i, h := range hashes {
-		if subtle.ConstantTimeCompare([]byte(h), []byte(target)) == 1 {
-			hashes = append(hashes[:i], hashes[i+1:]...)
-			b, _ := json.Marshal(hashes)
-			return string(b), true
-		}
-	}
-	return raw, false
-}
-
-// verifyAdminSecondFactor accepts a TOTP code or a recovery code. When a
-// recovery code is used it is consumed and the updated hash list returned.
-func verifyAdminSecondFactor(admin *store.Admin, code string) (ok bool, usedRecovery bool, newRecovery string) {
-	code = strings.TrimSpace(code)
-	if code == "" || admin == nil {
-		return false, false, ""
-	}
-	if len(normalizeNumericCode(code)) == totpDigits && admin.TOTPSecret != "" {
-		if verifyTOTP(admin.TOTPSecret, code, time.Now()) {
-			return true, false, admin.RecoveryCodes
-		}
-	}
-	if updated, matched := consumeRecoveryCode(admin.RecoveryCodes, code); matched {
-		return true, true, updated
-	}
-	return false, false, ""
-}
 
 // ---------------- Handlers ----------------
 
@@ -323,6 +119,17 @@ func (s *Server) handleTOTPEnable(w http.ResponseWriter, r *http.Request) {
 	}, nil)
 }
 
+// allowSensitiveTOTPAttempt throttles code checks for session-authenticated
+// two-factor management so a stolen session cannot brute-force a 6-digit code.
+func (s *Server) allowSensitiveTOTPAttempt(admin *store.Admin, r *http.Request) bool {
+	if s.loginLimiter == nil || admin == nil {
+		return true
+	}
+	adminKey := "totp-admin:" + strconv.FormatInt(admin.ID, 10)
+	ipKey := "totp-ip:" + clientIP(r)
+	return s.loginLimiter.allow(adminKey) && s.loginLimiter.allow(ipKey)
+}
+
 func (s *Server) handleTOTPDisable(w http.ResponseWriter, r *http.Request) {
 	admin := s.totpAdmin(w, r)
 	if admin == nil {
@@ -330,6 +137,10 @@ func (s *Server) handleTOTPDisable(w http.ResponseWriter, r *http.Request) {
 	}
 	if !admin.TOTPEnabled {
 		writeFail(w, http.StatusBadRequest, "totp_disabled", "两步验证尚未开启")
+		return
+	}
+	if !s.allowSensitiveTOTPAttempt(admin, r) {
+		writeFail(w, http.StatusTooManyRequests, "rate_limited", "尝试次数过多，请稍后再试")
 		return
 	}
 	var req totpCodeRequest
@@ -356,6 +167,10 @@ func (s *Server) handleTOTPRecoveryCodes(w http.ResponseWriter, r *http.Request)
 	}
 	if !admin.TOTPEnabled {
 		writeFail(w, http.StatusBadRequest, "totp_disabled", "两步验证尚未开启")
+		return
+	}
+	if !s.allowSensitiveTOTPAttempt(admin, r) {
+		writeFail(w, http.StatusTooManyRequests, "rate_limited", "尝试次数过多，请稍后再试")
 		return
 	}
 	var req totpCodeRequest

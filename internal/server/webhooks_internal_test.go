@@ -23,7 +23,7 @@ import (
 
 func newWebhookWorkerTestStore(t *testing.T) *store.Store {
 	t.Helper()
-	st, err := store.Open(config.Database{Driver: "sqlite"}, t.TempDir())
+	st, err := openStore(config.Database{Driver: "sqlite"}, t.TempDir())
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}

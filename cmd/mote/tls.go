@@ -6,6 +6,8 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -161,15 +163,62 @@ func redirectPlaintextToHTTPS(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		if r.Host == "" {
-			http.Error(w, "missing Host header", http.StatusBadRequest)
+		host := strings.TrimSpace(r.Host)
+		if !safeRedirectHost(host) {
+			http.Error(w, "invalid Host header", http.StatusBadRequest)
 			return
 		}
 		target := *r.URL
 		target.Scheme = "https"
-		target.Host = r.Host
+		target.Host = host
+		// Never emit a protocol-relative or host-injected Location header.
+		target.Opaque = ""
 		http.Redirect(w, r, target.String(), http.StatusPermanentRedirect)
 	})
+}
+
+// safeRedirectHost accepts only a bare hostname/IP with an optional numeric
+// port. This prevents Host-header values containing userinfo, paths or extra
+// URLs from turning the HTTP->HTTPS redirect into an open redirect.
+func safeRedirectHost(host string) bool {
+	if host == "" || len(host) > 255 || strings.ContainsAny(host, " \t\r\n/\\@?#%") {
+		return false
+	}
+	hostPart := host
+	if h, port, err := net.SplitHostPort(host); err == nil {
+		if port == "" {
+			return false
+		}
+		if n, err := strconv.Atoi(port); err != nil || n < 1 || n > 65535 {
+			return false
+		}
+		hostPart = h
+	} else if strings.HasPrefix(host, "[") && strings.HasSuffix(host, "]") {
+		hostPart = strings.TrimSuffix(strings.TrimPrefix(host, "["), "]")
+	} else if strings.ContainsAny(host, ":[]") {
+		return false
+	}
+	if hostPart == "" {
+		return false
+	}
+	if ip := net.ParseIP(hostPart); ip != nil {
+		return true
+	}
+	hostPart = strings.TrimSuffix(hostPart, ".")
+	if hostPart == "" {
+		return false
+	}
+	for _, label := range strings.Split(hostPart, ".") {
+		if label == "" || len(label) > 63 {
+			return false
+		}
+		for _, c := range label {
+			if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_') {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func isCloudflareRequest(r *http.Request) bool {

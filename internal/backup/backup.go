@@ -32,8 +32,6 @@ import (
 
 	"github.com/go-sql-driver/mysql"
 	_ "modernc.org/sqlite"
-
-	"github.com/usxs/mote/internal/config"
 )
 
 const (
@@ -55,6 +53,22 @@ const (
 // stageMu serializes uploads so two requests cannot swap stages under each
 // other or clean up a stage that is still being assembled.
 var stageMu sync.Mutex
+
+// Database identifies the database connection used for backup and restore.
+type Database struct {
+	Driver string
+	DSN    string
+}
+
+// Env is the runtime environment needed to create or restore a backup. It
+// deliberately carries plain values instead of config.Config so this package
+// stays independent from application configuration and HTTP layers.
+type Env struct {
+	DataDir    string
+	UploadsDir string
+	SQLiteFile string
+	Database   Database
+}
 
 // Manifest is stored as manifest.json inside the archive.
 type Manifest struct {
@@ -102,8 +116,8 @@ func (c *countingWriter) Write(p []byte) (int, error) {
 	return n, err
 }
 
-func driverName(cfg *config.Config) string {
-	driver := strings.ToLower(strings.TrimSpace(cfg.Database.Driver))
+func driverName(env Env) string {
+	driver := strings.ToLower(strings.TrimSpace(env.Database.Driver))
 	if driver == "" {
 		return "sqlite"
 	}
@@ -111,9 +125,9 @@ func driverName(cfg *config.Config) string {
 }
 
 // Create writes a complete backup archive to w. The database handle must belong
-// to cfg's database and be healthy.
-func Create(ctx context.Context, cfg *config.Config, db *sql.DB, appVersion string, w io.Writer) (*Info, error) {
-	driver := driverName(cfg)
+// to env's database and be healthy.
+func Create(ctx context.Context, env Env, db *sql.DB, appVersion string, w io.Writer) (*Info, error) {
+	driver := driverName(env)
 	if driver != "sqlite" && driver != "mysql" {
 		return nil, fmt.Errorf("unsupported database driver %q", driver)
 	}
@@ -170,7 +184,7 @@ func Create(ctx context.Context, cfg *config.Config, db *sql.DB, appVersion stri
 		}
 	}
 
-	if err := appendUploads(zw, cfg.UploadsDir(), now); err != nil {
+	if err := appendUploads(ctx, zw, env.UploadsDir, now); err != nil {
 		return nil, closeWithError(err)
 	}
 	if err := zw.Close(); err != nil {
@@ -222,7 +236,22 @@ func appendFile(zw *zip.Writer, name, source string, modified time.Time) error {
 	return err
 }
 
-func appendUploads(zw *zip.Writer, root string, modified time.Time) error {
+type contextReader struct {
+	ctx context.Context
+	r   io.Reader
+}
+
+func (c contextReader) Read(p []byte) (int, error) {
+	if err := c.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return c.r.Read(p)
+}
+
+func appendUploads(ctx context.Context, zw *zip.Writer, root string, modified time.Time) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if _, err := os.Stat(root); errors.Is(err, os.ErrNotExist) {
 		return writeDirEntry(zw, "uploads/", modified)
 	} else if err != nil {
@@ -230,6 +259,9 @@ func appendUploads(zw *zip.Writer, root string, modified time.Time) error {
 	}
 	return filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
+			return err
+		}
+		if err := ctx.Err(); err != nil {
 			return err
 		}
 		if p == root {
@@ -269,7 +301,7 @@ func appendUploads(zw *zip.Writer, root string, modified time.Time) error {
 			return err
 		}
 		defer f.Close()
-		_, err = io.Copy(entry, f)
+		_, err = io.Copy(entry, contextReader{ctx: ctx, r: f})
 		return err
 	})
 }
@@ -286,17 +318,17 @@ func writeDirEntry(zw *zip.Writer, name string, modified time.Time) error {
 // Stage validates an uploaded archive and extracts it into the data directory.
 // The restore is committed only after the service restarts, so a corrupted or
 // partial upload never touches the live database.
-func Stage(ctx context.Context, cfg *config.Config, archivePath string) (*State, error) {
+func Stage(ctx context.Context, env Env, archivePath string) (*State, error) {
 	stageMu.Lock()
 	defer stageMu.Unlock()
-	driver := driverName(cfg)
+	driver := driverName(env)
 	if driver != "sqlite" && driver != "mysql" {
 		return nil, fmt.Errorf("unsupported database driver %q", driver)
 	}
-	if err := os.MkdirAll(cfg.DataDir, 0o755); err != nil {
+	if err := os.MkdirAll(env.DataDir, 0o755); err != nil {
 		return nil, err
 	}
-	tmpStage := filepath.Join(cfg.DataDir, stageName+"-upload")
+	tmpStage := filepath.Join(env.DataDir, stageName+"-upload")
 	_ = os.RemoveAll(tmpStage)
 	if err := os.MkdirAll(tmpStage, 0o700); err != nil {
 		return nil, err
@@ -320,6 +352,9 @@ func Stage(ctx context.Context, cfg *config.Config, archivePath string) (*State,
 	seen := make(map[string]bool, len(zr.File))
 	var total int64
 	for _, f := range zr.File {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		name, err := safeArchiveName(f.Name)
 		if err != nil {
 			return nil, err
@@ -363,7 +398,7 @@ func Stage(ctx context.Context, cfg *config.Config, archivePath string) (*State,
 			_ = rc.Close()
 			return nil, fmt.Errorf("压缩包解压后过大")
 		}
-		n, copyErr := io.Copy(out, io.LimitReader(rc, remaining+1))
+		n, copyErr := io.Copy(out, contextReader{ctx: ctx, r: io.LimitReader(rc, remaining+1)})
 		closeErr := out.Close()
 		_ = rc.Close()
 		if copyErr != nil {
@@ -412,7 +447,7 @@ func Stage(ctx context.Context, cfg *config.Config, archivePath string) (*State,
 	// Use a unique stage directory and switch the marker atomically. A failed
 	// upload or marker write therefore leaves a previously staged restore
 	// untouched.
-	finalStage := filepath.Join(cfg.DataDir, fmt.Sprintf("%s-%d", stageName, time.Now().UnixNano()))
+	finalStage := filepath.Join(env.DataDir, fmt.Sprintf("%s-%d", stageName, time.Now().UnixNano()))
 	if err := os.Rename(tmpStage, finalStage); err != nil {
 		return nil, err
 	}
@@ -424,12 +459,12 @@ func Stage(ctx context.Context, cfg *config.Config, archivePath string) (*State,
 		CreatedAt:  manifest.CreatedAt,
 		Stage:      filepath.Base(finalStage),
 	}
-	if err := writeMarker(cfg.DataDir, state); err != nil {
+	if err := writeMarker(env.DataDir, state); err != nil {
 		_ = os.RemoveAll(finalStage)
 		return nil, err
 	}
 	cleanup = false
-	removeStaleStages(cfg.DataDir, state.Stage)
+	removeStaleStages(env.DataDir, state.Stage)
 	return state, nil
 }
 
@@ -463,6 +498,7 @@ func validateSQLite(ctx context.Context, file string) error {
 	if err != nil {
 		return fmt.Errorf("备份中缺少 SQLite 数据库: %w", err)
 	}
+	finfo, statErr := f.Stat()
 	header := make([]byte, 16)
 	if _, err := io.ReadFull(f, header); err != nil {
 		_ = f.Close()
@@ -487,7 +523,20 @@ func validateSQLite(ctx context.Context, file string) error {
 	defer db.Close()
 	db.SetMaxOpenConns(1)
 
-	checkCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	// Large databases on slow disks can legitimately need more than 30s for
+	// quick_check; scale the budget with file size while keeping a floor/cap.
+	timeout := 30 * time.Second
+	if statErr == nil && finfo != nil {
+		mb := finfo.Size() / (1 << 20)
+		if mb > 0 {
+			if extra := time.Duration(mb) * time.Second; timeout+extra < 10*time.Minute {
+				timeout += extra
+			} else {
+				timeout = 10 * time.Minute
+			}
+		}
+	}
+	checkCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	var check string
 	if err := db.QueryRowContext(checkCtx, "PRAGMA quick_check").Scan(&check); err != nil {
@@ -512,12 +561,37 @@ func validateMySQLDump(file string) error {
 		return fmt.Errorf("备份中缺少 MySQL 数据: %w", err)
 	}
 	defer f.Close()
-	line, err := bufio.NewReader(f).ReadString('\n')
-	if err != nil && !errors.Is(err, io.EOF) {
+	scanner := bufio.NewScanner(f)
+	scanner.Buffer(make([]byte, 64<<10), 8<<20)
+	header, complete, hasAdmins, hasSettings := false, false, false, false
+	for scanner.Scan() {
+		line := scanner.Text()
+		if !header && strings.Contains(line, "Mote MySQL backup") {
+			header = true
+		}
+		if strings.Contains(line, "Mote MySQL backup complete") {
+			complete = true
+		}
+		if strings.Contains(line, "CREATE TABLE") {
+			if strings.Contains(line, "`admins`") {
+				hasAdmins = true
+			}
+			if strings.Contains(line, "`settings`") {
+				hasSettings = true
+			}
+		}
+	}
+	if err := scanner.Err(); err != nil {
 		return err
 	}
-	if !strings.Contains(line, "Mote MySQL backup") {
+	if !header {
 		return fmt.Errorf("MySQL 备份文件无效")
+	}
+	if !complete {
+		return fmt.Errorf("MySQL 备份文件不完整或被截断")
+	}
+	if !hasAdmins || !hasSettings {
+		return fmt.Errorf("MySQL 备份缺少 Mote 核心数据表")
 	}
 	return nil
 }
@@ -596,23 +670,23 @@ func removeStaleStages(dataDir, current string) {
 
 // ApplyPending replaces the live database and uploads with the staged backup.
 // It must run before the store is opened and before the HTTP server starts.
-func ApplyPending(ctx context.Context, cfg *config.Config) (*Result, error) {
-	state, err := Pending(cfg.DataDir)
+func ApplyPending(ctx context.Context, env Env) (*Result, error) {
+	state, err := Pending(env.DataDir)
 	if err != nil {
 		return nil, err
 	}
 	if state == nil {
 		return nil, nil
 	}
-	driver := driverName(cfg)
+	driver := driverName(env)
 	if state.Database != driver {
 		return nil, fmt.Errorf("待恢复备份来自 %s 数据库，当前实例使用 %s", state.Database, driver)
 	}
-	stageDir := filepath.Join(cfg.DataDir, state.Stage)
+	stageDir := filepath.Join(env.DataDir, state.Stage)
 	if info, err := os.Stat(stageDir); err != nil || !info.IsDir() {
 		return nil, fmt.Errorf("恢复暂存目录不存在，请重新上传备份")
 	}
-	preDir, err := os.MkdirTemp(cfg.DataDir, ".pre-restore-")
+	preDir, err := os.MkdirTemp(env.DataDir, ".pre-restore-")
 	if err != nil {
 		return nil, fmt.Errorf("创建恢复前备份目录失败: %w", err)
 	}
@@ -625,32 +699,73 @@ func ApplyPending(ctx context.Context, cfg *config.Config) (*Result, error) {
 
 	switch driver {
 	case "sqlite":
-		if err := applySQLite(cfg, stageDir, preDir); err != nil {
+		if err := applySQLite(env, stageDir, preDir); err != nil {
 			return nil, err
 		}
 	case "mysql":
-		if err := applyMySQL(ctx, cfg, stageDir, preDir); err != nil {
+		if err := applyMySQL(ctx, env, stageDir, preDir); err != nil {
 			return nil, err
 		}
 	}
-	if err := applyUploads(cfg, stageDir, preDir); err != nil {
-		return nil, err
+	if err := applyUploads(env, stageDir, preDir); err != nil {
+		// Keep the database consistent with the still-live uploads: if uploads
+		// cannot be switched, restore the previous database before returning.
+		var rollbackErr error
+		switch driver {
+		case "sqlite":
+			rollbackErr = restoreSQLiteFromPreDir(env, preDir)
+		case "mysql":
+			rollbackErr = restoreMySQLDump(ctx, env.Database, filepath.Join(preDir, "mysql.sql"))
+		}
+		if rollbackErr != nil {
+			return nil, fmt.Errorf("恢复上传目录失败: %w；数据库回滚也失败: %v", err, rollbackErr)
+		}
+		return nil, fmt.Errorf("恢复上传目录失败，已回滚数据库: %w", err)
 	}
-	if err := os.Remove(filepath.Join(cfg.DataDir, markerName)); err != nil {
+	if err := os.Remove(filepath.Join(env.DataDir, markerName)); err != nil {
 		return nil, fmt.Errorf("恢复完成但移除待恢复标记失败: %w", err)
 	}
 	_ = os.RemoveAll(stageDir)
 	return result, nil
 }
 
-func applySQLite(cfg *config.Config, stageDir, preDir string) error {
-	target := cfg.SQLiteFile()
+func sqliteTargetPath(env Env) (string, error) {
+	target := env.SQLiteFile
 	if !filepath.IsAbs(target) {
 		abs, err := filepath.Abs(target)
 		if err != nil {
-			return err
+			return "", err
 		}
 		target = abs
+	}
+	return target, nil
+}
+
+func restoreSQLiteFromPreDir(env Env, preDir string) error {
+	target, err := sqliteTargetPath(env)
+	if err != nil {
+		return err
+	}
+	base := filepath.Base(target)
+	for _, suffix := range []string{"", "-wal", "-shm", "-journal"} {
+		src := filepath.Join(preDir, base+suffix)
+		if _, err := os.Stat(src); err == nil {
+			if err := copyFile(src, target+suffix, 0o600); err != nil {
+				return err
+			}
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return err
+		} else {
+			_ = os.Remove(target + suffix)
+		}
+	}
+	return nil
+}
+
+func applySQLite(env Env, stageDir, preDir string) error {
+	target, err := sqliteTargetPath(env)
+	if err != nil {
+		return err
 	}
 	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 		return err
@@ -702,8 +817,8 @@ func applySQLite(cfg *config.Config, stageDir, preDir string) error {
 	return nil
 }
 
-func applyMySQL(ctx context.Context, cfg *config.Config, stageDir, preDir string) error {
-	db, err := openMySQL(cfg.Database)
+func applyMySQL(ctx context.Context, env Env, stageDir, preDir string) error {
+	db, err := openMySQL(env.Database)
 	if err != nil {
 		return err
 	}
@@ -720,12 +835,20 @@ func applyMySQL(ctx context.Context, cfg *config.Config, stageDir, preDir string
 	if closeErr := dumpFile.Close(); dumpErr == nil {
 		dumpErr = closeErr
 	}
+	originalTables, listErr := listMySQLBaseTables(ctx, db)
 	_ = db.Close()
 	if dumpErr != nil {
 		return fmt.Errorf("备份当前 MySQL 数据库失败: %w", dumpErr)
 	}
-	if err := restoreMySQLDump(ctx, cfg.Database, filepath.Join(stageDir, "db", "dump.sql")); err != nil {
-		rollbackErr := restoreMySQLDump(ctx, cfg.Database, filepath.Join(preDir, "mysql.sql"))
+	if listErr != nil {
+		return fmt.Errorf("读取当前 MySQL 表列表失败: %w", listErr)
+	}
+	if err := restoreMySQLDump(ctx, env.Database, filepath.Join(stageDir, "db", "dump.sql")); err != nil {
+		cleanupErr := dropExtraMySQLTables(ctx, env.Database, originalTables)
+		rollbackErr := restoreMySQLDump(ctx, env.Database, filepath.Join(preDir, "mysql.sql"))
+		if cleanupErr != nil {
+			return fmt.Errorf("恢复 MySQL 失败: %w；清理新增表也失败: %v", err, cleanupErr)
+		}
 		if rollbackErr != nil {
 			return fmt.Errorf("恢复 MySQL 失败: %w；回滚也失败: %v", err, rollbackErr)
 		}
@@ -734,7 +857,53 @@ func applyMySQL(ctx context.Context, cfg *config.Config, stageDir, preDir string
 	return nil
 }
 
-func applyUploads(cfg *config.Config, stageDir, preDir string) error {
+func listMySQLBaseTables(ctx context.Context, db *sql.DB) ([]string, error) {
+	rows, err := db.QueryContext(ctx, `SHOW FULL TABLES WHERE Table_type = 'BASE TABLE'`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var tables []string
+	for rows.Next() {
+		var name, tableType string
+		if err := rows.Scan(&name, &tableType); err != nil {
+			return nil, err
+		}
+		tables = append(tables, name)
+	}
+	return tables, rows.Err()
+}
+
+func dropExtraMySQLTables(ctx context.Context, cfg Database, keep []string) error {
+	db, err := openMySQL(cfg)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	current, err := listMySQLBaseTables(ctx, db)
+	if err != nil {
+		return err
+	}
+	keepSet := make(map[string]bool, len(keep))
+	for _, name := range keep {
+		keepSet[strings.ToLower(name)] = true
+	}
+	if _, err := db.ExecContext(ctx, `SET FOREIGN_KEY_CHECKS=0`); err != nil {
+		return err
+	}
+	defer db.ExecContext(context.Background(), `SET FOREIGN_KEY_CHECKS=1`)
+	for _, name := range current {
+		if keepSet[strings.ToLower(name)] {
+			continue
+		}
+		if _, err := db.ExecContext(ctx, `DROP TABLE IF EXISTS `+quoteIdent(name)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func applyUploads(env Env, stageDir, preDir string) error {
 	stageUploads := filepath.Join(stageDir, "uploads")
 	if _, err := os.Stat(stageUploads); errors.Is(err, os.ErrNotExist) {
 		// A previous attempt already moved the restored uploads into place.
@@ -742,7 +911,7 @@ func applyUploads(cfg *config.Config, stageDir, preDir string) error {
 	} else if err != nil {
 		return err
 	}
-	target := cfg.UploadsDir()
+	target := env.UploadsDir
 	oldUploads := filepath.Join(preDir, "uploads")
 	movedOld := false
 	if _, err := os.Stat(target); err == nil {
@@ -813,14 +982,14 @@ func dumpMySQL(ctx context.Context, db *sql.DB, w io.Writer) error {
 	if err := write("-- Mote MySQL backup\nSET NAMES utf8mb4;\nSET @OLD_SQL_MODE=@@SQL_MODE;\nSET SQL_MODE='';\nSET FOREIGN_KEY_CHECKS=0;\n"); err != nil {
 		return err
 	}
-	rows, err := conn.QueryContext(ctx, `SHOW TABLES`)
+	rows, err := conn.QueryContext(ctx, `SHOW FULL TABLES WHERE Table_type = 'BASE TABLE'`)
 	if err != nil {
 		return err
 	}
 	var tables []string
 	for rows.Next() {
-		var name string
-		if err := rows.Scan(&name); err != nil {
+		var name, tableType string
+		if err := rows.Scan(&name, &tableType); err != nil {
 			_ = rows.Close()
 			return err
 		}
@@ -887,7 +1056,7 @@ func dumpMySQL(ctx context.Context, db *sql.DB, w io.Writer) error {
 		}
 		_ = dataRows.Close()
 	}
-	if err := write("SET FOREIGN_KEY_CHECKS=1;\nSET SQL_MODE=@OLD_SQL_MODE;\n"); err != nil {
+	if err := write("SET FOREIGN_KEY_CHECKS=1;\nSET SQL_MODE=@OLD_SQL_MODE;\n-- Mote MySQL backup complete\n"); err != nil {
 		return err
 	}
 	return bw.Flush()
@@ -967,7 +1136,7 @@ func writeMySQLBytes(w io.Writer, b []byte) error {
 	return err
 }
 
-func openMySQL(cfg config.Database) (*sql.DB, error) {
+func openMySQL(cfg Database) (*sql.DB, error) {
 	raw := strings.TrimSpace(cfg.DSN)
 	if raw == "" {
 		return nil, fmt.Errorf("mysql dsn is empty")
@@ -995,7 +1164,7 @@ func openMySQL(cfg config.Database) (*sql.DB, error) {
 	return db, nil
 }
 
-func restoreMySQLDump(ctx context.Context, cfg config.Database, file string) error {
+func restoreMySQLDump(ctx context.Context, cfg Database, file string) error {
 	f, err := os.Open(file)
 	if err != nil {
 		return err

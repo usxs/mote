@@ -218,37 +218,3 @@ func (s *Server) purgeExpiredRecycle(ctx context.Context) int64 {
 	}
 	return n
 }
-
-func (s *Server) startRecycleCleanup() {
-	s.stopRecycleCleanup()
-	ctx, cancel := context.WithCancel(context.Background())
-	s.recycleCleanupMu.Lock()
-	s.recycleCleanupCancel = cancel
-	s.recycleCleanupMu.Unlock()
-	s.recycleCleanupWG.Add(1)
-	go func() {
-		defer s.recycleCleanupWG.Done()
-		s.purgeExpiredRecycle(ctx)
-		ticker := time.NewTicker(time.Hour)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-				s.purgeExpiredRecycle(ctx)
-			}
-		}
-	}()
-}
-
-func (s *Server) stopRecycleCleanup() {
-	s.recycleCleanupMu.Lock()
-	cancel := s.recycleCleanupCancel
-	s.recycleCleanupCancel = nil
-	s.recycleCleanupMu.Unlock()
-	if cancel != nil {
-		cancel()
-		s.recycleCleanupWG.Wait()
-	}
-}

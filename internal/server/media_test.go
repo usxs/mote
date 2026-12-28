@@ -17,7 +17,6 @@ import (
 
 	"github.com/usxs/mote/internal/config"
 	"github.com/usxs/mote/internal/mediapath"
-	"github.com/usxs/mote/internal/store"
 )
 
 func TestProcessMediaUploadBuildsResponsiveWebP(t *testing.T) {
@@ -65,7 +64,7 @@ func TestProcessMediaUploadBuildsResponsiveWebP(t *testing.T) {
 
 func TestHandleAdminUploadMediaConvertsAndStores(t *testing.T) {
 	dataDir := t.TempDir()
-	st, err := store.Open(config.Database{Driver: "sqlite"}, dataDir)
+	st, err := openStore(config.Database{Driver: "sqlite"}, dataDir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,6 +146,57 @@ func TestProcessMediaUploadKeepsAnimatedGIF(t *testing.T) {
 	}
 	if _, err := os.Stat(dest); err != nil {
 		t.Fatalf("gif file: %v", err)
+	}
+}
+
+func TestProcessMediaUploadValidatesAVIF(t *testing.T) {
+	dir := t.TempDir()
+	s := &Server{uploads: dir}
+	bad := []byte("<html><script>alert(1)</script></html>")
+	if _, err := s.processMediaUpload(bytes.NewReader(bad), "evil.avif", "image/avif", ".avif"); err == nil {
+		t.Fatal("spoofed AVIF bytes must be rejected")
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
+		t.Fatalf("rejected upload left files behind: %v", entries)
+	}
+	valid := []byte{0, 0, 0, 16, 'f', 't', 'y', 'p', 'a', 'v', 'i', 'f', 0, 0, 0, 0}
+	media, err := s.processMediaUpload(bytes.NewReader(valid), "ok.avif", "image/avif", ".avif")
+	if err != nil {
+		t.Fatalf("valid AVIF header: %v", err)
+	}
+	if media.MIME != "image/avif" || !strings.HasSuffix(media.Path, ".avif") {
+		t.Fatalf("media = %#v", media)
+	}
+}
+
+func TestHandleMediaSetsNoSniffAndWhitelistedType(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "evil.html"), []byte("<script>alert(1)</script>"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "pic.png"), []byte("\x89PNG\r\n\x1a\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{uploads: dir}
+	for _, tc := range []struct {
+		path string
+		want string
+	}{
+		{"/media/evil.html", "application/octet-stream"},
+		{"/media/pic.png", "image/png"},
+	} {
+		req := httptest.NewRequest(http.MethodGet, tc.path, nil)
+		rec := httptest.NewRecorder()
+		s.handleMedia(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s status = %d", tc.path, rec.Code)
+		}
+		if got := rec.Header().Get("Content-Type"); got != tc.want {
+			t.Fatalf("%s Content-Type = %q, want %q", tc.path, got, tc.want)
+		}
+		if got := rec.Header().Get("X-Content-Type-Options"); got != "nosniff" {
+			t.Fatalf("%s X-Content-Type-Options = %q", tc.path, got)
+		}
 	}
 }
 

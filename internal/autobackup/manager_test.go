@@ -242,6 +242,18 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 	t.Fatalf("timed out waiting for %s", what)
 }
 
+// waitIdle waits until the current backup job has fully finished and the
+// snapshot satisfies cond. Intermediate phases such as pruning/upload may
+// already carry a success flag, so tests must not assert final state while
+// Running is still true.
+func waitIdle(t *testing.T, what string, m *Manager, cond func(StateView) bool) {
+	t.Helper()
+	waitFor(t, what, func() bool {
+		snap := m.Snapshot()
+		return !snap.State.Running && cond(snap.State)
+	})
+}
+
 func localFiles(t *testing.T, dir string) ([]FileInfo, []string) {
 	t.Helper()
 	files, err := ListLocal(dir)
@@ -284,7 +296,7 @@ func TestSchedulerDueRunsAndPersists(t *testing.T) {
 	}
 	dueTime := t0.Add(time.Hour + 2*time.Second)
 	f.setNow(dueTime)
-	waitFor(t, "scheduled backup", func() bool { return m.Snapshot().State.LastBackupResult == "success" })
+	waitIdle(t, "scheduled backup", m, func(st StateView) bool { return st.LastBackupResult == "success" && st.LastUploadResult == "success" })
 	files, _ := m.ListLocal()
 	if len(files) != 1 || files[0].Name != BackupName(dueTime) {
 		t.Fatalf("files = %+v", files)
@@ -326,7 +338,7 @@ func TestStartupCatchUpRunsOnlyOnce(t *testing.T) {
 	f.store.values[StateKey] = string(rawState)
 	m := f.newManager()
 	m.Start()
-	waitFor(t, "catch-up run", func() bool { return m.Snapshot().State.LastBackupResult == "success" })
+	waitIdle(t, "catch-up run", m, func(st StateView) bool { return st.LastBackupResult == "success" })
 	time.Sleep(40 * time.Millisecond)
 	files, _ := m.ListLocal()
 	if len(files) != 1 {
@@ -367,7 +379,7 @@ func TestDailySaveNotImmediateAndManualKeepsSchedule(t *testing.T) {
 	if err := m.RunManual(); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, "manual backup", func() bool { return m.Snapshot().State.LastBackupResult == "success" })
+	waitIdle(t, "manual backup", m, func(st StateView) bool { return st.LastBackupResult == "success" })
 	if got := m.Snapshot().State.NextRunAt; got != wantNext {
 		t.Fatalf("manual changed next run: %d, want %d", got, wantNext)
 	}
@@ -379,7 +391,7 @@ func TestDailySaveNotImmediateAndManualKeepsSchedule(t *testing.T) {
 	if err := m2.RunManual(); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, "manual disabled backup", func() bool { return m2.Snapshot().State.LastBackupResult == "success" })
+	waitIdle(t, "manual disabled backup", m2, func(st StateView) bool { return st.LastBackupResult == "success" && st.LastUploadResult == "skipped" })
 	snap := m2.Snapshot()
 	if snap.State.NextRunAt != 0 || snap.State.LastUploadResult != "skipped" {
 		t.Fatalf("disabled manual state = %+v", snap.State)
@@ -411,7 +423,7 @@ func TestManualSingleTaskAndCloseCancels(t *testing.T) {
 		t.Fatalf("second manual run = %v, want ErrBusy", err)
 	}
 	close(release)
-	waitFor(t, "manual finish", func() bool { return m.Snapshot().State.LastBackupResult == "success" })
+	waitIdle(t, "manual finish", m, func(st StateView) bool { return st.LastBackupResult == "success" })
 	if f.backupCalls.Load() != 1 {
 		t.Fatalf("backup calls = %d", f.backupCalls.Load())
 	}
@@ -523,7 +535,7 @@ func TestUploadRetryAndRetentionIndependence(t *testing.T) {
 	if err := m.RunManual(); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, "retry upload success", func() bool { return m.Snapshot().State.LastUploadResult == "success" })
+	waitIdle(t, "retry upload success", m, func(st StateView) bool { return st.LastUploadResult == "success" })
 	snap := m.Snapshot()
 	if snap.State.LastBackupResult != "success" || snap.State.LastError != "" || snap.State.CleanupWarning != "" {
 		t.Fatalf("state = %+v", snap.State)
@@ -601,7 +613,7 @@ func TestUploadFinalFailureNotifiesOnceAndKeepsLocal(t *testing.T) {
 	if err := m.RunManual(); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, "final upload failure", func() bool { return m.Snapshot().State.LastUploadResult == "failed" })
+	waitIdle(t, "final upload failure", m, func(st StateView) bool { return st.LastUploadResult == "failed" })
 	time.Sleep(30 * time.Millisecond)
 	snap := m.Snapshot()
 	st := snap.State
@@ -669,7 +681,7 @@ func TestScheduledBackupFailureSkipsUploadAndNotifies(t *testing.T) {
 	f.store.values[StateKey] = string(rawState)
 	m := f.newManager()
 	m.Start()
-	waitFor(t, "scheduled failure", func() bool { return m.Snapshot().State.LastBackupResult == "failed" })
+	waitIdle(t, "scheduled failure", m, func(st StateView) bool { return st.LastBackupResult == "failed" })
 	time.Sleep(30 * time.Millisecond)
 	st := m.Snapshot().State
 	if st.LastUploadResult != "skipped" || st.LastErrorPhase != "backup" || !strings.Contains(st.LastError, "disk full") {
@@ -715,7 +727,7 @@ func TestKeepZeroDisablesAllPruning(t *testing.T) {
 	if err := m.RunManual(); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, "keep0 success", func() bool { return m.Snapshot().State.LastUploadResult == "success" })
+	waitIdle(t, "keep0 success", m, func(st StateView) bool { return st.LastUploadResult == "success" })
 	files, _ := localFiles(t, backupsDir)
 	if len(files) != 2 {
 		t.Fatalf("keep=0 local files = %+v", files)
@@ -738,7 +750,7 @@ func TestRemotePruneFailureIsOnlyWarning(t *testing.T) {
 	if err := m.RunManual(); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, "upload success with cleanup warning", func() bool { return m.Snapshot().State.LastUploadResult == "success" })
+	waitIdle(t, "upload success with cleanup warning", m, func(st StateView) bool { return st.LastUploadResult == "success" && st.CleanupWarning != "" })
 	st := m.Snapshot().State
 	if st.LastUploadResult != "success" || st.LastError != "" || !strings.Contains(st.CleanupWarning, "读取远程备份列表失败") {
 		t.Fatalf("cleanup warning state = %+v", st)

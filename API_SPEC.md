@@ -1854,7 +1854,7 @@ iOS 通常不需要写设置；读取 `GET /api/v1/site` 即可获得公开配�
 
 | 字段 | 默认 | 范围 | 说明 |
 |---|---|---|---|
-| `comment_min_seconds` | 2 | 0–60 | 评论最短填写时间；`0` 关闭，`started_at` 缺失/为 0 时兼容旧客户端不拒绝 |
+| `comment_min_seconds` | 2 | 0–60 | 评论最短填写时间；`0` 关闭；开启时 `started_at` 必需，缺失/为 0/未来时间/过快均返回 429 |
 | `comment_keywords` | 空 | ≤4000 字符 | 关键词/正则，每行、逗号或分号分隔；`re:` 开头按 Go 正则匹配 |
 | `comment_max_links` | 2 | 0–20 | 单条评论最多链接数，`0` 不限制 |
 | `comment_rate_limit` | 20 | 1–600 | 每 IP 每分钟评论上限 |
@@ -1866,7 +1866,7 @@ iOS 通常不需要写设置；读取 `GET /api/v1/site` 即可获得公开配�
 | `turnstile_site_key` | 空 | ≤200 字符 | Cloudflare Turnstile Site Key，会通过公开接口 `meta.captcha_sitekey` 下发 |
 | `turnstile_secret_key` | 空 | ≤200 字符 | Cloudflare Turnstile Secret Key，仅服务端用于调用 siteverify，不会出现在公开响应中 |
 
-评论 POST 新增可选 `started_at`（Unix 秒）；关键词/正则命中返回 `400 blocked_content`，链接数超限返回 `400 too_many_links`，触发频率或最短填写时间返回 `429 rate_limited`，验证码错误仍为 `400 invalid_captcha`，`website` 蜜罐命中仍静默成功但不落库。
+评论 POST 新增 `started_at`（Unix 秒，开启最短填写时间时必填且须为有效过去时间）；关键词/正则命中返回 `400 blocked_content`，链接数超限返回 `400 too_many_links`，触发频率或最短填写时间返回 `429 rate_limited`，验证码错误仍为 `400 invalid_captcha`，`website` 蜜罐命中仍静默成功但不落库。
 
 ---
 
@@ -2238,7 +2238,7 @@ iOS 通常不需要写设置；读取 `GET /api/v1/site` 即可获得公开配�
 | `content` | 2–2000 字符 |
 | `parent_id` | 可选；必须是同一文章下已审核通过的评论 |
 | `website` | 蜜罐字段，必须为空；非空时服务端不会写库、不入库，但仍返回 201 + `pending`，用于迷惑机器人 |
-| `started_at` | 可选，打开表单时的 Unix 秒；缺失或为 0 时兼容旧客户端不校验最短时间；填写过快（`comment_min_seconds`）返回 429 `rate_limited` |
+| `started_at` | 打开表单时的 Unix 秒；开启 `comment_min_seconds` 时必填，缺失、为 0、未来时间或填写过快均返回 429 `rate_limited` |
 | `captcha_id` / `captcha_answer` | 开启算术题/字符验证码时必填 |
 | `captcha_token` | 开启 Cloudflare Turnstile 时必填，由前端 Turnstile 组件生成并提交服务端校验 |
 | 频率 / 内容 | 每 IP 受 `comment_rate_limit`/`comment_rate_burst` 限流；命中 `comment_keywords` 返回 `blocked_content`；正文链接数超过 `comment_max_links` 返回 `too_many_links` |

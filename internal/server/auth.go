@@ -11,6 +11,7 @@ import (
 
 	"golang.org/x/crypto/bcrypt"
 
+	"github.com/usxs/mote/internal/server/authn"
 	"github.com/usxs/mote/internal/store"
 )
 
@@ -32,19 +33,17 @@ func (s *Server) authenticate(r *http.Request) (*authInfo, error) {
 			token = strings.TrimSpace(auth[7:])
 		}
 	}
-	if token != "" {
-		if !strings.HasPrefix(token, "msk_") {
-			return nil, nil
-		}
+	if token != "" && strings.HasPrefix(token, "msk_") {
 		key, err := st.APIKeyByHash(r.Context(), hashToken(token))
-		if err != nil {
-			if errors.Is(err, store.ErrNotFound) {
-				return nil, nil
-			}
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
 			return nil, err
 		}
-		st.TouchAPIKey(r.Context(), key.ID, clientIP(r), apiKeyDevice(r))
-		return &authInfo{Kind: authAPIKey, Scope: key.Scope, Username: "API Key: " + key.Name}, nil
+		if err == nil {
+			st.TouchAPIKey(r.Context(), key.ID, clientIP(r), apiKeyDevice(r))
+			return &authInfo{Kind: authAPIKey, Scope: key.Scope, Username: "API Key: " + key.Name}, nil
+		}
+		// An unknown/revoked key must not lock an otherwise valid browser
+		// session out; fall through to cookie authentication.
 	}
 
 	cookie, err := r.Cookie(sessionCookieName)
@@ -142,6 +141,11 @@ type loginRequest struct {
 	Password string `json:"password"`
 }
 
+// dummyPasswordHash is compared when the username does not exist so failed
+// logins always pay the same bcrypt cost and cannot be used to enumerate
+// valid usernames via response timing.
+var dummyPasswordHash = []byte("$2a$12$Kc796RZpiZioiFR0FthEYuXqC/ZIDTmLGgt.qUjRAW823G.qr8Vhe")
+
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	if !s.csrfOK(r) {
 		writeFail(w, http.StatusForbidden, "csrf", "跨站请求已被拒绝")
@@ -167,7 +171,12 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	admin, err := st.AdminByUsername(r.Context(), req.Username)
-	if err != nil || bcrypt.CompareHashAndPassword([]byte(admin.PasswordHash), []byte(req.Password)) != nil {
+	hash := dummyPasswordHash
+	if err == nil && admin != nil && admin.PasswordHash != "" {
+		hash = []byte(admin.PasswordHash)
+	}
+	passwordOK := bcrypt.CompareHashAndPassword(hash, []byte(req.Password)) == nil
+	if err != nil || admin == nil || !passwordOK {
 		writeFail(w, http.StatusUnauthorized, "invalid_credentials", "用户名或密码错误")
 		return
 	}
@@ -245,7 +254,8 @@ func (s *Server) handleMFALogin(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &req, 8<<10) {
 		return
 	}
-	entry, ok := s.challenges.get(strings.TrimSpace(req.Challenge), "mfa")
+	challengeID := strings.TrimSpace(req.Challenge)
+	entry, ok := s.challenges.get(challengeID, "mfa")
 	if !ok {
 		writeFail(w, http.StatusBadRequest, "challenge_expired", "登录验证已过期，请重新输入密码")
 		return
@@ -260,9 +270,20 @@ func (s *Server) handleMFALogin(w http.ResponseWriter, r *http.Request) {
 		writeStoreError(w, err)
 		return
 	}
-	ok, usedRecovery, updated := verifyAdminSecondFactor(admin, req.Code)
+	var usedRecovery bool
+	var updated string
+	verified, attempts, ok := s.challenges.Verify(challengeID, "mfa", mfaAttempts, func() bool {
+		matched, recovery, next := s.challenges.verifySecondFactorReplaySafe(admin, req.Code)
+		if matched {
+			usedRecovery, updated = recovery, next
+		}
+		return matched
+	})
+	if verified == nil {
+		writeFail(w, http.StatusBadRequest, "challenge_expired", "登录验证已过期，请重新输入密码")
+		return
+	}
 	if !ok {
-		attempts := s.challenges.fail(req.Challenge, "mfa", mfaAttempts)
 		remaining := mfaAttempts - attempts
 		message := "验证码或恢复码不正确"
 		if remaining > 0 {
@@ -272,12 +293,17 @@ func (s *Server) handleMFALogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if usedRecovery {
-		if err := st.UpdateAdminTOTP(r.Context(), admin.ID, admin.TOTPSecret, true, updated); err != nil {
+		consumed, matched, err := st.ConsumeAdminRecoveryHash(r.Context(), admin.ID, authn.HashRecoveryCode(req.Code))
+		if err != nil {
 			writeStoreError(w, err)
 			return
 		}
+		if !matched {
+			writeFail(w, http.StatusUnauthorized, "invalid_code", "验证码或恢复码不正确")
+			return
+		}
+		updated = consumed
 	}
-	s.challenges.consume(req.Challenge, "mfa")
 	expires, err := s.startSession(w, r, admin)
 	if err != nil {
 		writeStoreError(w, err)

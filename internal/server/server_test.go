@@ -381,7 +381,7 @@ func TestFullSetupAndContentFlow(t *testing.T) {
 
 	// Comment goes to moderation by default.
 	code, resp, _ = c.call(http.MethodPost, "/api/v1/posts/hello-mote/comments", "", map[string]any{
-		"name": "Alice", "content": "你好 Mote",
+		"name": "Alice", "content": "你好 Mote", "started_at": 1700000000,
 	})
 	if code != 201 || !strings.Contains(string(resp.Data), `"status":"pending"`) {
 		t.Fatalf("comment: %d %s", code, resp.Data)
@@ -706,7 +706,7 @@ func TestMomentCommentsSwitch(t *testing.T) {
 		t.Fatalf("moment comments meta: %d %s", code, resp.Meta)
 	}
 	code, resp, _ = c.call(http.MethodPost, "/api/v1/moments/1/comments", "http://blog.example.com", map[string]any{
-		"name": "访客", "content": "写得不错",
+		"name": "访客", "content": "写得不错", "started_at": 1700000000,
 	})
 	if code != 201 {
 		t.Fatalf("moment comment with site comments off: %d %+v", code, resp.Error)

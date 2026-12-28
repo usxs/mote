@@ -3,33 +3,32 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Mote 1.0 — A lightweight self-hosted content system for posts, moments and site navigation</title>
-  <meta name="description" content="Mote 1.0 is a lightweight self-hosted content system that brings posts, moments and grouped navigation into one admin. One Go binary or Docker container, SQLite by default (MySQL optional), server-rendered Markdown, with media groups, revision history, encrypted backups, newsletters, comment anti-spam and self-hosted open-source fonts — and a build-free frontend.">
+  <title>Mote 1.1 — A quiet, self-hosted content system</title>
+  <meta name="description" content="Mote 1.1 gathers the backend into a single Go binary and hands the front end to a standalone theme directory. Posts, moments, navigation, comments and subscriptions live in one quiet admin, with your data on your own server.">
   <link rel="canonical" href="https://www.mote.blog/en/">
   <link rel="alternate" hreflang="zh-Hans" href="https://www.mote.blog/">
   <link rel="alternate" hreflang="en" href="https://www.mote.blog/en/">
   <link rel="alternate" hreflang="x-default" href="https://www.mote.blog/">
-  <meta name="theme-color" content="#f7f3ea">
-  <meta property="og:title" content="Mote 1.0 — Posts, moments and site navigation on your own server">
-  <meta property="og:description" content="One Go binary with media groups, revision history, encrypted backups, newsletters, comment anti-spam and self-hosted open-source fonts. Markdown on the server and a build-free frontend.">
+  <meta name="theme-color" content="#f6f1e7">
+  <meta property="og:title" content="Mote 1.1 — Your content. Your interface, too.">
+  <meta property="og:description" content="One Go backend binary, a standalone theme directory. Hot-swap and update themes, a backend split by domain, a full security audit, and a 65× faster post-list home.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://www.mote.blog/en/">
   <meta property="og:image" content="https://www.mote.blog/og.png">
   <meta property="og:locale" content="en_US">
   <meta property="og:site_name" content="Mote">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Mote 1.0 — A lightweight self-hosted content system">
-  <meta name="twitter:description" content="Posts, moments and grouped navigation in one admin, with backups, newsletters, self-hosted fonts and a build-free frontend.">
+  <meta name="twitter:title" content="Mote 1.1 — A quiet, self-hosted content system">
+  <meta name="twitter:description" content="One Go backend binary, a standalone theme directory, SQLite by default (MySQL optional), Markdown rendered on the server, self-hosted open-source fonts.">
   <meta name="twitter:image" content="https://www.mote.blog/og.png">
   <script>
     (function () {
       try {
         var saved = localStorage.getItem('mote.theme');
-        var theme = saved === 'light' || saved === 'dark' ? saved : null;
-        if (theme) document.documentElement.setAttribute('data-theme', theme);
-        var dark = theme ? theme === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches;
+        var theme = saved === 'light' || saved === 'dark' ? saved : (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+        document.documentElement.setAttribute('data-theme', theme);
         var meta = document.querySelector('meta[name="theme-color"]');
-        if (meta) meta.setAttribute('content', dark ? '#141411' : '#f7f3ea');
+        if (meta) meta.setAttribute('content', theme === 'dark' ? '#131310' : '#f6f1e7');
       } catch (e) {}
     })();
   </script>
@@ -38,8 +37,9 @@
   <link rel="apple-touch-icon" href="../apple-touch-icon.png">
   <link rel="preload" as="image" href="../assets/img/home.webp" type="image/webp" fetchpriority="high">
   <link rel="preload" as="font" href="../assets/mote/fonts/files/inter-latin-wght-normal.woff2" type="font/woff2" crossorigin>
+  <link rel="preload" as="font" href="../assets/mote/fonts/files/SmileySans-Oblique.ttf.woff2" type="font/woff2" crossorigin>
   <link rel="preconnect" href="https://api.github.com" crossorigin>
-  <link rel="stylesheet" href="../assets/mote/fonts/fonts.css?v=1.0.9">
+  <link rel="stylesheet" href="../assets/mote/fonts/fonts.css?v=1.1.0">
   <link rel="stylesheet" href="../assets/site.css?v=6">
   <script src="../assets/site.js?v=2" defer></script>
   <script type="application/ld+json">
@@ -47,7 +47,8 @@
       "@context": "https://schema.org",
       "@type": "SoftwareApplication",
       "name": "Mote",
-      "description": "A lightweight self-hosted content system for posts, moments and site navigation. One Go binary, SQLite by default, Markdown rendered on the server, with media groups, revision history, encrypted backups, comment anti-spam and self-hosted open-source fonts.",
+      "softwareVersion": "1.1.0",
+      "description": "A quiet, self-hosted content system: one Go backend binary, a standalone theme directory, SQLite by default, Markdown rendered on the server.",
       "url": "https://www.mote.blog/en/",
       "license": "https://github.com/usxs/mote/blob/main/LICENSE",
       "downloadUrl": "https://github.com/usxs/mote/releases",
@@ -60,472 +61,530 @@
 <body>
   <a class="skip-link" href="#main">Skip to main content</a>
 
-  <header class="site-header">
-    <div class="wrap header-inner">
+  <header class="topbar">
+    <div class="wrap topbar-inner">
       <a class="brand" href="../" aria-label="Mote home">
-        <img src="../favicon.svg" width="28" height="28" alt="Mote" loading="lazy" decoding="async">
-        <span>Mote</span>
+        <img src="../favicon.svg" width="30" height="30" alt="Mote" decoding="async">
+        <span class="brand-name">Mote</span>
+        <span class="brand-badge">1.1</span>
       </a>
 
       <nav class="site-nav" aria-label="Main navigation">
-        <a href="#features">Features</a>
+        <a href="#release">What's new</a>
+        <a href="#gallery">Interface</a>
+        <a href="#themes">Themes</a>
         <a href="#admin">Admin</a>
-        <a href="#demo">Demo</a>
-        <a href="#deploy">Deployment</a>
+        <a href="#security">Security</a>
+        <a href="#deploy">Deploy</a>
         <a href="#app">App</a>
-        <a href="/docs/" target="_blank" rel="noopener">Docs</a>
+        <a href="../docs/">Docs</a>
       </nav>
 
-      <div class="header-actions">
-        <a class="control lang-switch" href="../" hreflang="zh-Hans" lang="zh-CN" aria-label="切换到中文">中文</a>
-        <button class="control theme-toggle" type="button" data-theme-toggle aria-label="Switch to dark theme" data-label-light="Switch to light theme" data-label-dark="Switch to dark theme">
-          <svg class="icon icon-moon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M21 12.8A8.5 8.5 0 1 1 11.2 3a6.5 6.5 0 0 0 9.8 9.8Z"/></svg>
-          <svg class="icon icon-sun" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
+      <div class="top-actions">
+        <a class="lang-link" href="../" hreflang="zh-Hans" lang="zh-CN" aria-label="切换到中文">中文</a>
+        <button class="icon-link" type="button" data-theme-toggle aria-label="Switch to dark mode" data-label-light="Switch to light mode" data-label-dark="Switch to dark mode">
+          <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A8.5 8.5 0 1 1 11.2 3a6.5 6.5 0 0 0 9.8 9.8Z"/></svg>
+          <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
         </button>
-        <a class="control github-link" href="https://github.com/usxs/mote" target="_blank" rel="noopener" aria-label="GitHub repository usxs/mote">
-          <svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.4 5.4 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4"/><path d="M9 18c-4.51 2-5-2-7-2"/></svg>
-          <span class="github-stars" data-github-stars hidden></span>
+        <a class="gh-link" href="https://github.com/usxs/mote" target="_blank" rel="noopener" aria-label="GitHub repository usxs/mote">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.4 5.4 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4"/><path d="M9 18c-4.51 2-5-2-7-2"/></svg>
+          <span>GitHub</span>
+          <span data-github-stars hidden></span>
         </a>
         <details class="mobile-menu">
-          <summary class="control menu-btn" aria-label="Menu">
-            <svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
-            <span class="menu-label">Menu</span>
+          <summary aria-label="Open menu">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
           </summary>
           <nav class="mobile-panel" aria-label="Mobile navigation">
-            <a href="#features">Features</a>
+            <a href="#release">What's new</a>
+            <a href="#gallery">Interface</a>
+            <a href="#themes">Themes</a>
             <a href="#admin">Admin</a>
-            <a href="#demo">Demo</a>
-            <a href="#deploy">Deployment</a>
+            <a href="#security">Security</a>
+            <a href="#deploy">Deploy</a>
             <a href="#app">App</a>
-            <a href="/docs/" target="_blank" rel="noopener">Docs</a>
+            <a href="../docs/">Docs</a>
+            <a href="https://github.com/usxs/mote" target="_blank" rel="noopener">GitHub</a>
+            <a class="mobile-lang" href="../" hreflang="zh-Hans" lang="zh-CN">中文</a>
           </nav>
         </details>
       </div>
     </div>
   </header>
 
-  <main id="main" tabindex="-1">
-    <section class="hero" aria-labelledby="hero-title">
-      <div class="wrap">
-        <div class="hero-inner">
-          <a class="release-badge" href="https://github.com/usxs/mote/releases" target="_blank" rel="noopener"><span class="release-version" data-github-version hidden></span><span>View updates</span></a>
-          <h1 id="hero-title">A site that is truly yours — for writing posts, sharing moments and curating useful links.</h1>
-          <p class="hero-desc">Mote 1.0 is a single-binary, build-free content system where posts, moments and navigation all live in one admin. SQLite by default (MySQL optional), Markdown rendered on the server, and every font and frontend asset self-hosted and free for commercial use. Download one file or start one container, finish the wizard and start writing.</p>
-          <div class="button-row hero-actions">
-            <a class="btn btn-primary" href="#deploy">Deploy now</a>
-            <a class="btn btn-secondary" href="https://demo.mote.blog" target="_blank" rel="noopener">Open the demo</a>
+  <main id="main">
+    <section class="hero">
+      <div class="wrap hero-grid">
+        <div class="hero-copy">
+          <p class="eyebrow"><span class="dot"></span><strong>Mote 1.1</strong><span class="sep">/</span><span>2026-12-28</span><span class="sep">/</span><span>Self-hosted content system</span></p>
+          <h1>Your content.<em>Your interface, too.</em></h1>
+          <p class="hero-lede">Mote gathers the backend into a single Go binary and hands the front end to a standalone theme directory. Posts, moments, navigation, comments and subscriptions live in one quiet admin — with the data on your own server.</p>
+          <div class="hero-actions">
+            <a class="btn btn-primary" href="#deploy">Deploy Mote
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+            </a>
+            <a class="btn btn-secondary" href="https://demo.mote.blog/" target="_blank" rel="noopener">Visit the demo</a>
+            <a class="text-link" href="#release">See what changed in 1.1</a>
           </div>
+          <p class="hero-notes"><span>Go 1.27</span><span>SQLite / MySQL</span><span>Self-hosted open-source fonts</span><span>MITNC-1.0</span></p>
         </div>
-        <figure class="frame hero-frame">
-          <img src="../assets/img/home.webp" width="800" height="500" alt="Mote demo homepage with a centered logo, the title Mote 演示站 and a short tagline above the fold." loading="eager" fetchpriority="high" decoding="async">
+
+        <figure class="hero-stage">
+          <span class="stage-tag">demo.mote.blog · v1.1.0</span>
+          <div class="stage-backdrop" aria-hidden="true"></div>
+          <div class="browser-frame">
+            <div class="browser-bar" aria-hidden="true">
+              <span class="browser-dots"><i></i><i></i><i></i></span>
+              <span class="browser-url">demo.mote.blog</span>
+            </div>
+            <img src="../assets/img/home.webp" width="1440" height="900" alt="Mote 1.1 demo home, a warm-paper post list in the Mote Folio theme." fetchpriority="high" decoding="async">
+          </div>
+          <div class="phone-frame">
+            <img src="../assets/img/mobile-home.webp" width="780" height="1688" alt="Mote 1.1 mobile home." decoding="async">
+          </div>
+          <figcaption class="stage-caption">Mote Folio · captured from the demo</figcaption>
         </figure>
       </div>
     </section>
 
-    <section class="stats" aria-label="Key numbers">
-      <div class="wrap stats-grid">
-        <div class="stat-item">
-          <p class="stat-number"><span class="stat-value">1</span><span class="stat-unit">binary</span></p>
-          <p class="stat-label">Runs right after download, fonts included</p>
-        </div>
-        <div class="stat-item">
-          <p class="stat-number"><span class="stat-value">0</span><span class="stat-unit">build steps</span></p>
-          <p class="stat-label">No frontend bundling needed</p>
-        </div>
-        <div class="stat-item">
-          <p class="stat-number"><span class="stat-value">0</span><span class="stat-unit">CDN dependencies</span></p>
-          <p class="stat-label">Fonts, scripts and assets are all self-hosted</p>
-        </div>
-        <div class="stat-item">
-          <p class="stat-number"><span class="stat-value">5</span><span class="stat-unit">platforms</span></p>
-          <p class="stat-label">5 builds across Linux, macOS and Windows</p>
-        </div>
-        <div class="stat-item">
-          <p class="stat-number"><span class="stat-value">2</span><span class="stat-unit">databases</span></p>
-          <p class="stat-label">SQLite, MySQL optional</p>
-        </div>
-        <div class="stat-item">
-          <p class="stat-number"><span class="stat-value">2</span><span class="stat-unit">interface languages</span></p>
-          <p class="stat-label">Chinese and English</p>
-        </div>
-      </div>
-    </section>
-    <section class="section whats-new" id="whats-new" aria-labelledby="whats-new-title">
-      <div class="wrap">
-        <h2 id="whats-new-title">Version 1.0: content, operations and polish in one admin</h2>
-        <p class="section-lead">Version 1.0 completes content management, site operations and everyday polish, while 1.0.1–1.0.3 unify the self-hosted open-source typography and add Claude crawler blocking plus a TDM reservation. Still one binary and one data directory, with no plugins required.</p>
-        <div class="grid-3">
-          <article class="card feature-card">
-            <span class="icon-box"><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></svg></span>
-            <h3>Content management you can trust</h3>
-            <p>Media groups and ALT text, up to 30 revisions for every post and page, and a 60-second local draft. A recycle bin, 301 redirects, encrypted backups and content import/export make migration and recovery predictable.</p>
-          </article>
-          <article class="card feature-card">
-            <span class="icon-box"><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M22 2 11 13"/><path d="m22 2-7 20-4-9-9-4Z"/></svg></span>
-            <h3>Publishing tools that fit together</h3>
-            <p>Keep content quality in view with media ALT text and broken-link checks. Webhooks, IndexNow and double opt-in newsletter campaigns sit in toggleable modules you can enable when needed.</p>
-          </article>
-          <article class="card feature-card">
-            <span class="icon-box"><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m12 3 1.9 5.6L20 10l-6.1 1.4L12 17l-1.9-5.6L4 10l6.1-1.4Z"/><path d="M19 16v4M17 18h4M5 3v4M3 5h4"/></svg></span>
-            <h3>Clearer details and boundaries</h3>
-            <p>The whole site uses self-hosted open-source fonts free for commercial use, with Chinese, English and numerals sharing Smiley Sans headings. Modules switch off independently, leave no entry behind and keep their data; comment anti-spam is layered, uploaded logos flow through admin and email, tag filters support multi-select and deselect, and every public page has a back-to-top button.</p>
-          </article>
-        </div>
+    <section class="metrics" aria-label="Mote 1.1 key numbers">
+      <div class="wrap metrics-grid">
+        <div class="metric"><strong>1</strong><span>Go backend binary — themes are no longer compiled in</span></div>
+        <div class="metric"><strong>1</strong><span>Standalone theme directory — hot-swap, upload, update in place</span></div>
+        <div class="metric"><strong>0</strong><span>Front-end build steps — plain HTML, CSS and JavaScript</span></div>
+        <div class="metric"><strong>65×</strong><span>Faster post-list home — baseline p50 1914.98 → 29.50 ms</span></div>
+        <div class="metric"><strong>2</strong><span>Databases: SQLite by default, MySQL optional</span></div>
+        <div class="metric"><strong>2</strong><span>Admin languages: Simplified Chinese and English</span></div>
       </div>
     </section>
 
-    <section class="section" id="scenes" aria-labelledby="scenes-title">
+    <section class="section" id="release">
       <div class="wrap">
-        <h2 id="scenes-title">Posts, moments and a navigation page, all in one site</h2>
-        <div class="grid-3">
-          <article class="card scene-card">
-            <figure class="frame"><img src="../assets/img/post.webp" width="720" height="450" alt="Mote post page showing Markdown tables, mathematical formulas and a Mermaid diagram." loading="lazy" decoding="async"></figure>
-            <h3>Posts</h3>
-            <p>Write long-form Markdown with tables, math formulas, Mermaid diagrams, syntax highlighting, footnotes and definition lists. Drafts, revision history, pinning, scheduled publishing and whole-post encryption are built in, and uploaded images generate responsive WebP variants.</p>
-          </article>
-          <article class="card scene-card">
-            <figure class="frame"><img src="../assets/img/moments.webp" width="720" height="450" alt="Mote moments page with short posts and a Mermaid diagram in a timeline." loading="lazy" decoding="async"></figure>
-            <h3>Moments</h3>
-            <p>Jot down a short note with optional images, anonymous likes and comments, laid out as a timeline.</p>
-          </article>
-          <article class="card scene-card">
-            <figure class="frame"><img src="../assets/img/nav.webp" width="720" height="450" alt="Mote navigation page with grouped site links showing icons, titles and descriptions, plus search and collapsible groups." loading="lazy" decoding="async"></figure>
-            <h3>Navigation</h3>
-            <p>Organise useful sites into a grouped navigation page with icons, titles, descriptions, search and collapsible groups. Maintain groups and entries in the admin, and every change goes live right away.</p>
-          </article>
-        </div>
-        <p class="section-note">Modules such as friend links, probes, site monitoring and stats can be switched off individually in the admin, leaving no trace on the public site while keeping existing data; webhook notifications, IndexNow and newsletter subscriptions are off by default and can be enabled when needed. Revision history, media groups and link checks are built in.</p>
-      </div>
-    </section>
-
-    <section class="section" id="admin" aria-labelledby="admin-title">
-      <div class="wrap">
-        <h2 id="admin-title">A look at the admin</h2>
-        <div class="tabs tour" data-tabs>
-          <div class="tablist" role="tablist" aria-label="Admin features">
-            <button class="tab" type="button" role="tab" id="tab-admin-dashboard" aria-controls="panel-admin-dashboard" aria-selected="true" tabindex="0">Dashboard</button>
-            <button class="tab" type="button" role="tab" id="tab-admin-editor" aria-controls="panel-admin-editor" aria-selected="false" tabindex="-1">Markdown editor</button>
-            <button class="tab" type="button" role="tab" id="tab-admin-posts" aria-controls="panel-admin-posts" aria-selected="false" tabindex="-1">Posts</button>
-            <button class="tab" type="button" role="tab" id="tab-admin-nav" aria-controls="panel-admin-nav" aria-selected="false" tabindex="-1">Navigation</button>
-            <button class="tab" type="button" role="tab" id="tab-admin-themes" aria-controls="panel-admin-themes" aria-selected="false" tabindex="-1">Themes &amp; homepage</button>
-            <button class="tab" type="button" role="tab" id="tab-admin-modules" aria-controls="panel-admin-modules" aria-selected="false" tabindex="-1">Modules</button>
-            <button class="tab" type="button" role="tab" id="tab-admin-security" aria-controls="panel-admin-security" aria-selected="false" tabindex="-1">Security</button>
+        <header class="section-head">
+          <div>
+            <p class="kicker">01 / Release 1.1</p>
+            <h2>A release built<br>to <em>last.</em></h2>
           </div>
-          <div class="tab-panels">
-            <div class="tab-panel" role="tabpanel" id="panel-admin-dashboard" aria-labelledby="tab-admin-dashboard" tabindex="0">
-              <figure class="frame"><img src="../assets/img/admin-dashboard.webp" width="720" height="450" alt="Mote admin dashboard showing live counts for posts, drafts, moments, pages, categories, tags, media and comments, plus system information." loading="lazy" decoding="async"></figure>
-              <p class="tab-desc">Posts, moments, pages, categories, tags, media and comments at a glance, with version, commit, database and runtime details on the same page.</p>
-            </div>
-            <div class="tab-panel" role="tabpanel" id="panel-admin-editor" aria-labelledby="tab-admin-editor" tabindex="0" hidden>
-              <figure class="frame"><img src="../assets/img/admin-editor.webp" width="720" height="450" alt="Mote admin Markdown editor in split view with source on the left, preview on the right and a formatting toolbar above." loading="lazy" decoding="async"></figure>
-              <p class="tab-desc">Switch freely between write, preview and split view, with a formatting toolbar and keyboard shortcuts. Title, status, category, tags, cover and excerpt are configured in one place, and revision history and local drafts are always at hand.</p>
-            </div>
-            <div class="tab-panel" role="tabpanel" id="panel-admin-posts" aria-labelledby="tab-admin-posts" tabindex="0" hidden>
-              <figure class="frame"><img src="../assets/img/admin-posts.webp" width="720" height="450" alt="Mote admin posts page filtering the post list by status, category, tag or keyword." loading="lazy" decoding="async"></figure>
-              <p class="tab-desc">See every post in one list and filter by status, category, tag or keyword; pinned state, publish status, categories, tags and publish time are visible at a glance, with quick entry to edit or preview.</p>
-            </div>
-            <div class="tab-panel" role="tabpanel" id="panel-admin-nav" aria-labelledby="tab-admin-nav" tabindex="0" hidden>
-              <figure class="frame"><img src="../assets/img/admin-nav.webp" width="720" height="450" alt="Mote admin navigation page managing grouped links and their ordering." loading="lazy" decoding="async"></figure>
-              <p class="tab-desc">Maintain navigation groups and entries with add, edit, move up, move down and delete; saving updates the public navigation page immediately.</p>
-            </div>
-            <div class="tab-panel" role="tabpanel" id="panel-admin-themes" aria-labelledby="tab-admin-themes" tabindex="0" hidden>
-              <figure class="frame"><img src="../assets/img/admin-themes.webp" width="720" height="450" alt="Mote admin themes page showing an installed theme and homepage hero settings." loading="lazy" decoding="async"></figure>
-              <p class="tab-desc">Install themes by uploading a zip and switch instantly; tune the homepage hero, title, description and list layout from theme settings without touching code.</p>
-            </div>
-            <div class="tab-panel" role="tabpanel" id="panel-admin-modules" aria-labelledby="tab-admin-modules" tabindex="0" hidden>
-              <figure class="frame"><img src="../assets/img/admin-modules.webp" width="720" height="450" alt="Mote admin modules page with switches for friend links, probes, site monitoring, stats, webhooks, IndexNow and newsletters." loading="lazy" decoding="async"></figure>
-              <p class="tab-desc">Friend links, probes, site monitoring and stats, plus webhook notifications, IndexNow and newsletter subscriptions can each be toggled independently; switching one off leaves no public entry and keeps its data.</p>
-            </div>
-            <div class="tab-panel" role="tabpanel" id="panel-admin-security" aria-labelledby="tab-admin-security" tabindex="0" hidden>
-              <figure class="frame"><img src="../assets/img/admin-security.webp" width="720" height="450" alt="Mote admin security settings showing the admin account, custom admin path and password security options." loading="lazy" decoding="async"></figure>
-              <p class="tab-desc">Manage the admin account, custom admin path and password policy in one place; two-step verification, passkeys and scoped API keys add further protection.</p>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
+          <p class="section-lead">1.1 does not wear a new face; it re-pours the foundation: standalone themes, a layered backend, security audit fixes and performance bottlenecks removed one by one. Public routes, URLs and APIs stay unchanged.</p>
+        </header>
 
-    <section class="section" id="features" aria-labelledby="features-title">
-      <div class="wrap">
-        <h2 id="features-title">Why Mote</h2>
-        <div class="grid-3">
-          <article class="card feature-card">
-            <span class="icon-box"><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8M8 17h5"/></svg></span>
-            <h3>One file, zero build</h3>
-            <p>Run it from one binary or one container. Every font and frontend asset is bundled, self-hosted and free for commercial use, with no framework, no bundler and no external CDN dependency.</p>
+        <div class="release-grid">
+          <article class="release-card">
+            <div class="card-top"><span class="card-idx">01</span><span>Themes</span></div>
+            <h3>Themes are directories, not patches.</h3>
+            <p>The front end is separated from the backend and lives in its own directory: hot-swap in admin, upload a zip, or update from a GitHub Release. Changing the interface never requires rebuilding the binary.</p>
+            <div class="spec-list">
+              <div class="spec-row is-accent"><span>Hot-swap and in-place updates</span><span>theme.json</span></div>
+              <div class="spec-row"><span>Official theme, maintained separately</span><span>usxs/mote-theme-folio</span></div>
+              <div class="spec-row"><span>When no usable theme exists</span><span>503 install guide</span></div>
+            </div>
           </article>
-          <article class="card feature-card">
-            <span class="icon-box"><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></svg></span>
-            <h3>Your data stays yours</h3>
-            <p>SQLite by default, with all content and media in one data directory. Encrypted backup and restore, a recycle bin, and content import/export for Mote and WordPress are built into the admin.</p>
-          </article>
-          <article class="card feature-card">
-            <span class="icon-box"><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg></span>
-            <h3>Same origin, one domain</h3>
-            <p>Pages, admin, API, media, sitemap and RSS are served by the same process, with no cross-origin setup.</p>
-          </article>
-          <article class="card feature-card">
-            <span class="icon-box"><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg></span>
-            <h3>Built for reading and search</h3>
-            <p>Markdown is rendered on the server, every page has its own meta, Open Graph and structured data, and sitemap and RSS are generated automatically. Chinese search works on substrings.</p>
-          </article>
-          <article class="card feature-card">
-            <span class="icon-box"><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 22s8-3.6 8-10V5l-8-3-8 3v7c0 6.4 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg></span>
-            <h3>Secure by default</h3>
-            <p>bcrypt, CSRF checks, login rate limiting, two-step verification, passkeys and a customisable admin path, plus layered comment anti-spam. robots.txt blocks Claude crawlers, and a TDM reservation asserts the right to opt out of text and data mining.</p>
-          </article>
-          <article class="card feature-card">
-            <span class="icon-box"><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></svg></span>
-            <h3>Easy to change</h3>
-            <p>Chinese and English interface, instant theme switching and independently toggleable modules that keep their data; the bundled open-source font stack can be reused by custom themes, and uploaded logos flow through the admin, login and email templates.</p>
-          </article>
-        </div>
-      </div>
-    </section>
 
-    <section class="section demo" id="demo" aria-labelledby="demo-title">
-      <div class="wrap">
-        <h2 id="demo-title">Explore the live demo first</h2>
-        <div class="split demo-split">
-          <div class="split-copy">
-            <div class="demo-group">
-              <h3>What you can try</h3>
-              <ul class="check-list">
-                <li><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg><span>Sign in to the admin</span></li>
-                <li><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg><span>Write posts, pages and moments</span></li>
-                <li><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg><span>Manage categories and tags</span></li>
-                <li><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg><span>Organise navigation groups and links</span></li>
-                <li><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg><span>Leave comments</span></li>
-                <li><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg><span>Upload images, set groups and ALT text</span></li>
-                <li><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg><span>Add a passkey</span></li>
-                <li><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg><span>Browse revision history and local drafts</span></li>
-              </ul>
+          <article class="release-card">
+            <div class="card-top"><span class="card-idx">02</span><span>Architecture</span></div>
+            <h3>A quieter backend.</h3>
+            <p><code>internal/server</code> is split by domain into httpx, sitecfg and 18 service packages; <code>internal/store</code> now owns models, auto-backup, search sync and lifecycle. About 11,000 lines moved out, with dependency direction guarded by executable tests.</p>
+            <div class="spec-list">
+              <div class="spec-row"><span>Service subpackages</span><span>18 + httpx / sitecfg</span></div>
+              <div class="spec-row"><span>Independently stoppable workers</span><span>internal/lifecycle</span></div>
+              <div class="spec-row"><span>Dependency direction check</span><span>go test ./internal/arch</span></div>
             </div>
-            <div class="demo-group">
-              <h3>Read-only settings</h3>
-              <ul class="chips">
-                <li>Change password</li>
-                <li>Two-step verification</li>
-                <li>API keys</li>
-                <li>Backup and restore</li>
-                <li>Notification settings</li>
-                <li>Menu</li>
-                <li>Navigation</li>
-                <li>Modules</li>
-                <li>Site settings</li>
-                <li>Theme install &amp; homepage</li>
-                <li>Recycle bin &amp; redirects</li>
-                <li>Content import/export</li>
-                <li>Link checks</li>
-                <li>Detection &amp; monitoring</li>
-                <li>Webhooks, IndexNow &amp; newsletters</li>
-              </ul>
-            </div>
-            <div class="demo-group">
-              <h3>How to sign in</h3>
-              <div class="access-list">
-                <div class="access-row access-row-link">
-                  <span class="access-label">URL</span>
-                  <a class="access-value access-link" href="https://demo.mote.blog/admin" target="_blank" rel="noopener">demo.mote.blog/admin</a>
-                </div>
-                <div class="access-row">
-                  <span class="access-label">Username</span>
-                  <code class="access-value">admin</code>
-                  <button class="copy-btn" type="button" data-copy-text="admin" data-copied-label="Copied" aria-label="Copy demo username">
-                    <svg class="icon icon-copy" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
-                    <svg class="icon icon-check" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg>
-                  </button>
-                  <span class="sr-only copy-status" aria-live="polite"></span>
-                </div>
-                <div class="access-row">
-                  <span class="access-label">Password</span>
-                  <code class="access-value">Hn88ckr5Cb</code>
-                  <button class="copy-btn" type="button" data-copy-text="Hn88ckr5Cb" data-copied-label="Copied" aria-label="Copy demo password">
-                    <svg class="icon icon-copy" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
-                    <svg class="icon icon-check" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg>
-                  </button>
-                  <span class="sr-only copy-status" aria-live="polite"></span>
-                </div>
+          </article>
+
+          <div class="perf-panel">
+            <div>
+              <p class="perf-kicker">Performance / 8 concurrent clients · 500 posts · real binary benchmark</p>
+              <div class="bench">
+                <div class="bench-head"><span>Post-list home page</span><span>1914.98 ms → 29.50 ms</span></div>
+                <div class="bar" aria-hidden="true"><div class="bar-fill" style="width:100%"></div></div>
+                <div class="bar" aria-hidden="true"><div class="bar-fill after" style="width:1.6%"></div></div>
+                <div class="bench-foot"><span>p50 before</span><span>p50 after · about 65×</span></div>
+              </div>
+              <div class="bench">
+                <div class="bench-head"><span>GET /api/v1/posts</span><span>26.85 ms → 2.73 ms</span></div>
+                <div class="bar" aria-hidden="true"><div class="bar-fill" style="width:100%"></div></div>
+                <div class="bar" aria-hidden="true"><div class="bar-fill after" style="width:10.2%"></div></div>
+                <div class="bench-foot"><span>p50 before</span><span>p50 after · about 9.8×</span></div>
+              </div>
+              <div class="bench">
+                <div class="bench-head"><span>GET /api/admin/posts</span><span>25.55 ms → 2.18 ms</span></div>
+                <div class="bar" aria-hidden="true"><div class="bar-fill" style="width:100%"></div></div>
+                <div class="bar" aria-hidden="true"><div class="bar-fill after" style="width:8.5%"></div></div>
+                <div class="bench-foot"><span>p50 before</span><span>p50 after · about 11.7×</span></div>
               </div>
             </div>
-            <div class="callout">
-              <svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
-              <p>Demo data resets at the top of every hour. The demo is not a security sandbox, so do not upload private content.</p>
-            </div>
-            <div class="button-row">
-              <a class="btn btn-primary" href="https://demo.mote.blog" target="_blank" rel="noopener">Open the demo</a>
+            <div class="perf-side">
+              <div class="perf-big">65×</div>
+              <p class="perf-big-label">Post-list home request p50, from 1914.98 ms before to 29.50 ms after.</p>
+              <div class="perf-rows">
+                <div><span>Duplicate work and queries removed</span><strong>Request path</strong></div>
+                <div><span>Queries and tag lists optimized</span><strong>ListTags</strong></div>
+                <div><span>Lifecycle and caches tidied</span><strong>Workers</strong></div>
+              </div>
             </div>
           </div>
-          <figure class="frame demo-frame">
-            <img src="../assets/img/admin-dashboard.webp" width="720" height="450" alt="Mote admin dashboard page showing content counts, shortcuts and system information." loading="lazy" decoding="async">
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="gallery">
+      <div class="wrap">
+        <header class="section-head">
+          <div>
+            <p class="kicker">02 / Theme &amp; Surface</p>
+            <h2>One quiet theme,<br>at home with posts, moments and <em>navigation.</em></h2>
+          </div>
+          <p class="section-lead">The official <strong>Mote Folio</strong> theme ships on its own: warm paper, serif reading sizes, restrained accents. Every image below is a live capture of the 1.1 demo site, not a concept.</p>
+        </header>
+
+        <div class="gallery">
+          <figure class="shot span-7">
+            <div class="shot-frame"><img src="../assets/img/home.webp" width="1440" height="900" alt="Mote Folio home post list on warm paper with serif headlines." loading="lazy" decoding="async"></div>
+            <figcaption><strong>Home · List</strong><span>Mote Folio</span></figcaption>
+          </figure>
+          <figure class="shot span-5">
+            <div class="shot-frame"><img src="../assets/img/home-hero.webp" width="1440" height="900" alt="Mote Folio home in Hero mode with a large title and introduction." loading="lazy" decoding="async"></div>
+            <figcaption><strong>Home · Hero mode</strong><span>Theme capability</span></figcaption>
+          </figure>
+          <figure class="shot span-6">
+            <div class="shot-frame"><img src="../assets/img/post.webp" width="1440" height="900" alt="Article page with Markdown rendered on the server, table of contents and code typography." loading="lazy" decoding="async"></div>
+            <figcaption><strong>Article</strong><span>Markdown rendered on the server</span></figcaption>
+          </figure>
+          <div class="phone-pair">
+            <figure class="shot">
+              <div class="shot-frame"><img src="../assets/img/mobile-home-hero.webp" width="780" height="1688" alt="Mobile home in Hero mode." loading="lazy" decoding="async"></div>
+              <figcaption><strong>Mobile · Home</strong><span>390 × 844</span></figcaption>
+            </figure>
+            <figure class="shot">
+              <div class="shot-frame"><img src="../assets/img/mobile-post.webp" width="780" height="1688" alt="Mobile article reading view." loading="lazy" decoding="async"></div>
+              <figcaption><strong>Mobile · Article</strong><span>390 × 844</span></figcaption>
+            </figure>
+          </div>
+          <figure class="shot">
+            <div class="shot-frame"><img src="../assets/img/moments.webp" width="1440" height="900" alt="Moments page with a timeline of short posts." loading="lazy" decoding="async"></div>
+            <figcaption><strong>Moments</strong><span>Short-form timeline</span></figcaption>
+          </figure>
+          <figure class="shot">
+            <div class="shot-frame"><img src="../assets/img/nav.webp" width="1440" height="900" alt="Navigation page with grouped site links." loading="lazy" decoding="async"></div>
+            <figcaption><strong>Navigation</strong><span>Grouped site links</span></figcaption>
+          </figure>
+          <figure class="shot">
+            <div class="shot-frame"><img src="../assets/img/links.webp" width="1440" height="900" alt="Friends page with links and an application entry." loading="lazy" decoding="async"></div>
+            <figcaption><strong>Friends</strong><span>Links &amp; applications</span></figcaption>
+          </figure>
+        </div>
+        <p class="gallery-note">Captured from a local Mote 1.1.0 with the official Mote Folio theme: desktop 1440 × 900, mobile 390 × 844.</p>
+      </div>
+    </section>
+
+    <section class="section" id="themes">
+      <div class="wrap">
+        <header class="section-head">
+          <div>
+            <p class="kicker">03 / Themes</p>
+            <h2>Themes are directories, <em>not patches.</em></h2>
+          </div>
+          <p class="section-lead">No backend patching, no repackaging, no default theme pushed into the binary. A theme is a set of static templates and assets in the themes directory, ready for Mote to discover.</p>
+        </header>
+
+        <div class="themes-grid">
+          <div>
+            <pre class="tree" tabindex="0" aria-label="Mote Folio theme directory structure"><span class="branch">themes/</span>
+└─ <span class="branch">folio/</span>
+   ├─ theme.json      <span class="dim"># manifest, settings schema, update source</span>
+   ├─ index.html      <span class="dim"># Home</span>
+   ├─ post.html       <span class="dim"># Post</span>
+   ├─ moments.html    <span class="dim"># Moments</span>
+   ├─ nav.html        <span class="dim"># Navigation</span>
+   ├─ links.html      <span class="dim"># Links</span>
+   └─ assets/         <span class="dim"># Styles, scripts and font references</span></pre>
+            <ul class="feature-list">
+              <li><span class="num">01</span><div><strong>A directory you can swap</strong><span><code>MOTE_THEMES_DIR</code> first, then <code>themes/</code> next to the binary, then <code>themes/</code> inside the data directory.</span></div></li>
+              <li><span class="num">02</span><div><strong>Upload and update in place</strong><span>Upload a theme zip in admin, or update from a GitHub Release via <code>repository</code> and <code>release_asset</code> in <code>theme.json</code>, keeping theme settings.</span></div></li>
+              <li><span class="num">03</span><div><strong>A guide when no theme exists</strong><span>Without a usable theme, public pages return a 503 install guide while admin stays available to upload, switch and manage themes.</span></div></li>
+              <li><span class="num">04</span><div><strong>Capabilities, not hard-coding</strong><span>Hero and other capabilities are declared in <code>theme.json</code> and rendered through generic SSR; the theme decides how they look.</span></div></li>
+            </ul>
+          </div>
+          <figure class="shot themes-shot">
+            <div class="shot-frame"><img src="../assets/img/admin-themes.webp" width="1440" height="900" alt="Admin theme management showing the active Mote Folio theme, in-place update and delete protection." loading="lazy" decoding="async"></div>
+            <figcaption><strong>Admin · Themes</strong><span>Activate, update, delete protection</span></figcaption>
           </figure>
         </div>
       </div>
     </section>
 
-    <section class="section" id="deploy" aria-labelledby="deploy-title">
+    <section class="section" id="admin">
       <div class="wrap">
-        <h2 id="deploy-title">Start in three steps</h2>
-        <div class="steps">
-          <div class="step">
-            <h3 class="step-title"><span class="step-tag">Step 1</span>Run Mote</h3>
-            <div class="tabs deploy-tabs" data-tabs>
-              <div class="tablist" role="tablist" aria-label="Run methods">
-                <button class="tab" type="button" role="tab" id="tab-deploy-docker" aria-controls="panel-deploy-docker" aria-selected="true" tabindex="0">Docker</button>
-                <button class="tab" type="button" role="tab" id="tab-deploy-linux" aria-controls="panel-deploy-linux" aria-selected="false" tabindex="-1">Linux one-line install</button>
-                <button class="tab" type="button" role="tab" id="tab-deploy-binary" aria-controls="panel-deploy-binary" aria-selected="false" tabindex="-1">Binary</button>
-              </div>
-              <div class="tab-panels">
-                <div class="tab-panel" role="tabpanel" id="panel-deploy-docker" aria-labelledby="tab-deploy-docker" tabindex="0">
-                  <div class="code-block">
-                    <pre tabindex="0" aria-label="Docker run command"><code id="code-docker">docker run -d --name mote \
+        <header class="section-head">
+          <div>
+            <p class="kicker">04 / Admin</p>
+            <h2>Writing and running it,<br>in <em>one admin.</em></h2>
+          </div>
+          <p class="section-lead">Plain HTML, CSS and JavaScript with no front-end build chain. Posts, pages, moments, navigation, media, comments, subscriptions and settings sit by domain, and modules can be switched on or off as needed.</p>
+        </header>
+
+        <div class="admin-tabs" data-tabs>
+          <div role="tablist" aria-label="Admin screens">
+            <button class="tab" type="button" role="tab" id="tab-admin-dashboard" aria-controls="panel-admin-dashboard" aria-selected="true" tabindex="0">Dashboard</button>
+            <button class="tab" type="button" role="tab" id="tab-admin-editor" aria-controls="panel-admin-editor" aria-selected="false" tabindex="-1">Markdown editor</button>
+            <button class="tab" type="button" role="tab" id="tab-admin-posts" aria-controls="panel-admin-posts" aria-selected="false" tabindex="-1">Posts</button>
+            <button class="tab" type="button" role="tab" id="tab-admin-media" aria-controls="panel-admin-media" aria-selected="false" tabindex="-1">Media library</button>
+            <button class="tab" type="button" role="tab" id="tab-admin-themes" aria-controls="panel-admin-themes" aria-selected="false" tabindex="-1">Themes</button>
+            <button class="tab" type="button" role="tab" id="tab-admin-modules" aria-controls="panel-admin-modules" aria-selected="false" tabindex="-1">Modules</button>
+            <button class="tab" type="button" role="tab" id="tab-admin-security" aria-controls="panel-admin-security" aria-selected="false" tabindex="-1">Security</button>
+            <button class="tab" type="button" role="tab" id="tab-admin-settings" aria-controls="panel-admin-settings" aria-selected="false" tabindex="-1">Site settings</button>
+          </div>
+
+          <div class="admin-panels">
+            <div class="tab-panel" role="tabpanel" id="panel-admin-dashboard" aria-labelledby="tab-admin-dashboard">
+              <div class="shot-frame"><img src="../assets/img/admin-dashboard.webp" width="1440" height="900" alt="Mote admin dashboard with counts for posts, drafts, moments, pages, categories, tags, comments and media." loading="lazy" decoding="async"></div>
+              <div class="tab-note"><strong>Dashboard</strong><p>Site content, version and runtime in one overview, with quick paths into common actions.</p></div>
+            </div>
+            <div class="tab-panel" role="tabpanel" id="panel-admin-editor" aria-labelledby="tab-admin-editor" hidden>
+              <div class="shot-frame"><img src="../assets/img/admin-editor.webp" width="1440" height="900" alt="Mote admin two-pane Markdown editor with writing on the left and live preview and content protection on the right." loading="lazy" decoding="async"></div>
+              <div class="tab-note"><strong>Markdown editor</strong><p>Two-pane live preview with revision history, content protection and pre-publish checks; no rich-text framework.</p></div>
+            </div>
+            <div class="tab-panel" role="tabpanel" id="panel-admin-posts" aria-labelledby="tab-admin-posts" hidden>
+              <div class="shot-frame"><img src="../assets/img/admin-posts.webp" width="1440" height="900" alt="Mote admin post management list with filters, batch actions and status labels." loading="lazy" decoding="async"></div>
+              <div class="tab-note"><strong>Posts</strong><p>Posts, pages and drafts in one place, with categories, tags, pinning, batch actions and a recycle bin.</p></div>
+            </div>
+            <div class="tab-panel" role="tabpanel" id="panel-admin-media" aria-labelledby="tab-admin-media" hidden>
+              <div class="shot-frame"><img src="../assets/img/admin-media.webp" width="1440" height="900" alt="Mote admin media library with thumbnails grouped by media group." loading="lazy" decoding="async"></div>
+              <div class="tab-note"><strong>Media library</strong><p>Media groups, storage paths and thumbnails; uploads generate WebP versions and responsive sizes.</p></div>
+            </div>
+            <div class="tab-panel" role="tabpanel" id="panel-admin-themes" aria-labelledby="tab-admin-themes" hidden>
+              <div class="shot-frame"><img src="../assets/img/admin-themes.webp" width="1440" height="900" alt="Mote admin theme management with the Mote Folio card, active state and action buttons." loading="lazy" decoding="async"></div>
+              <div class="tab-note"><strong>Themes</strong><p>Activate, upload, update and guard against accidental deletion; theme settings follow the <code>theme.json</code> schema.</p></div>
+            </div>
+            <div class="tab-panel" role="tabpanel" id="panel-admin-modules" aria-labelledby="tab-admin-modules" hidden>
+              <div class="shot-frame"><img src="../assets/img/admin-modules.webp" width="1440" height="900" alt="Mote admin modules with switches for comments, newsletter, IndexNow and other modules." loading="lazy" decoding="async"></div>
+              <div class="tab-note"><strong>Modules</strong><p>Comments, newsletter, IndexNow and analytics switch independently; disabling waits for in-flight work and loses no committed data.</p></div>
+            </div>
+            <div class="tab-panel" role="tabpanel" id="panel-admin-security" aria-labelledby="tab-admin-security" hidden>
+              <div class="shot-frame"><img src="../assets/img/admin-security.webp" width="1440" height="900" alt="Mote admin security settings with admin entry path, two-step verification, Passkey and sessions." loading="lazy" decoding="async"></div>
+              <div class="tab-note"><strong>Security</strong><p>Admin entry path, two-step verification, Passkey, sessions and password; sensitive actions require re-authentication.</p></div>
+            </div>
+            <div class="tab-panel" role="tabpanel" id="panel-admin-settings" aria-labelledby="tab-admin-settings" hidden>
+              <div class="shot-frame"><img src="../assets/img/admin-settings.webp" width="1440" height="900" alt="Mote admin site settings covering site identity, comments, footer, pagination and backup and restore." loading="lazy" decoding="async"></div>
+              <div class="tab-note"><strong>Site settings</strong><p>Site identity, comments, footer, pagination, backup and restore: site-level configuration in one verifiable place.</p></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="security">
+      <div class="wrap">
+        <header class="section-head">
+          <div>
+            <p class="kicker">05 / Security &amp; Upgrade</p>
+            <h2>Security is not a convention.<br>It is <em>borders and tests.</em></h2>
+          </div>
+          <p class="section-lead">1.1 ships a full security audit: 2 High, 18 Medium and several Low findings fixed, with regression tests for the critical paths. Grouped by surface, not just by ID.</p>
+        </header>
+
+        <div class="security-grid">
+          <article class="sec-card">
+            <h3>Accounts &amp; sessions<span>Identity boundary</span></h3>
+            <ul>
+              <li><span><strong>MFA is single-use:</strong> challenges, recovery codes and TOTP can no longer be raced or replayed, and sensitive TOTP operations are rate limited.</span></li>
+              <li><span><strong>Login and verification:</strong> login timing no longer reveals admin usernames; enabling or disabling two-step verification requires confirming the password again.</span></li>
+              <li><span><strong>Sessions and entry:</strong> session cookie paths are narrowed, API key fallback is tightened, and Passkey and challenge flows are validated end to end.</span></li>
+            </ul>
+          </article>
+          <article class="sec-card">
+            <h3>Outbound &amp; integrations<span>SSRF / credentials</span></h3>
+            <ul>
+              <li><span><strong>One outbound guard:</strong> <code>internal/safehttp</code> blocks cloud metadata and link-local addresses and validates every redirect hop.</span></li>
+              <li><span><strong>WebDAV:</strong> backup uploads no longer follow cross-site 301/302 redirects, so credentials cannot leak with a redirected request.</span></li>
+              <li><span><strong>Same gate everywhere:</strong> probe, site monitor, analytics proxy, webhooks, IndexNow, favicon and notifications share the guarded client.</span></li>
+            </ul>
+          </article>
+          <article class="sec-card">
+            <h3>Content &amp; subscriptions<span>Exposure / concurrency</span></h3>
+            <ul>
+              <li><span><strong>Encrypted posts:</strong> content no longer leaks through RSS, IndexNow or summary paths.</span></li>
+              <li><span><strong>Comments:</strong> anti-spam and minimum submission timing are enforced, and hidden content no longer accepts new comments or likes.</span></li>
+              <li><span><strong>Newsletter:</strong> unsubscribe token checks, concurrent-send deduplication, no delivery after unsubscribe, and sanitized notification templates and sensitive fields.</span></li>
+            </ul>
+          </article>
+          <article class="sec-card">
+            <h3>Files &amp; media<span>Uploads / transfer</span></h3>
+            <ul>
+              <li><span><strong>Content, not extension:</strong> media uploads verify the real MIME type, AVIF checks file magic, and responses send <code>X-Content-Type-Options: nosniff</code>.</span></li>
+              <li><span><strong>Import and export:</strong> WXR / zip paths and charsets are validated, and content transfer supports cancellation and size limits.</span></li>
+              <li><span><strong>Data consistency:</strong> the search index is cleaned after content deletion, restores and migrations are validated, and a setup failure no longer leaves the site stuck.</span></li>
+            </ul>
+          </article>
+        </div>
+
+        <div class="upgrade-card">
+          <div>
+            <p class="kicker">Read before upgrading</p>
+            <h3>From 1.0 to 1.1:<br>back up first, then replace.</h3>
+            <p>The database migrates automatically to v17 on startup; there are no breaking API changes. See the <a href="https://github.com/usxs/mote/blob/main/CHANGELOG.en.md" target="_blank" rel="noopener">changelog</a> for every entry.</p>
+          </div>
+          <ol>
+            <li>Back up both the data directory (<code>MOTE_DATA_DIR</code>) and the theme directory (<code>MOTE_THEMES_DIR</code> or <code>themes/</code> next to the binary) before upgrading.</li>
+            <li>Themes are no longer bundled with the bare binary: download the Release asset <code>folio.zip</code> and extract it to <code>themes/folio/</code>, or run <code>bash scripts/fetch-theme.sh --dest themes</code>. Docker images, the one-command installer and offline packages already include the official theme.</li>
+            <li>Behind a trusted reverse proxy, keep <code>MOTE_TRUSTED_PROXIES</code> configured correctly; forwarding headers from untrusted peers are ignored.</li>
+            <li>Public URLs, routes and APIs stay compatible, and OpenAPI remains authoritative. Replace the binary or pull the new image and restart.</li>
+          </ol>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="deploy">
+      <div class="wrap">
+        <header class="section-head">
+          <div>
+            <p class="kicker">06 / Deploy</p>
+            <h2>A few ways to deploy,<br>one <em>backend.</em></h2>
+          </div>
+          <p class="section-lead">Containers, the Linux installer or the bare binary all work. On first visit Mote takes you to the setup entry to configure the site, database and administrator.</p>
+        </header>
+
+        <div class="deploy-tabs" data-tabs>
+          <div role="tablist" aria-label="Deployment options">
+            <button class="tab" type="button" role="tab" id="tab-deploy-docker" aria-controls="panel-deploy-docker" aria-selected="true" tabindex="0">Docker</button>
+            <button class="tab" type="button" role="tab" id="tab-deploy-linux" aria-controls="panel-deploy-linux" aria-selected="false" tabindex="-1">Linux installer</button>
+            <button class="tab" type="button" role="tab" id="tab-deploy-binary" aria-controls="panel-deploy-binary" aria-selected="false" tabindex="-1">Bare binary</button>
+          </div>
+
+          <div class="tab-panel" role="tabpanel" id="panel-deploy-docker" aria-labelledby="tab-deploy-docker">
+            <div class="deploy-grid">
+              <div>
+                <div class="code-wrap">
+                  <div class="code-block"><pre tabindex="0" aria-label="Docker run command"><code id="code-docker">docker run -d --name mote --restart unless-stopped \
   -p 8787:8787 \
   -v mote-data:/data \
+  -v mote-themes:/themes \
   -e TZ=Asia/Shanghai \
-  ghcr.io/usxs/mote:latest</code></pre>
-                    <button class="copy-btn code-copy" type="button" data-copy-target="code-docker" data-copied-label="Copied" aria-label="Copy Docker command">
-                      <svg class="icon icon-copy" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
-                      <svg class="icon icon-check" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg>
-                    </button>
-                    <span class="sr-only copy-status" aria-live="polite"></span>
-                  </div>
+  ghcr.io/usxs/mote:latest</code></pre></div>
+                  <button class="code-copy" type="button" data-copy-target="code-docker" data-copied-label="Copied" aria-label="Copy Docker command">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="1"/><path d="M5 15V5a1 1 0 0 1 1-1h10"/></svg>
+                  </button>
+                  <span class="copy-status" role="status" aria-live="polite"></span>
                 </div>
-                <div class="tab-panel" role="tabpanel" id="panel-deploy-linux" aria-labelledby="tab-deploy-linux" tabindex="0" hidden>
-                  <div class="code-block">
-                    <pre tabindex="0" aria-label="Linux one-line install command"><code id="code-linux">curl -fsSL https://raw.githubusercontent.com/usxs/mote/main/scripts/install.sh -o /tmp/mote-install.sh &amp;&amp; sudo bash /tmp/mote-install.sh</code></pre>
-                    <button class="copy-btn code-copy" type="button" data-copy-target="code-linux" data-copied-label="Copied" aria-label="Copy Linux install command">
-                      <svg class="icon icon-copy" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
-                      <svg class="icon icon-check" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg>
-                    </button>
-                    <span class="sr-only copy-status" aria-live="polite"></span>
-                  </div>
-                </div>
-                <div class="tab-panel" role="tabpanel" id="panel-deploy-binary" aria-labelledby="tab-deploy-binary" tabindex="0" hidden>
-                  <div class="code-block">
-                    <pre tabindex="0" aria-label="Binary run command"><code id="code-binary">chmod +x mote-linux-amd64
-MOTE_DATA_DIR=./data ./mote-linux-amd64</code></pre>
-                    <button class="copy-btn code-copy" type="button" data-copy-target="code-binary" data-copied-label="Copied" aria-label="Copy binary run command">
-                      <svg class="icon icon-copy" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
-                      <svg class="icon icon-check" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg>
-                    </button>
-                    <span class="sr-only copy-status" aria-live="polite"></span>
-                  </div>
-                  <p class="code-note">Download the file for your platform from <a class="text-link" href="https://github.com/usxs/mote/releases" target="_blank" rel="noopener">Releases</a> first.</p>
+              </div>
+              <div class="deploy-aside">
+                <strong>Persist data and themes separately</strong>
+                <p>The image supports <code>linux/amd64</code> and <code>linux/arm64</code>, bundles the official theme and seeds it into the <code>/themes</code> volume on first start without overwriting existing themes.</p>
+                <div class="steps">
+                  <div class="step"><span class="step-num">01</span><span><strong>Start the container</strong> with <code>/data</code> and <code>/themes</code> mounted.</span></div>
+                  <div class="step"><span class="step-num">02</span><span>Open <code>http://localhost:8787/setup</code> and finish the setup wizard.</span></div>
+                  <div class="step"><span class="step-num">03</span><span>Put a domain and HTTPS reverse proxy in front, and set <code>MOTE_TRUSTED_PROXIES</code> when needed.</span></div>
                 </div>
               </div>
             </div>
           </div>
 
-          <div class="step">
-            <h3 class="step-title"><span class="step-tag">Step 2</span>Finish the wizard</h3>
-            <p class="step-desc">Open <code>http://localhost:8787/</code> and follow the wizard to set up the site, database and administrator; setup takes only a few moments.</p>
+          <div class="tab-panel" role="tabpanel" id="panel-deploy-linux" aria-labelledby="tab-deploy-linux" hidden>
+            <div class="deploy-grid">
+              <div>
+                <div class="code-wrap">
+                  <div class="code-block"><pre tabindex="0" aria-label="Linux installer command"><code id="code-linux">curl -fsSL https://raw.githubusercontent.com/usxs/mote/main/scripts/install.sh -o /tmp/mote-install.sh &amp;&amp; sudo bash /tmp/mote-install.sh</code></pre></div>
+                  <button class="code-copy" type="button" data-copy-target="code-linux" data-copied-label="Copied" aria-label="Copy Linux installer command">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="1"/><path d="M5 15V5a1 1 0 0 1 1-1h10"/></svg>
+                  </button>
+                  <span class="copy-status" role="status" aria-live="polite"></span>
+                </div>
+              </div>
+              <div class="deploy-aside">
+                <strong>One command, handled by systemd</strong>
+                <p>The script detects <code>amd64</code> / <code>arm64</code>, downloads the matching Release binary and sets up a systemd service.</p>
+                <div class="steps">
+                  <div class="step"><span class="step-num">01</span><span><strong>Run the installer</strong>; it falls back to mirrors when GitHub is unreachable.</span></div>
+                  <div class="step"><span class="step-num">02</span><span>On first install the official <code>folio.zip</code> is seeded into <code>/opt/mote/themes</code>; upgrades never overwrite existing themes.</span></div>
+                  <div class="step"><span class="step-num">03</span><span>Open the setup entry printed by the script and finish site configuration.</span></div>
+                </div>
+              </div>
+            </div>
           </div>
 
-          <div class="step">
-            <h3 class="step-title"><span class="step-tag">Step 3</span>Start writing</h3>
-            <p class="step-desc">Open <code>/admin/</code> to write your first post. We recommend enabling two-step verification in security settings, and turning on newsletters or backups when you need them.</p>
+          <div class="tab-panel" role="tabpanel" id="panel-deploy-binary" aria-labelledby="tab-deploy-binary" hidden>
+            <div class="deploy-grid">
+              <div>
+                <div class="code-wrap">
+                  <div class="code-block"><pre tabindex="0" aria-label="Bare binary deploy command"><code id="code-binary">mkdir -p themes/folio
+unzip -q folio.zip -d themes/folio
+MOTE_DATA_DIR=./data MOTE_THEMES_DIR=./themes ./mote-linux-amd64</code></pre></div>
+                  <button class="code-copy" type="button" data-copy-target="code-binary" data-copied-label="Copied" aria-label="Copy bare binary command">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="1"/><path d="M5 15V5a1 1 0 0 1 1-1h10"/></svg>
+                  </button>
+                  <span class="copy-status" role="status" aria-live="polite"></span>
+                </div>
+              </div>
+              <div class="deploy-aside">
+                <strong>Binary + theme directory</strong>
+                <p>Themes are no longer bundled with the bare binary. Download the matching binary and <code>folio.zip</code> from the Release and place them as shown.</p>
+                <div class="steps">
+                  <div class="step"><span class="step-num">01</span><span><strong>Download binary and folio.zip</strong>, or run <code>bash scripts/fetch-theme.sh --dest themes</code>.</span></div>
+                  <div class="step"><span class="step-num">02</span><span>Extract the theme to <code>themes/folio/</code>, or point <code>MOTE_THEMES_DIR</code> at an existing theme directory.</span></div>
+                  <div class="step"><span class="step-num">03</span><span>Start Mote and visit <code>/setup</code>; set <code>MOTE_ADMIN_PATH</code> to move the admin entry.</span></div>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
 
         <div class="help-grid">
-          <div class="info-panel">
-            <h3>Need a domain and HTTPS?</h3>
-            <p>Use an Nginx reverse proxy or Cloudflare Tunnel; see the <a class="text-link" href="/docs/deployment/">deployment guide</a>.</p>
-          </div>
-          <div class="info-panel">
-            <h3>Upgrades and backups</h3>
-            <p>Keep the data directory, or use encrypted backups, restore and content export from the admin; see the <a class="text-link" href="/docs/faq/">FAQ</a>.</p>
-          </div>
-        </div>
-
-        <div class="button-row section-actions">
-          <a class="btn btn-primary" href="/docs/">Read the full documentation</a>
+          <div class="help-item"><h4>Deploy and upgrade</h4><p>Reverse proxy, HTTPS, <code>MOTE_TRUSTED_PROXIES</code>, backup and restore.<br><a href="../docs/deployment/">Read the deployment guide</a></p></div>
+          <div class="help-item"><h4>Configuration and themes</h4><p>Environment variables, site settings, template placeholders and theme development.<br><a href="../docs/configuration/">Configuration</a> · <a href="../docs/theme-development/">Theme development</a></p></div>
+          <div class="help-item"><h4>When something breaks</h4><p>Setup, theme 503, migrations and common errors.<br><a href="../docs/faq/">FAQ</a> · <a href="../docs/api/">API reference</a></p></div>
         </div>
       </div>
     </section>
 
-    <section class="section app" id="app" aria-labelledby="app-title">
+    <section class="section" id="app">
       <div class="wrap">
-        <h2 id="app-title">Manage your site from your phone</h2>
-        <div class="split app-split">
-          <div class="app-shots">
-            <figure class="frame app-shot">
-              <img src="../assets/img/app-android-dashboard.webp" width="375" height="666" alt="Mote Android app dashboard showing an overview of site content." loading="lazy" decoding="async">
-            </figure>
-            <figure class="frame app-shot">
-              <img src="../assets/img/app-editor.webp" width="375" height="815" alt="Mote app Markdown editor with an editing area and preview." loading="lazy" decoding="async">
-            </figure>
-            <figure class="frame app-shot">
-              <img src="../assets/img/app-android-moments.webp" width="375" height="666" alt="Mote Android app moments list showing published short posts." loading="lazy" decoding="async">
-            </figure>
-          </div>
-          <div class="split-copy">
-            <div class="app-group">
-              <h3>Platforms</h3>
-              <ul class="plain-list">
-                <li>iPhone (iOS 17 or later)</li>
-                <li>iPad (iPadOS 17 or later)</li>
-                <li>Android (8.0 or later)</li>
-                <li>Foldables adapt to screen width</li>
-              </ul>
-            </div>
-            <div class="app-group">
-              <h3>Features</h3>
-              <p>Bind your site by QR code to check the dashboard, edit and preview Markdown, publish moments, moderate comments, upload media, and maintain pages and navigation.</p>
-            </div>
-            <p class="status-pill">Currently 0.3.7, Beta on all platforms.</p>
-            <div class="button-row app-actions">
+        <div class="app-band">
+          <div class="app-copy">
+            <p class="eyebrow"><span class="dot"></span><span>Admin app</span><span class="sep">/</span><span>0.3.7 Beta</span></p>
+            <h3>Jot something down,<br>even away from the desk.</h3>
+            <p>A native client for the same Mote site: read posts, publish moments, upload images and manage media from your phone. Released independently of the backend, with no third-party dependencies.</p>
+            <p class="app-meta"><span>iPhone · iOS 17+</span><span>Android · 8.0+</span><span>All-platform Beta</span></p>
+            <div class="app-actions">
               <a class="btn btn-primary" href="https://github.com/usxs/mote-app/releases/latest" target="_blank" rel="noopener">Android APK</a>
-              <span class="ios-group">
-                <a class="btn btn-secondary" href="https://github.com/usxs/mote-app/releases/latest" target="_blank" rel="noopener">iOS IPA</a>
-                <span class="hint">Unsigned, requires self-signing</span>
-              </span>
+              <a class="btn btn-secondary" href="https://github.com/usxs/mote-app/releases/latest" target="_blank" rel="noopener">iOS IPA</a>
+              <a class="text-link" href="https://github.com/usxs/mote-app" target="_blank" rel="noopener">App source</a>
+              <span class="status-pill">Currently 0.3.7 Beta</span>
             </div>
-            <p class="app-source"><a class="text-link" href="https://github.com/usxs/mote-app" target="_blank" rel="noopener">View source</a></p>
-            <div class="callout">
-              <svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 22s8-3.6 8-10V5l-8-3-8 3v7c0 6.4 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
-              <p>The binding QR code is equivalent to admin credentials. Do not share it or save a screenshot of it.</p>
-            </div>
+          </div>
+          <div class="app-shots">
+            <img src="../assets/img/app-android-dashboard.webp" width="375" height="666" alt="Mote app dashboard." loading="lazy" decoding="async">
+            <img src="../assets/img/app-editor.webp" width="375" height="666" alt="Mote app post editor." loading="lazy" decoding="async">
           </div>
         </div>
       </div>
     </section>
 
-    <section class="section" id="github" aria-labelledby="github-title">
+    <section class="section" id="repo">
       <div class="wrap">
-        <h2 id="github-title">Open source, actively updated</h2>
-        <div class="card github-card">
-          <div class="github-main">
-            <h3 class="repo-name">usxs/mote</h3>
-            <p class="repo-desc">Mote is a lightweight self-hosted content system under the MIT + NO CLAUDE License (MITNC-1.0): MIT permissions with Anthropic and Claude expressly excluded, credited to usxs.</p>
-            <ul class="link-list">
-              <li><a class="text-link" href="https://github.com/usxs/mote/releases" target="_blank" rel="noopener">Releases</a></li>
-              <li><a class="text-link" href="https://github.com/usxs/mote/blob/main/CHANGELOG.en.md" target="_blank" rel="noopener">Changelog</a></li>
-              <li><a class="text-link" href="https://github.com/usxs/mote/issues" target="_blank" rel="noopener">Issues</a></li>
-              <li><a class="text-link" href="https://github.com/usxs/mote/blob/main/LICENSE" target="_blank" rel="noopener">MITNC-1.0 License</a></li>
-            </ul>
+        <div class="repo-card">
+          <div>
+            <h3>Source code, changelog and every release.</h3>
+            <p>Mote is open source under MITNC-1.0. Releases ship binaries, the official theme package and image notes.</p>
           </div>
-          <div class="repo-stats" data-github-stats hidden>
-            <div class="repo-stat" data-stat="stars" hidden>
-              <p class="stat-value" data-github-stars></p>
-              <p class="stat-label">Stars</p>
-            </div>
-            <div class="repo-stat" data-stat="version" hidden>
-              <p class="stat-value" data-github-version></p>
-              <p class="stat-label">Latest version</p>
-            </div>
+          <div class="repo-stats" data-github-stats>
+            <div class="repo-stat"><span>GitHub Stars</span><strong data-github-stars hidden>—</strong></div>
+            <div class="repo-stat"><span>Latest release</span><strong data-github-version hidden>—</strong></div>
+            <div class="repo-stat"><span>License</span><strong>MITNC-1.0</strong></div>
           </div>
         </div>
+        <div style="margin-top:16px"><a class="text-link" href="https://github.com/usxs/mote" target="_blank" rel="noopener">Visit usxs/mote</a> <span aria-hidden="true" style="color:var(--muted);margin:0 8px">/</span> <a class="text-link" href="https://github.com/usxs/mote-theme-folio" target="_blank" rel="noopener">Mote Folio theme repository</a></div>
       </div>
     </section>
 
-    <section class="section cta" id="cta" aria-labelledby="cta-title">
-      <div class="wrap cta-inner">
-        <h2 id="cta-title">Ready to bring your content back home?</h2>
-        <p class="cta-desc">Get Mote running locally in minutes, or sign in to the demo and try writing a post and editing your navigation first.</p>
-        <div class="button-row cta-actions">
-          <a class="btn btn-primary" href="/docs/quickstart/">Read the deployment docs</a>
-          <a class="btn btn-secondary" href="https://demo.mote.blog" target="_blank" rel="noopener">Open the demo</a>
+    <section class="cta">
+      <div class="wrap cta-grid">
+        <h2>Put your content back on <em>your own server.</em></h2>
+        <div>
+          <p>Start with one Go backend binary, one theme directory and one setup wizard. Mote does not choose your interface for you or take your data.</p>
+          <div class="cta-actions">
+            <a class="btn btn-primary" href="#deploy">Deploy Mote</a>
+            <a class="btn btn-secondary" href="../docs/quickstart/">Read quickstart</a>
+          </div>
         </div>
       </div>
     </section>
@@ -534,49 +593,39 @@ MOTE_DATA_DIR=./data ./mote-linux-amd64</code></pre>
   <footer class="site-footer">
     <div class="wrap">
       <div class="footer-grid">
-        <div class="footer-brand">
-          <a class="brand" href="../" aria-label="Mote home">
-            <img src="../favicon.svg" width="28" height="28" alt="Mote" loading="lazy" decoding="async">
-            <span>Mote</span>
+        <div class="footer-brand-col">
+          <a class="footer-brand" href="../" aria-label="Mote home">
+            <img src="../favicon.svg" width="26" height="26" alt="Mote" loading="lazy" decoding="async">
+            <strong>Mote</strong>
           </a>
-          <p>A lightweight self-hosted content system for posts, moments and site navigation.</p>
+          <p class="footer-note">A quiet, self-hosted content system. One Go backend binary, a standalone theme directory — interface and data stay in your hands.</p>
         </div>
-        <nav class="footer-col" aria-label="Product">
-          <h3>Product</h3>
-          <ul>
-            <li><a href="#features">Features</a></li>
-            <li><a href="#admin">Admin</a></li>
-            <li><a href="#demo">Demo</a></li>
-            <li><a href="#deploy">Deployment</a></li>
-            <li><a href="#app">App</a></li>
-          </ul>
-        </nav>
-        <nav class="footer-col" aria-label="Resources">
-          <h3>Resources</h3>
-          <ul>
-            <li>
-              <a href="/docs/">Docs</a>
-              <span class="footer-note">The docs are in Chinese; see the README on GitHub for an English introduction.</span>
-            </li>
-            <li><a href="/docs/quickstart/">Quick start</a></li>
-            <li><a href="/docs/deployment/">Deployment guide</a></li>
-            <li><a href="https://github.com/usxs/mote/blob/main/CHANGELOG.en.md" target="_blank" rel="noopener">Changelog</a></li>
-            <li><a href="https://github.com/usxs/mote/blob/main/api/openapi.yaml" target="_blank" rel="noopener">API contract</a></li>
-          </ul>
-        </nav>
-        <nav class="footer-col" aria-label="Open source">
-          <h3>Open source</h3>
-          <ul>
-            <li><a href="https://github.com/usxs/mote" target="_blank" rel="noopener">GitHub</a></li>
-            <li><a href="https://github.com/usxs/mote/releases" target="_blank" rel="noopener">Releases</a></li>
-            <li><a href="https://github.com/usxs/mote/issues" target="_blank" rel="noopener">Issues</a></li>
-            <li><a href="https://github.com/usxs/mote-app" target="_blank" rel="noopener">mote-app</a></li>
-          </ul>
-        </nav>
+        <div class="footer-col">
+          <h4>Product</h4>
+          <a href="#release">1.1 release</a>
+          <a href="#themes">Themes</a>
+          <a href="#admin">Admin</a>
+          <a href="#app">Admin app</a>
+        </div>
+        <div class="footer-col">
+          <h4>Docs</h4>
+          <a href="../docs/quickstart/">Quickstart</a>
+          <a href="../docs/deployment/">Deployment</a>
+          <a href="../docs/configuration/">Configuration</a>
+          <a href="../docs/theme-development/">Theme development</a>
+          <a href="../docs/api/">API</a>
+        </div>
+        <div class="footer-col">
+          <h4>Project</h4>
+          <a href="https://github.com/usxs/mote" target="_blank" rel="noopener">GitHub</a>
+          <a href="https://github.com/usxs/mote/blob/main/CHANGELOG.en.md" target="_blank" rel="noopener">Changelog</a>
+          <a href="https://github.com/usxs/mote-theme-folio" target="_blank" rel="noopener">Mote Folio</a>
+          <a href="https://github.com/usxs/mote/issues" target="_blank" rel="noopener">Issues</a>
+        </div>
       </div>
       <div class="footer-bottom">
-        <p>© 2026 usxs · MITNC-1.0</p>
-        <a class="footer-lang" href="../" hreflang="zh-Hans" lang="zh-CN" aria-label="切换到中文">中文</a>
+        <span>© 2026 Mote · MITNC-1.0</span>
+        <span><a href="../" hreflang="zh-Hans" lang="zh-CN">中文</a> · v1.1.0</span>
       </div>
     </div>
   </footer>

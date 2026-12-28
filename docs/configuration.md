@@ -17,6 +17,9 @@ Mote 的配置分两层：**启动参数/环境变量**决定进程怎么跑，*
 | `MOTE_DATA_DIR` | 数据目录；存放 `config.json`、SQLite、`uploads/` |
 | `MOTE_LISTEN` | 监听地址，如 `127.0.0.1:8787` |
 | `MOTE_ADMIN_PATH` | 管理后台挂载路径，默认 `/admin`；见下文「后台入口」 |
+| `MOTE_THEMES_DIR` | 主题目录；未设置时优先使用程序同级 `themes/`，否则回退到数据目录下的 `themes/` |
+| `MOTE_TRUSTED_PROXIES` | 可信反向代理 IP/CIDR 列表（逗号分隔）；默认不信任转发头，见 [部署](deployment.md) |
+| `MOTE_TLS_CERT` / `MOTE_TLS_KEY` | 可选的 TLS 证书与私钥路径，用于直接启用 HTTPS |
 | `MOTE_DB_DRIVER` | `sqlite` 或 `mysql`，覆盖 `config.json` 中的数据库类型 |
 | `MOTE_DB_DSN` | 覆盖数据库连接串。SQLite 为文件路径；MySQL 为 Go DSN |
 | `MOTE_SETUP_TOKEN` | 非空时，初始化向导要求 `X-Setup-Token`（或 `?token=`） |
@@ -50,8 +53,11 @@ Mote 的配置分两层：**启动参数/环境变量**决定进程怎么跑，*
 data/
 ├── config.json         # 0600，含数据库 DSN（MySQL 密码明文），请保护
 ├── mote.db             # SQLite（WAL 模式，另有 -wal/-shm）
-└── uploads/            # 媒体文件（所有分组平铺在同一目录），通过 /media/<文件名> 访问
+├── uploads/            # 媒体文件（所有分组平铺在同一目录），通过 /media/<文件名> 访问
+└── themes/             # 回退主题目录（见下方说明）
 ```
+
+前台主题位于独立主题目录：优先 `MOTE_THEMES_DIR`，未设置时使用程序同级的 `themes/`，都不存在时回退到数据目录下的 `themes/`。Docker 镜像、安装脚本和离线包会预置官方主题；手动部署裸二进制时请自行安装主题。备份和升级前请同时保留数据目录与主题目录。
 
 媒体分组仅保存在数据库中，升级时只新增分组表与 `media.group_id` 关联列并回填默认分组，不移动已有文件、不改变 URL、不重写引用；移动图片只更新分组归属。备份与恢复会递归包含 `uploads/` 目录。
 
@@ -139,7 +145,7 @@ Newsletter 与 IndexNow 的运行时配置：
 
 回收站内容默认保留 30 天，后台保存设置或定时清理任务会按该值清理过期条目；要禁用自动清理将 `site.recycle_retention_days` 设为 `0`。IndexNow 的公开 Key 文件路径为 `/<key>.txt`，仅在 `indexnow.enabled=true` 且 Key 合法时提供。
 
-评论反垃圾规则在「设置 → 评论设置」维护：同一 IP 的评论提交按 `comment_rate_limit`/`comment_rate_burst` 做令牌桶限流（429 `rate_limited`）；`comment_min_seconds` 要求评论表单至少填写指定秒数（`started_at` 缺失或为 0 时不做最短时间拒绝，兼容旧客户端）；`comment_keywords` 命中返回 400 `blocked_content`；`comment_max_links` 统计正文中的 `http(s)://` 与 `www.` 链接，超限返回 400 `too_many_links`。`website` 蜜罐字段填写时静默返回成功但不落库。
+评论反垃圾规则在「设置 → 评论设置」维护：同一 IP 的评论提交按 `comment_rate_limit`/`comment_rate_burst` 做令牌桶限流（429 `rate_limited`）；`comment_min_seconds` 要求评论表单至少填写指定秒数（开启时 `started_at` 缺失、为 0、位于未来或填写过快均返回 429 `rate_limited`，前端表单会自动携带该时间戳）；`comment_keywords` 命中返回 400 `blocked_content`；`comment_max_links` 统计正文中的 `http(s)://` 与 `www.` 链接，超限返回 400 `too_many_links`。`website` 蜜罐字段填写时静默返回成功但不落库。
 
 链接检查默认每 24 小时扫描公开文章与页面中的站内链接（`/post/`、`/page/` 等），后台可手动立即检查；外部链接默认不检查，开启后每次最多检查 80 个唯一外链。服务启动约 20 秒后首次运行，之后每分钟检查是否到达 `site.link_check_interval_hours`（最小 1 小时）间隔。文章/页面修订历史保留最近 30 个不同版本（阅读数等非内容字段变化不产生新版本），数据库迁移至 v14 新增修订与链接检查表及 `media.alt` 列。
 

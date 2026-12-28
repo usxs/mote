@@ -4,23 +4,61 @@ All notable changes to Mote are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project aims
 to use [Semantic Versioning](https://semver.org/).
 
-The latest release is **v1.0.9**. An English mirror is maintained in
+The latest release is **v1.1.0**. An English mirror is maintained in
 [CHANGELOG.en.md](CHANGELOG.en.md); both files are used to build bilingual
 GitHub Release notes.
+
+## [1.1.0] - 2026-12-28
+
+### Added
+
+- 新增 `internal/lifecycle` 通用后台 worker 生命周期管理，各模块可独立停止与启动；关闭模块时等待在途任务退出，不残留 goroutine，也不丢失已提交的数据。
+- 新增 `internal/model` 纯展示模型与 `internal/arch` 可执行依赖方向测试，`go test ./...` 自动校验分层只能向下依赖。
+- 新增性能与安全回归测试，覆盖列表查询、导入导出、认证限流与出站请求边界。
+
+### Changed
+
+- 后端架构解耦：将单体 `internal/server` 按领域拆分为 `httpx`、`sitecfg` 与 `redirects`、`probe`、`webhooks`、`monitor`、`media`、`modules`、`notifications`、`links`、`captcha`、`comments`、`indexnow`、`authn`、`newsletter`、`analytics`、`feed`、`favicon`、`themes`、`portability` 等领域子包，净迁出约 1.1 万行代码；`cmd/mote` 仍是唯一 composition root，`internal/server/services.go` 通过窄接口向子包注入依赖。
+- 同步解耦 `internal/store`（模型迁移、自动备份、搜索同步与生命周期等拆分）；路由、URL、公开 API 与数据库结构保持兼容，数据库迁移到 v17（启动时自动迁移，升级前请备份）。
+- 性能优化：基于真实二进制、8 并发、500 篇文章的基准测试，文章列表首页 p50 从 1914.98ms 降至 29.50ms（约 65×），`GET /api/v1/posts` 从 26.85ms 降至 2.73ms（约 9.8×），`GET /api/admin/posts` 从 25.55ms 降至 2.18ms（约 11.7×）。主要来自移除请求路径中的重复计算与查询、优化生命周期与缓存、优化列表查询及 `ListTags` 等标签查询（基准测试结果，实际耗时随环境变化）。
+- 静态资源查询串提升到 `1.1.0`；更新 README、更新日志、配置与部署文档及 OpenAPI。
+
+### Security
+
+- 修复全量安全审计发现的 2 个 High、18 个 Medium 及若干 Low 问题，主要包括：
+  - 修复 WebDAV 备份 PUT 请求跟随重定向时可能向第三方泄露凭据的问题。
+  - 出站 HTTP 请求统一经由 `internal/safehttp` 校验：禁止访问云元数据与链路本地地址，并逐跳校验重定向，覆盖探针、站点监测、统计代理、Webhook、IndexNow、Favicon 与通知等出站场景。
+  - 认证与会话：修复登录时序用户枚举，为 MFA/TOTP 等敏感操作增加限流，收紧 API Key 回退逻辑、CSRF 防护与限流器内存上限，2FA 启用/禁用增加口令确认，加强备份恢复与迁移校验。
+  - 内容与订阅：防止加密文章内容通过 RSS/IndexNow 泄露；加强评论反垃圾与时间校验；加固退订 token 校验，修复 Newsletter worker 并发重复发送与尝试次数竞态；清理通知模板、设置与敏感字段输出。
+  - 文件与导入：加强媒体 MIME/AVIF 内容校验与 `X-Content-Type-Options: nosniff`；修复 WXR/zip 路径与字符集处理问题；为内容导入导出增加取消与大小上限；加强管理后台输出转义。
+
+### Fixed
+
+- 修复 WebDAV 与自动备份中的调度并发、时区、取消和远端备份清理问题。
+- 修复站点设置、主题管理、探针、站点监测、数据统计、评论、导航、友链、瞬间、多语言与 AI 提示词等功能问题。
+- 修复搜索索引的 FTS 同步与内容删除后的清理问题。
+- `go test -race ./...` 通过，并补充上述问题的回归测试。
+
+### 升级说明
+
+1. 裸二进制部署不包含默认主题：请同时下载 Release 资产 `folio.zip`（或使用 `bash scripts/fetch-theme.sh --dest themes`），解压到 `themes/folio/`（或设置 `MOTE_THEMES_DIR`）；Docker 镜像、一键安装脚本和离线包已预置主题。
+2. 升级前请备份 `MOTE_DATA_DIR` 与 `MOTE_THEMES_DIR`；数据库会在启动时自动迁移到 v17。
+3. 如使用可信反向代理，请继续正确配置 `MOTE_TRUSTED_PROXIES`。
+4. 无公开 API 破坏性变更（以 OpenAPI 为准）。
 
 ## [1.0.9] - 2026-12-27
 
 ### Changed
 
-- 内置默认主题拆分为独立仓库 Mote Folio（`usxs/mote-theme-folio`），后端不再内嵌 `frontend/` 静态文件；所有主题统一从主题目录加载，`active_theme` 失效或仍为 `default` 时自动回退到 `folio` 或首个可用主题，没有可用主题时公开页面返回 503 引导安装，后台仍可管理。
+- 默认主题拆分为独立仓库 Mote Folio（`usxs/mote-theme-folio`），后端仓库不再包含 `frontend/` 静态模板；所有主题统一从主题目录加载，`active_theme` 失效或仍为 `default` 时自动回退到 `folio` 或首个可用主题，没有可用主题时公开页面返回 503 引导安装，后台仍可管理。
 - 首页 Hero 改为主题能力声明：主题在 `theme.json` 的 `hero` 中指定模板与布尔开关，后端按主题设置通用 SSR 注入 `hero.html`（Mote Folio 使用 `theme.folio.hero_enabled`）；站点级设置（页脚、备案、分页、默认封面等）保留在后台「站点设置」，主题设置只展示当前主题 schema。
-- 后台主题管理支持官方主题一键更新（读取 `theme.json` 的 `repository` / `release_asset` 拉取 GitHub 最新 Release 并原地替换，保留主题设置）与上传 zip 覆盖更新；当前启用主题禁止删除，必须先切换再删除，删除后不再自动回退到内置主题。
-- 新增 `scripts/fetch-theme.sh` 下载并安全校验官方主题包（拒绝路径穿越、符号链接、异常体积与压缩比），安装脚本、离线包、Docker 镜像与重试发布流程统一预置/校验最新 `folio.zip`；Docker 首次启动将镜像内置主题播种到 `/themes` 卷且不覆盖已有主题。
+- 后台主题管理支持官方主题一键更新（读取 `theme.json` 的 `repository` / `release_asset` 拉取 GitHub 最新 Release 并原地替换，保留主题设置）与上传 zip 覆盖更新；当前启用主题禁止删除，必须先切换再删除，删除后不再自动回退到默认主题。
+- 新增 `scripts/fetch-theme.sh` 下载并安全校验官方主题包（拒绝路径穿越、符号链接、异常体积与压缩比），安装脚本、离线包、Docker 镜像与重试发布流程统一预置/校验最新 `folio.zip`；Docker 首次启动将镜像携带的官方主题包播种到 `/themes` 卷且不覆盖已有主题。
 - 主题 HTML 使用 `{{MOTE_ASSET_VERSION}}` 占位符引用后端 `fonts.css`，避免后端字体升级被主题缓存冻结；更新后台文案与中英文词典、OpenAPI、主题开发/前端/部署/配置文档与官网；静态资源查询串提升到 `1.0.9`。
 
 ### Removed
 
-- 移除后端内嵌默认主题 `frontend/`、`FrontendFS` / `FrontendBuiltin` 配置及相关内嵌资源测试。
+- 移除 `frontend/` 内置模板目录、`FrontendFS` / `FrontendBuiltin` 配置及相关内嵌资源测试。
 
 ### Fixed
 
@@ -140,7 +178,7 @@ GitHub Release notes.
 - 新增内容导出/导入：导出 zip 包含 manifest、Markdown 原文、可逆 frontmatter 与引用媒体（默认跳过加密文章并报告）；支持导入 Mote 导出包和 WordPress WXR（HTML 转 Markdown、分类标签映射、可选下载远程媒体并防 SSRF），冲突项默认跳过且逐项报告，不触发全量搜索重建。
 - 新增通用 Webhook 通知与投递记录：支持通用 JSON POST、企业微信、钉钉（加签/关键词）、飞书（签名）、Telegram；通用请求携带 `X-Mote-Signature` HMAC-SHA256 签名，覆盖内容发布/更新/删除、评论、友链审核、备份失败/恢复、监测异常和测试事件。投递任务持久化并有限重试，默认仅允许公网 HTTPS，内网/HTTP 仅可通过高级开关显式开启。
 - 新增 IndexNow 集成：默认关闭，开启后生成随机 Key 并提供 `/<key>.txt`，文章/页面首次公开或公开更新时异步提交，支持去重队列、失败重试、日志和手动重推全站。
-- 新增 Newsletter 双确认订阅：支持订阅确认、退订落地页与一键退订、SMTP 群发、失败重试且不重发已成功项、`List-Unsubscribe` 邮件头、订阅者搜索/CSV 导出、活动预览/测试/群发/投递记录；内置主题页脚订阅表单默认关闭，可通过 `site.newsletter_form_enabled` 开启。
+- 新增 Newsletter 双确认订阅：支持订阅确认、退订落地页与一键退订、SMTP 群发、失败重试且不重发已成功项、`List-Unsubscribe` 邮件头、订阅者搜索/CSV 导出、活动预览/测试/群发/投递记录；官方主题页脚订阅表单默认关闭，可通过 `site.newsletter_form_enabled` 开启。
 - 新增后台上传功能的国际化文案，以及回收站、跳转管理、内容导入导出、Webhook、IndexNow、Newsletter 管理界面与前台订阅表单样式。
 - 文章与页面编辑器新增修订历史：每次保存自动记录内容快照（每对象保留最近 30 个不同版本），支持查看历史正文并一键恢复；加密文章拒绝从历史版本恢复。编辑器同时每 60 秒将未保存内容暂存到浏览器本地草稿，刷新或重新进入后可恢复或丢弃；文章改为自动保留最近 30 个历史版本后，不再依赖手动备份。
 - 新增专题（系列合集）与相关文章：后台可创建/编辑/删除专题，文章可多选所属专题与手动相关文章；前台新增 `/topic/{slug}` 专题聚合页、文章页专题链接与相关文章区块，以及 `GET /api/v1/topics`、`/api/v1/topics/{slug}`、`/api/v1/posts/{slug}/related` 公开接口；未手动指定相关文章时按共享标签/分类自动推荐。
@@ -419,7 +457,7 @@ GitHub Release notes.
   `assets/app.js`。
 - **移除快照兜底**：删除 `/snapshot.json`、快照生成工具和 `make snapshot`；
   `GET /api/v1/snapshot` 保留为公开数据导出接口，供备份、迁移和外部消费。
-- **移除内置 Sky Blog 主题**：默认主题继续内嵌在二进制中，外部主题按新的
+- **移除内置 Sky Blog 主题**：默认主题由主题目录提供，外部主题按新的
   MPA 契约开发；旧版客户端渲染主题需要迁移。
 
 ### Fixed
@@ -511,7 +549,7 @@ GitHub Release notes.
 - 后台「主题管理」与「主题设置」合并为同一页：主题列表、安装、切换和当前
   主题设置集中管理，侧边栏只保留一个「主题管理」入口。
 - 默认主题的列表分页、默认封面和页脚信息从「设置」中的分散位置移到
-  「系统 → 主题管理」；内置默认主题仍映射回原有 `site.*` 字段，保存后与
+  「系统 → 主题管理」；默认主题仍映射回原有 `site.*` 字段，保存后与
   既有设置接口完全兼容。
 - `scripts/install.sh` 支持使用同目录的本地二进制和 `themes/` 目录；
   `scripts/package-release.sh` 可生成本地离线安装包及主题 zip，便于离线部署。
@@ -673,7 +711,7 @@ GitHub Release notes.
 
 - **设置 → 文章设置** 新增「开启默认封面图」开关和三款内置预设封面。
   没有自定义封面的文章会按文章 ID 稳定分配预设图；自定义封面始终优先，
-  关闭开关不会清空已有自定义封面。预设资源内嵌在二进制中，不依赖外链。
+  关闭开关不会清空已有自定义封面。预设资源随官方主题分发，不依赖外链。
 - `/snapshot.json` 改为动态生成，返回当前站点的真实文章、瞬间、导航与页面数据，
   带 5 分钟缓存；数据库未初始化或生成失败时回退到仓库内置的空快照。
   这修复了生产环境离线时显示 `Mote / 0 篇文章` 空 Demo 的问题。
@@ -706,7 +744,7 @@ GitHub Release notes.
 
 - 无需数据库结构迁移。
 - 新配置键 `site.default_cover` 默认关闭；开启后只影响没有自定义封面的文章。
-- 生产环境部署本版本后，`/snapshot.json` 不再依赖构建时生成的内嵌快照；
+- 生产环境部署本版本后，`/snapshot.json` 不再依赖构建时生成的静态快照；
   首次请求会按当前数据库内容生成并缓存 5 分钟。
 
 ## [0.4.9] - 2026-12-06
@@ -844,7 +882,7 @@ First public-ready baseline of the rewritten Mote codebase.
 
 ### Added
 
-- Go single-binary backend with embedded admin console and public frontend.
+- Go backend binary with themed public pages and an embedded admin console.
 - First-run setup wizard: site identity, SQLite/MySQL selection and admin
   account. (The old fourth step that downloaded a separate frontend bundle has
   since been removed.)

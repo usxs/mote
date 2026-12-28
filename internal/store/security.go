@@ -2,7 +2,9 @@ package store
 
 import (
 	"context"
+	"crypto/subtle"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -15,6 +17,55 @@ func (s *Store) UpdateAdminTOTP(ctx context.Context, id int64, secret string, en
 		`UPDATE admins SET totp_secret = ?, totp_enabled = ?, recovery_codes = ?, updated_at = ? WHERE id = ?`,
 		secret, enabled, recoveryCodes, time.Now().Unix(), id)
 	return err
+}
+
+// ConsumeAdminRecoveryHash atomically removes one hashed recovery code using a
+// compare-and-swap on the stored JSON list. It prevents two concurrent logins
+// from spending the same code or overwriting each other's removal.
+func (s *Store) ConsumeAdminRecoveryHash(ctx context.Context, id int64, targetHash string) (string, bool, error) {
+	for attempt := 0; attempt < 8; attempt++ {
+		var current string
+		err := s.db.QueryRowContext(ctx, `SELECT recovery_codes FROM admins WHERE id = ?`, id).Scan(&current)
+		if errors.Is(err, sql.ErrNoRows) {
+			return "", false, ErrNotFound
+		}
+		if err != nil {
+			return "", false, err
+		}
+		var hashes []string
+		if json.Unmarshal([]byte(current), &hashes) != nil {
+			return current, false, nil
+		}
+		match := -1
+		for i, h := range hashes {
+			if subtle.ConstantTimeCompare([]byte(h), []byte(targetHash)) == 1 {
+				match = i
+				break
+			}
+		}
+		if match < 0 {
+			return current, false, nil
+		}
+		hashes = append(hashes[:match], hashes[match+1:]...)
+		next, err := json.Marshal(hashes)
+		if err != nil {
+			return "", false, err
+		}
+		res, err := s.db.ExecContext(ctx,
+			`UPDATE admins SET recovery_codes = ?, updated_at = ? WHERE id = ? AND recovery_codes = ?`,
+			string(next), time.Now().Unix(), id, current)
+		if err != nil {
+			return "", false, err
+		}
+		affected, err := res.RowsAffected()
+		if err != nil {
+			return "", false, err
+		}
+		if affected > 0 {
+			return string(next), true, nil
+		}
+	}
+	return "", false, errors.New("store: recovery code update conflict")
 }
 
 // CreateWebAuthnCredential inserts a passkey and returns its numeric id.
@@ -96,7 +147,12 @@ func (s *Store) RenameWebAuthnCredential(ctx context.Context, adminID, id int64,
 		return err
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
-		return ErrNotFound
+		var one int
+		err := s.db.QueryRowContext(ctx, `SELECT 1 FROM webauthn_credentials WHERE id = ? AND admin_id = ?`, id, adminID).Scan(&one)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+		return err
 	}
 	return nil
 }

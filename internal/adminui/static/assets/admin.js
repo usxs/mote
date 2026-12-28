@@ -6,14 +6,14 @@ import {
   formatNumber, formatDateTime, formatRelative, safeHref, isHttpUrl,
   setButtonBusy, statusBadge, initialOf, passkeySupported, passkeyErrorMessage,
   getPasskeyAssertion, credentialToJSON,
-} from './js/core.js?v=1.0.9';
-import { contentRoutes } from './js/content.js?v=1.0.9';
-import { navRoutes } from './js/nav.js?v=1.0.9';
-import { mobileRoutes } from './js/mobile.js?v=1.0.9';
-import { systemRoutes } from './js/system.js?v=1.0.9';
-import { insightRoutes } from './js/insight.js?v=1.0.9';
-import { menuRoutes } from './js/menu.js?v=1.0.9';
-import { batch2Routes } from './js/batch2.js?v=1.0.9';
+} from './js/core.js?v=1.1.0';
+import { contentRoutes } from './js/content.js?v=1.1.0';
+import { navRoutes } from './js/nav.js?v=1.1.0';
+import { mobileRoutes } from './js/mobile.js?v=1.1.0';
+import { systemRoutes } from './js/system.js?v=1.1.0';
+import { insightRoutes } from './js/insight.js?v=1.1.0';
+import { menuRoutes } from './js/menu.js?v=1.1.0';
+import { batch2Routes } from './js/batch2.js?v=1.1.0';
 
 /* ------------------------------------------------------------------ */
 /* Helpers                                                             */
@@ -259,7 +259,7 @@ function authBrandPanel(subtitle) {
     h('ul', { class: 'auth-points' },
       h('li', {}, svgIcon('check'), 'Markdown 写作与预览'),
       h('li', {}, svgIcon('check'), '数据保存在自己的主机'),
-      h('li', {}, svgIcon('check'), '单二进制，无外部依赖')));
+      h('li', {}, svgIcon('check'), '单个 Go 后端二进制，主题独立存放')));
 }
 
 function completeLogin(res, fallbackUsername = '') {
@@ -815,7 +815,7 @@ function renderSetupWizard(status, active) {
         h('label', { class: 'radio-card' }, driver,
           h('span', { class: 'radio-card-body' },
             h('strong', {}, 'SQLite'),
-            h('span', {}, '零配置、单文件，推荐个人博客使用。'))),
+            h('span', {}, '零配置、无需额外服务，推荐个人博客使用。'))),
         h('label', { class: 'radio-card' }, mysqlRadio,
           h('span', { class: 'radio-card-body' },
             h('strong', {}, 'MySQL'),

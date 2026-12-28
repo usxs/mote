@@ -4,21 +4,59 @@ All notable changes to Mote are documented here. This file mirrors
 [CHANGELOG.md](CHANGELOG.md); release notes are generated from both files so
 every GitHub Release is bilingual.
 
-The latest release is **v1.0.9**.
+The latest release is **v1.1.0**.
+
+## [1.1.0] - 2026-12-28
+
+### Added
+
+- Added `internal/lifecycle`, a shared background worker lifecycle manager that can stop and start each module independently; disabling a module waits for in-flight work to exit, leaving no stray goroutines and losing no committed data.
+- Added presentation-only models in `internal/model` and executable dependency-direction tests in `internal/arch`, so `go test ./...` enforces that layers only depend downward.
+- Added performance and security regression tests covering list queries, import/export, auth rate limiting and outbound request boundaries.
+
+### Changed
+
+- Decoupled the backend architecture: split the monolithic `internal/server` by domain into `httpx`, `sitecfg` and the `redirects`, `probe`, `webhooks`, `monitor`, `media`, `modules`, `notifications`, `links`, `captcha`, `comments`, `indexnow`, `authn`, `newsletter`, `analytics`, `feed`, `favicon`, `themes` and `portability` subpackages, moving about 11,000 net lines out; `cmd/mote` remains the only composition root, and `internal/server/services.go` injects narrow interfaces into subpackages.
+- Decoupled `internal/store` as well (models, automatic backup, search sync and lifecycle split out); routes, URLs, public APIs and the database schema remain compatible, with schema migrations at v17 (applied automatically on startup; back up before upgrading).
+- Performance: in benchmarks against the real binary with 8 concurrent clients and 500 posts, article-list home p50 dropped from 1914.98 ms to 29.50 ms (~65×), `GET /api/v1/posts` from 26.85 ms to 2.73 ms (~9.8×), and `GET /api/admin/posts` from 25.55 ms to 2.18 ms (~11.7×). Gains mainly come from removing duplicate computations and queries on the request path, lifecycle and cache improvements, list query optimizations, and tag queries such as `ListTags` (benchmark results; actual timings vary by environment).
+- Bumped static asset queries to `1.1.0`; updated README, changelogs, configuration and deployment docs, and OpenAPI.
+
+### Security
+
+- Fixed 2 High, 18 Medium and several Low findings from a full security audit, including:
+  - Fixed WebDAV backup PUT requests following redirects, which could leak credentials to third parties.
+  - Routed outbound HTTP through `internal/safehttp`: cloud metadata and link-local addresses are blocked and redirects are validated hop by hop, covering probe, site monitoring, analytics proxy, webhook, IndexNow, favicon and notification requests.
+  - Authentication and sessions: fixed login timing user enumeration, added rate limits to MFA/TOTP-sensitive operations, tightened API key fallback, CSRF protection and rate-limiter memory bounds, required password confirmation when enabling/disabling 2FA, and hardened backup restore and migration validation.
+  - Content and subscriptions: prevented encrypted post content from leaking via RSS/IndexNow; hardened comment anti-spam and timing validation; strengthened unsubscribe token checks; fixed concurrent duplicate sends and attempt-count races in the newsletter worker; sanitized notification templates, settings and sensitive fields.
+  - Files and imports: hardened media MIME/AVIF content validation and `X-Content-Type-Options: nosniff`; fixed WXR/zip path and charset handling; added cancellation and size limits to content import/export; hardened admin output escaping.
+
+### Fixed
+
+- Fixed WebDAV and automatic backup issues around scheduling concurrency, time zones, cancellation and remote backup pruning.
+- Fixed issues in site settings, theme management, probe, site monitoring, analytics, comments, navigation, links, moments, i18n and the AI prompt.
+- Fixed search index FTS synchronization and cleanup after content deletion.
+- `go test -race ./...` passes; added regression tests for the fixes above.
+
+### Upgrade Notes
+
+1. Bare-binary deployments do not include a default theme: also download the Release asset `folio.zip` (or run `bash scripts/fetch-theme.sh --dest themes`) and extract it to `themes/folio/` (or set `MOTE_THEMES_DIR`); Docker images, the one-command installer and offline packages already include the theme.
+2. Back up `MOTE_DATA_DIR` and `MOTE_THEMES_DIR` before upgrading; the database migrates automatically to v17 on startup.
+3. If you use a trusted reverse proxy, keep `MOTE_TRUSTED_PROXIES` configured correctly.
+4. There are no breaking changes to public APIs (OpenAPI is authoritative).
 
 ## [1.0.9] - 2026-12-27
 
 ### Changed
 
-- Extracted the built-in default theme into its own repository, Mote Folio (`usxs/mote-theme-folio`); the backend no longer embeds `frontend/` static files. All themes load from the themes directory, stale or `default` `active_theme` values fall back to `folio` or the first usable theme, and public pages return a 503 installation guide when no theme is available while the admin console remains accessible.
+- Moved the default theme into its own repository, Mote Folio (`usxs/mote-theme-folio`); the backend repository no longer contains `frontend/` templates. All themes load from the themes directory, stale or `default` `active_theme` values fall back to `folio` or the first usable theme, and public pages return a 503 installation guide when no theme is available while the admin console remains accessible.
 - Home Hero is now a theme capability: themes declare a template and boolean setting in `theme.json` under `hero`, and the backend renders `hero.html` through generic SSR when enabled (Mote Folio uses `theme.folio.hero_enabled`). Site-level settings (footer, ICP, pagination, default cover, etc.) stay in admin Site Settings while theme settings only render the active theme's schema.
-- Admin theme management now supports one-click official theme updates (reading `repository` / `release_asset` from `theme.json`, downloading the latest GitHub Release and replacing in place while preserving theme settings) and zip upload updates. Deleting the active theme is blocked until another theme is activated, and deleting a theme no longer falls back to an embedded default.
-- Added `scripts/fetch-theme.sh` to download and safely validate the official theme package (rejecting path traversal, symlinks, oversized files and suspicious compression ratios); installers, offline bundles, Docker images and the release retry workflow now seed or validate the latest `folio.zip` consistently. On first start Docker seeds the bundled theme into the `/themes` volume without overwriting existing themes.
+- Admin theme management now supports one-click official theme updates (reading `repository` / `release_asset` from `theme.json`, downloading the latest GitHub Release and replacing in place while preserving theme settings) and zip upload updates. Deleting the active theme is blocked until another theme is activated, and deleting a theme no longer falls back to a default theme.
+- Added `scripts/fetch-theme.sh` to download and safely validate the official theme package (rejecting path traversal, symlinks, oversized files and suspicious compression ratios); installers, offline bundles, Docker images and the release retry workflow now seed or validate the latest `folio.zip` consistently. On first start Docker seeds the official theme package shipped with the image into the `/themes` volume without overwriting existing themes.
 - Theme HTML now references backend `fonts.css` through the `{{MOTE_ASSET_VERSION}}` placeholder so backend font upgrades are not frozen by theme caches; updated admin copy, English dictionary, OpenAPI, theme development/frontend/deployment/configuration docs and website; bumped static asset queries to `1.0.9`.
 
 ### Removed
 
-- Removed the embedded default theme `frontend/`, the `FrontendFS` / `FrontendBuiltin` options and related embedded-asset tests.
+- Removed the `frontend/` built-in templates directory, the `FrontendFS` / `FrontendBuiltin` options and related embedded-asset tests.
 
 ### Fixed
 
@@ -138,7 +176,7 @@ The latest release is **v1.0.9**.
 - Added content export/import: exports produce a zip with manifest, original Markdown, reversible frontmatter, and referenced media (encrypted posts skipped and reported by default); imports accept Mote export zips and WordPress WXR (HTML to Markdown, category/tag mapping, optional remote media download with SSRF protection), skip conflicts by default, and report per-item results without rebuilding the full search index.
 - Added generic Webhook notifications with delivery history, supporting generic JSON POST, WeCom, DingTalk (signing/keyword), Feishu (signing), and Telegram. Generic requests include an HMAC-SHA256 `X-Mote-Signature`; events cover content publish/update/delete, comments, link review, backup failure/recovery, monitor down/up, and manual tests. Delivery jobs persist across restarts with bounded retries, and public HTTPS is required by default unless private/HTTP access is explicitly enabled in advanced settings.
 - Added IndexNow integration (disabled by default): enables a random key served at `/<key>.txt`, asynchronously submits newly public or updated posts and pages, deduplicates queued URLs, retries failures, keeps logs, and supports manually resubmitting all public URLs.
-- Added double opt-in Newsletter subscriptions with confirmation and unsubscribe landing pages, one-click unsubscribe, SMTP campaign delivery, retry of failed deliveries without resending sent ones, `List-Unsubscribe` headers, subscriber search/CSV export, campaign preview/test/send, and delivery history. The built-in footer subscription form is off by default and can be enabled with `site.newsletter_form_enabled`.
+- Added double opt-in Newsletter subscriptions with confirmation and unsubscribe landing pages, one-click unsubscribe, SMTP campaign delivery, retry of failed deliveries without resending sent ones, `List-Unsubscribe` headers, subscriber search/CSV export, campaign preview/test/send, and delivery history. The official theme footer subscription form is off by default and can be enabled with `site.newsletter_form_enabled`.
 - Added English admin translations and management UI for the recycle bin, redirects, content import/export, Webhook, IndexNow, and Newsletter, plus public subscription form styles.
 - Added post/page revision history: each save records a content snapshot (latest 30 distinct revisions per item), with history browsing and one-click restore; encrypted posts refuse revision restore. Editors also autosave unsaved content to a browser local draft every 60 seconds, which can be restored or discarded after reload or revisit.
 - Added topics (curated post collections) and related posts: admins can create, edit, and delete topics, and posts can select multiple topics and manual related posts. Public additions include `/topic/{slug}` collection pages, topic links and related-post sections on post pages, plus `GET /api/v1/topics`, `/api/v1/topics/{slug}`, and `/api/v1/posts/{slug}/related`; related posts fall back to shared tags/categories when none are chosen manually.
@@ -451,7 +489,7 @@ The latest release is **v1.0.9**.
 - **Removed the snapshot fallback**: deleted `/snapshot.json`, the snapshot
   generator and `make snapshot`. `GET /api/v1/snapshot` remains as a public data
   export for backups, migrations and external consumers.
-- **Removed the bundled Sky Blog theme**: the default theme stays embedded;
+- **Removed the bundled Sky Blog theme**: the default theme is provided by the themes directory;
   external themes must follow the new MPA contract. Client-rendered themes need
   migration.
 

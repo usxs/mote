@@ -59,7 +59,7 @@ func (s *Server) createBackupFile(cfgPath string) (string, *backup.Info, error) 
 			_ = os.Remove(tmpName)
 		}
 	}()
-	info, err := backup.Create(context.Background(), &cfg, st.DB(), version.Version, tmp)
+	info, err := backup.Create(context.Background(), backupEnv(cfg), st.DB(), version.Version, tmp)
 	if err != nil {
 		return "", nil, fmt.Errorf("生成备份失败: %w", err)
 	}
@@ -204,7 +204,7 @@ func (s *Server) stageRestore(ctx context.Context, archivePath, password string)
 		}
 		stagePath = decPath
 	}
-	state, err := backup.Stage(ctx, &cfg, stagePath)
+	state, err := backup.Stage(ctx, backupEnv(cfg), stagePath)
 	if err != nil {
 		return nil, &restoreRequestError{status: http.StatusBadRequest, code: "invalid_backup", msg: err.Error()}
 	}

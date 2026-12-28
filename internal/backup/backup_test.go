@@ -11,18 +11,33 @@ import (
 	"testing"
 	"time"
 
-	"github.com/usxs/mote/internal/config"
+	"github.com/usxs/mote/internal/markdown"
 	"github.com/usxs/mote/internal/store"
 )
+
+func testEnv(dataDir string) Env {
+	return Env{
+		DataDir:    dataDir,
+		UploadsDir: filepath.Join(dataDir, "uploads"),
+		SQLiteFile: filepath.Join(dataDir, "mote.db"),
+		Database:   Database{Driver: "sqlite"},
+	}
+}
+
+func openTestStore(env Env) (*store.Store, error) {
+	return store.Open(store.Options{
+		Driver:         env.Database.Driver,
+		DSN:            env.Database.DSN,
+		DataDir:        env.DataDir,
+		RenderMarkdown: markdown.Render,
+	})
+}
 
 func TestSQLiteBackupRestore(t *testing.T) {
 	ctx := context.Background()
 	dataDir := t.TempDir()
-	cfg := &config.Config{
-		DataDir:  dataDir,
-		Database: config.Database{Driver: "sqlite"},
-	}
-	st, err := store.Open(cfg.Database, cfg.DataDir)
+	cfg := testEnv(dataDir)
+	st, err := openTestStore(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -30,13 +45,13 @@ func TestSQLiteBackupRestore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(filepath.Join(cfg.UploadsDir(), "nested"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(cfg.UploadsDir, "nested"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(cfg.UploadsDir(), "hello.txt"), []byte("hello"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(cfg.UploadsDir, "hello.txt"), []byte("hello"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(cfg.UploadsDir(), "nested", "image.bin"), []byte{0, 1, 2}, 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(cfg.UploadsDir, "nested", "image.bin"), []byte{0, 1, 2}, 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -53,13 +68,13 @@ func TestSQLiteBackupRestore(t *testing.T) {
 	if err := st.UpdateAdminPassword(ctx, admin.ID, "hash-after"); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.RemoveAll(cfg.UploadsDir()); err != nil {
+	if err := os.RemoveAll(cfg.UploadsDir); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(cfg.UploadsDir(), 0o755); err != nil {
+	if err := os.MkdirAll(cfg.UploadsDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(cfg.UploadsDir(), "changed.txt"), []byte("changed"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(cfg.UploadsDir, "changed.txt"), []byte("changed"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.Close(); err != nil {
@@ -98,7 +113,7 @@ func TestSQLiteBackupRestore(t *testing.T) {
 		t.Fatalf("pending marker not cleared: %v %v", pending, err)
 	}
 
-	st, err = store.Open(cfg.Database, cfg.DataDir)
+	st, err = openTestStore(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,10 +125,10 @@ func TestSQLiteBackupRestore(t *testing.T) {
 	if restored.PasswordHash != "hash-before" {
 		t.Fatalf("database was not restored: got %q", restored.PasswordHash)
 	}
-	if data, err := os.ReadFile(filepath.Join(cfg.UploadsDir(), "hello.txt")); err != nil || string(data) != "hello" {
+	if data, err := os.ReadFile(filepath.Join(cfg.UploadsDir, "hello.txt")); err != nil || string(data) != "hello" {
 		t.Fatalf("restored upload missing: %q %v", data, err)
 	}
-	if _, err := os.Stat(filepath.Join(cfg.UploadsDir(), "changed.txt")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(cfg.UploadsDir, "changed.txt")); !os.IsNotExist(err) {
 		t.Fatalf("live uploads leaked into restore: %v", err)
 	}
 }
@@ -190,8 +205,8 @@ func TestForEachSQLStatementCommentBoundaries(t *testing.T) {
 func TestStageReplacesPendingRestore(t *testing.T) {
 	ctx := context.Background()
 	dataDir := t.TempDir()
-	cfg := &config.Config{DataDir: dataDir, Database: config.Database{Driver: "sqlite"}}
-	st, err := store.Open(cfg.Database, cfg.DataDir)
+	cfg := testEnv(dataDir)
+	st, err := openTestStore(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -243,7 +258,7 @@ func TestStageReplacesPendingRestore(t *testing.T) {
 }
 
 func TestStageRejectsCorruptSQLite(t *testing.T) {
-	cfg := &config.Config{DataDir: t.TempDir(), Database: config.Database{Driver: "sqlite"}}
+	cfg := testEnv(t.TempDir())
 	manifest, err := json.Marshal(Manifest{
 		Format:    Format,
 		Version:   Version,
@@ -285,11 +300,37 @@ func TestStageRejectsCorruptSQLite(t *testing.T) {
 }
 
 func TestStageRejectsPathTraversal(t *testing.T) {
-	cfg := &config.Config{DataDir: t.TempDir(), Database: config.Database{Driver: "sqlite"}}
+	cfg := testEnv(t.TempDir())
 	if _, err := Stage(context.Background(), cfg, writeBadZip(t, cfg.DataDir)); err == nil {
 		t.Fatal("expected path traversal to be rejected")
 	}
 	if _, err := os.Stat(filepath.Join(filepath.Dir(cfg.DataDir), "evil.txt")); !os.IsNotExist(err) {
 		t.Fatalf("path traversal wrote outside data dir: %v", err)
+	}
+}
+
+func TestValidateMySQLDumpRequiresCompletionAndCoreTables(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, content string) string {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	valid := "-- Mote MySQL backup\nCREATE TABLE `admins` (id int);\nCREATE TABLE `settings` (k varchar(10));\n-- Mote MySQL backup complete\n"
+	if err := validateMySQLDump(write("valid.sql", valid)); err != nil {
+		t.Fatalf("valid dump rejected: %v", err)
+	}
+	cases := map[string]string{
+		"header-only.sql":  "-- Mote MySQL backup\n",
+		"truncated.sql":    "-- Mote MySQL backup\nCREATE TABLE `admins` (id int);\n",
+		"missing-core.sql": "-- Mote MySQL backup\nCREATE TABLE `admins` (id int);\n-- Mote MySQL backup complete\n",
+		"fake.sql":         "CREATE TABLE `admins` (id int);\nCREATE TABLE `settings` (k varchar(10));\n",
+	}
+	for name, content := range cases {
+		if err := validateMySQLDump(write(name, content)); err == nil {
+			t.Fatalf("invalid dump %s was accepted", name)
+		}
 	}
 }

@@ -226,6 +226,8 @@ server {
 
 Linux（amd64/arm64）可直接运行安装脚本。脚本会自动下载对应架构的 Release 二进制，并在首次安装时预置最新官方主题 `folio.zip`（可用 `MOTE_THEME_REPO`、`MOTE_THEME_VERSION`、`MOTE_THEME_ASSET` 覆盖；下载失败不阻断后端安装）；GitHub 直连失败时依次尝试内置加速节点，也支持自定义代理。升级时不会覆盖已有的 `/opt/mote/themes` 内容。
 
+如果手动下载裸二进制部署（不使用安装脚本），请同时下载 Release 的 `folio.zip` 并解压到程序目录的 `themes/folio/`，或运行 `bash scripts/fetch-theme.sh --dest themes`，或通过 `MOTE_THEMES_DIR` 指定主题目录。后端不再内嵌默认主题，缺少可用主题时公开页面返回 503，后台仍可上传和管理主题。
+
 ```bash
 curl -fsSL https://raw.githubusercontent.com/usxs/mote/main/scripts/install.sh -o /tmp/mote-install.sh && sudo bash /tmp/mote-install.sh
 ```
@@ -344,7 +346,9 @@ docker pull ghcr.io/usxs/mote:latest
 docker compose up -d
 ```
 
-或替换二进制后重启。启动时会自动执行数据库迁移；跨版本升级前仍建议备份 `data/` 与主题目录。安装脚本升级后端时会缺失才补装官方主题，不会覆盖已有主题；主题更新请在后台 **系统 → 主题管理** 完成，与后端升级相互独立。后台右上角的更新横幅只做提示，不会自动升级。
+或替换二进制后重启。启动时会自动执行数据库迁移，v1.1.0 起迁移到 v17；跨版本升级前请备份 `data/` 与主题目录。安装脚本升级后端时会缺失才补装官方主题，不会覆盖已有主题；主题更新请在后台 **系统 → 主题管理** 完成，与后端升级相互独立。后台右上角的更新横幅只做提示，不会自动升级。
+
+v1.1.0 按领域拆分了后端内部包并加入架构依赖测试，公开路由、URL 与 API 保持不变，同时包含首页/列表查询性能优化和全量安全审计修复；升级前请先完整备份数据目录与主题目录。
 
 ## 安全清单
 

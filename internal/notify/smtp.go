@@ -16,6 +16,8 @@ import (
 	"net/smtp"
 	"strings"
 	"time"
+
+	"github.com/usxs/mote/internal/safehttp"
 )
 
 // Message is a single HTML notification email.
@@ -268,7 +270,14 @@ func (c Config) SendBarkWith(ctx context.Context, title, body, url, group, icon,
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json; charset=utf-8")
-	client := &http.Client{Timeout: 12 * time.Second}
+	client := safehttp.NewClient(safehttp.Options{
+		AllowHTTP:     true,
+		AllowPrivate:  true,
+		AllowLoopback: true,
+		Timeout:       12 * time.Second,
+		MaxRedirects:  3,
+		MaxBytes:      4 << 10,
+	})
 	resp, err := client.Do(req)
 	if err != nil {
 		return err

@@ -30,64 +30,46 @@ func (s *Store) migrateV15(ctx context.Context) error {
 
 // migrateV14 adds revisions, media alt text and link check results.
 func (s *Store) migrateV14(ctx context.Context) error {
-	tables := []string{
-		`CREATE TABLE IF NOT EXISTS content_revisions (
-			id INTEGER PRIMARY KEY AUTOINCREMENT,
-			target_type VARCHAR(16) NOT NULL,
-			target_id BIGINT NOT NULL,
-			title TEXT NOT NULL DEFAULT '',
-			payload TEXT NOT NULL,
-			created_at BIGINT NOT NULL DEFAULT 0
-		)`,
-		`CREATE TABLE IF NOT EXISTS link_checks (
-			id INTEGER PRIMARY KEY AUTOINCREMENT,
-			target_type VARCHAR(16) NOT NULL DEFAULT 'internal',
-			url TEXT NOT NULL,
-			status VARCHAR(16) NOT NULL DEFAULT 'broken',
-			status_code INTEGER NOT NULL DEFAULT 0,
-			error TEXT NOT NULL DEFAULT '',
-			checked_at BIGINT NOT NULL DEFAULT 0
-		)`,
-	}
-	indexes := []string{
-		`CREATE INDEX IF NOT EXISTS idx_revisions_target ON content_revisions (target_type, target_id, id DESC)`,
-		`CREATE INDEX IF NOT EXISTS idx_link_checks_status ON link_checks (status, checked_at)`,
-	}
-	if s.dialect == "mysql" {
-		ns, err := s.db.ExecContext(ctx, `SELECT 1`)
-		_ = ns
-		_ = err
-		tables = []string{
-			`CREATE TABLE IF NOT EXISTS content_revisions (
-				id BIGINT PRIMARY KEY AUTO_INCREMENT,
-				target_type VARCHAR(16) NOT NULL,
-				target_id BIGINT NOT NULL,
-				title TEXT NOT NULL,
-				payload LONGTEXT NOT NULL,
-				created_at BIGINT NOT NULL DEFAULT 0,
-				KEY idx_revisions_target (target_type, target_id, id)
-			) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
-			`CREATE TABLE IF NOT EXISTS link_checks (
-				id BIGINT PRIMARY KEY AUTO_INCREMENT,
-				target_type VARCHAR(16) NOT NULL DEFAULT 'internal',
-				url VARCHAR(2000) NOT NULL,
-				status VARCHAR(16) NOT NULL DEFAULT 'broken',
-				status_code INT NOT NULL DEFAULT 0,
-				error TEXT NOT NULL,
-				checked_at BIGINT NOT NULL DEFAULT 0,
-				KEY idx_link_checks_status (status, checked_at)
-			) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
-		}
-		indexes = nil
-	}
+	tables := renderDDL(s.dialect, "\t\t\t", "\t\t\t\t", []ddlTable{
+		{
+			name: "content_revisions",
+			columns: []ddlColumn{
+				{"id INTEGER PRIMARY KEY AUTOINCREMENT", "id BIGINT PRIMARY KEY AUTO_INCREMENT"},
+				{"target_type VARCHAR(16) NOT NULL", "target_type VARCHAR(16) NOT NULL"},
+				{"target_id BIGINT NOT NULL", "target_id BIGINT NOT NULL"},
+				{"title TEXT NOT NULL DEFAULT ''", "title TEXT NOT NULL"},
+				{"payload TEXT NOT NULL", "payload LONGTEXT NOT NULL"},
+				{"created_at BIGINT NOT NULL DEFAULT 0", "created_at BIGINT NOT NULL DEFAULT 0"},
+			},
+			mysqlExtra: []string{"KEY idx_revisions_target (target_type, target_id, id)"},
+		},
+		{
+			name: "link_checks",
+			columns: []ddlColumn{
+				{"id INTEGER PRIMARY KEY AUTOINCREMENT", "id BIGINT PRIMARY KEY AUTO_INCREMENT"},
+				{"target_type VARCHAR(16) NOT NULL DEFAULT 'internal'", "target_type VARCHAR(16) NOT NULL DEFAULT 'internal'"},
+				{"url TEXT NOT NULL", "url VARCHAR(2000) NOT NULL"},
+				{"status VARCHAR(16) NOT NULL DEFAULT 'broken'", "status VARCHAR(16) NOT NULL DEFAULT 'broken'"},
+				{"status_code INTEGER NOT NULL DEFAULT 0", "status_code INT NOT NULL DEFAULT 0"},
+				{"error TEXT NOT NULL DEFAULT ''", "error TEXT NOT NULL"},
+				{"checked_at BIGINT NOT NULL DEFAULT 0", "checked_at BIGINT NOT NULL DEFAULT 0"},
+			},
+			mysqlExtra: []string{"KEY idx_link_checks_status (status, checked_at)"},
+		},
+	})
 	for _, stmt := range tables {
 		if _, err := s.db.ExecContext(ctx, stmt); err != nil {
 			return fmt.Errorf("migrate v14: %w", err)
 		}
 	}
-	for _, stmt := range indexes {
-		if _, err := s.db.ExecContext(ctx, stmt); err != nil {
-			return fmt.Errorf("migrate v14 index: %w", err)
+	if s.dialect != "mysql" {
+		for _, stmt := range []string{
+			`CREATE INDEX IF NOT EXISTS idx_revisions_target ON content_revisions (target_type, target_id, id DESC)`,
+			`CREATE INDEX IF NOT EXISTS idx_link_checks_status ON link_checks (status, checked_at)`,
+		} {
+			if _, err := s.db.ExecContext(ctx, stmt); err != nil {
+				return fmt.Errorf("migrate v14 index: %w", err)
+			}
 		}
 	}
 	if _, err := s.db.ExecContext(ctx, `ALTER TABLE media ADD COLUMN alt VARCHAR(500) NOT NULL DEFAULT ''`); err != nil &&
@@ -170,7 +152,9 @@ func (s *Store) UpdateMediaAlt(ctx context.Context, id int64, alt string) (*Medi
 		return nil, err
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
-		return nil, ErrNotFound
+		if _, err := s.GetMedia(ctx, id); err != nil {
+			return nil, err
+		}
 	}
 	return s.GetMedia(ctx, id)
 }

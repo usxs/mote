@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/usxs/mote/internal/server/captcha"
 	"github.com/usxs/mote/internal/store"
 )
 
@@ -75,11 +76,6 @@ func TestTurnstileSettingsValidation(t *testing.T) {
 }
 
 func TestVerifyTurnstileToken(t *testing.T) {
-	oldURL, oldClient := turnstileVerifyURL, turnstileHTTPClient
-	t.Cleanup(func() {
-		turnstileVerifyURL, turnstileHTTPClient = oldURL, oldClient
-	})
-
 	var gotSecret, gotResponse, gotMethod string
 	requests := 0
 	stub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -103,32 +99,31 @@ func TestVerifyTurnstileToken(t *testing.T) {
 		}
 	}))
 	defer stub.Close()
-	turnstileVerifyURL = stub.URL
-	turnstileHTTPClient = stub.Client()
+	svc := captcha.New(captcha.WithTurnstileEndpoint(stub.URL, stub.Client()))
 
-	if ok, err := verifyTurnstileToken(context.Background(), "secret-key", "pass"); err != nil || !ok {
+	if ok, err := svc.VerifyTurnstileToken(context.Background(), "secret-key", "pass"); err != nil || !ok {
 		t.Fatalf("pass token = %v, %v; want true, nil", ok, err)
 	}
 	if gotMethod != http.MethodPost || gotSecret != "secret-key" || gotResponse != "pass" {
 		t.Fatalf("siteverify request method=%q secret=%q response=%q", gotMethod, gotSecret, gotResponse)
 	}
-	if ok, err := verifyTurnstileToken(context.Background(), "secret-key", "fail"); err != nil || ok {
+	if ok, err := svc.VerifyTurnstileToken(context.Background(), "secret-key", "fail"); err != nil || ok {
 		t.Fatalf("fail token = %v, %v; want false, nil", ok, err)
 	}
-	if ok, err := verifyTurnstileToken(context.Background(), "secret-key", "bad-json"); err == nil || ok {
+	if ok, err := svc.VerifyTurnstileToken(context.Background(), "secret-key", "bad-json"); err == nil || ok {
 		t.Fatalf("bad JSON token = %v, %v; want false, error", ok, err)
 	}
-	if ok, err := verifyTurnstileToken(context.Background(), "secret-key", "server-error"); err == nil || ok {
+	if ok, err := svc.VerifyTurnstileToken(context.Background(), "secret-key", "server-error"); err == nil || ok {
 		t.Fatalf("HTTP 502 token = %v, %v; want false, error", ok, err)
 	}
 
 	before := requests
 	for _, token := range []string{"", "  ", strings.Repeat("x", 4097)} {
-		if ok, err := verifyTurnstileToken(context.Background(), "secret-key", token); err != nil || ok {
+		if ok, err := svc.VerifyTurnstileToken(context.Background(), "secret-key", token); err != nil || ok {
 			t.Fatalf("token len %d = %v, %v; want false, nil without request", len(token), ok, err)
 		}
 	}
-	if ok, err := verifyTurnstileToken(context.Background(), "", "pass"); err != nil || ok {
+	if ok, err := svc.VerifyTurnstileToken(context.Background(), "", "pass"); err != nil || ok {
 		t.Fatalf("empty secret = %v, %v; want false, nil", ok, err)
 	}
 	if requests != before {
@@ -137,10 +132,6 @@ func TestVerifyTurnstileToken(t *testing.T) {
 }
 
 func TestVerifyTurnstileTokenRejectsOversizedResponse(t *testing.T) {
-	oldURL, oldClient := turnstileVerifyURL, turnstileHTTPClient
-	t.Cleanup(func() {
-		turnstileVerifyURL, turnstileHTTPClient = oldURL, oldClient
-	})
 	stub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{
@@ -149,18 +140,13 @@ func TestVerifyTurnstileTokenRejectsOversizedResponse(t *testing.T) {
 		})
 	}))
 	defer stub.Close()
-	turnstileVerifyURL = stub.URL
-	turnstileHTTPClient = stub.Client()
-	if ok, err := verifyTurnstileToken(context.Background(), "secret-key", "pass"); err == nil {
+	svc := captcha.New(captcha.WithTurnstileEndpoint(stub.URL, stub.Client()))
+	if ok, err := svc.VerifyTurnstileToken(context.Background(), "secret-key", "pass"); err == nil {
 		t.Fatalf("oversized response = %v, %v; want decode error", ok, err)
 	}
 }
 
 func TestPublicCommentsTurnstileFlow(t *testing.T) {
-	oldURL, oldClient := turnstileVerifyURL, turnstileHTTPClient
-	t.Cleanup(func() {
-		turnstileVerifyURL, turnstileHTTPClient = oldURL, oldClient
-	})
 	var seenSecret, seenToken string
 	stub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_ = r.ParseForm()
@@ -170,10 +156,9 @@ func TestPublicCommentsTurnstileFlow(t *testing.T) {
 		_, _ = w.Write([]byte(`{"success":true}`))
 	}))
 	defer stub.Close()
-	turnstileVerifyURL = stub.URL
-	turnstileHTTPClient = stub.Client()
 
 	s, st := newBatch2TestServer(t)
+	s.captchaSvc = captcha.New(captcha.WithTurnstileEndpoint(stub.URL, stub.Client()))
 	ctx := context.Background()
 	// Site settings required by the public site payload.
 	if err := st.SetSettings(ctx, map[string]string{
@@ -216,7 +201,7 @@ func TestPublicCommentsTurnstileFlow(t *testing.T) {
 	// Empty token is rejected locally without calling Cloudflare.
 	postComment := func(token string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(http.MethodPost, "/api/v1/posts/hello-turnstile/comments",
-			strings.NewReader(`{"name":"Alice","content":"hello turnstile","captcha_token":"`+token+`"}`))
+			strings.NewReader(`{"name":"Alice","content":"hello turnstile","started_at":1700000000,"captcha_token":"`+token+`"}`))
 		req.Header.Set("Content-Type", "application/json")
 		req.SetPathValue("slug", "hello-turnstile")
 		rec := httptest.NewRecorder()

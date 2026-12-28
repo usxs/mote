@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"crypto/subtle"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -157,10 +158,9 @@ func (s *Server) requireSetupToken(w http.ResponseWriter, r *http.Request) bool 
 	if s.setupTok == "" {
 		return true
 	}
+	// The setup token is accepted only from the request header. Query-string
+	// tokens leak into browser history, proxy logs and Referer headers.
 	provided := strings.TrimSpace(r.Header.Get("X-Setup-Token"))
-	if provided == "" {
-		provided = strings.TrimSpace(r.URL.Query().Get("token"))
-	}
 	if subtle.ConstantTimeCompare([]byte(provided), []byte(s.setupTok)) == 1 {
 		return true
 	}
@@ -321,7 +321,7 @@ func (s *Server) testDatabase(ctx context.Context, db config.Database) (*store.S
 			_ = os.Remove(p + "-shm")
 		}
 	}
-	st, err := store.Open(testDB, s.configSnapshot().DataDir)
+	st, err := openStore(testDB, s.configSnapshot().DataDir)
 	if err != nil {
 		cleanup()
 		return nil, func() {}, err
@@ -387,7 +387,7 @@ func (s *Server) handleSetupDatabase(w http.ResponseWriter, r *http.Request) {
 
 	ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
 	defer cancel()
-	st, err := store.Open(db, s.configSnapshot().DataDir)
+	st, err := openStore(db, s.configSnapshot().DataDir)
 	if err != nil {
 		writeFail(w, http.StatusBadRequest, "database_connect_failed", "连接失败: "+err.Error())
 		return
@@ -446,7 +446,7 @@ func (s *Server) handleSetupAdmin(w http.ResponseWriter, r *http.Request) {
 		s.badRequest(w, "用户名需为 3-32 位字母、数字或 _ . -")
 		return
 	}
-	if len([]rune(req.Password)) < 8 || len(req.Password) > 72 {
+	if len([]rune(req.Password)) < 8 || len([]byte(req.Password)) > 72 {
 		s.badRequest(w, "密码至少 8 个字符，且不能超过 72 字节（一个中文字符约占 3 字节）")
 		return
 	}
@@ -462,22 +462,39 @@ func (s *Server) handleSetupAdmin(w http.ResponseWriter, r *http.Request) {
 		writeStoreError(w, err)
 		return
 	}
+	var admin *store.Admin
 	if count > 0 {
-		writeFail(w, http.StatusConflict, "admin_exists", "管理员已存在")
-		return
-	}
-	hash, err := bcrypt.GenerateFromPassword([]byte(req.Password), 12)
-	if err != nil {
-		writeFail(w, http.StatusInternalServerError, "hash_failed", "生成密码哈希失败")
-		return
-	}
-	admin, err := st.CreateAdmin(r.Context(), req.Username, string(hash))
-	if err != nil {
-		writeStoreError(w, err)
-		return
+		// A previous attempt may have created the administrator right before
+		// saving config.json failed. Let the same credentials finish setup
+		// instead of trapping the operator behind admin_exists forever.
+		existing, lookupErr := st.AdminByUsername(r.Context(), req.Username)
+		if lookupErr != nil {
+			if errors.Is(lookupErr, store.ErrNotFound) {
+				writeFail(w, http.StatusConflict, "admin_exists", "管理员已存在")
+				return
+			}
+			writeStoreError(w, lookupErr)
+			return
+		}
+		if bcrypt.CompareHashAndPassword([]byte(existing.PasswordHash), []byte(req.Password)) != nil {
+			writeFail(w, http.StatusConflict, "admin_exists", "管理员已存在")
+			return
+		}
+		admin = existing
+	} else {
+		hash, err := bcrypt.GenerateFromPassword([]byte(req.Password), 12)
+		if err != nil {
+			writeFail(w, http.StatusInternalServerError, "hash_failed", "生成密码哈希失败")
+			return
+		}
+		admin, err = st.CreateAdmin(r.Context(), req.Username, string(hash))
+		if err != nil {
+			writeStoreError(w, err)
+			return
+		}
 	}
 	if err := s.updateConfig(func(cfg *config.Config) { cfg.MarkInitialized() }); err != nil {
-		writeFail(w, http.StatusInternalServerError, "save_config_failed", "保存配置失败: "+err.Error())
+		writeFail(w, http.StatusInternalServerError, "save_config_failed", "保存配置失败，请重试: "+err.Error())
 		return
 	}
 

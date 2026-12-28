@@ -4,13 +4,13 @@ import (
 	"context"
 	"testing"
 
-	"github.com/usxs/mote/internal/config"
+	"github.com/usxs/mote/internal/markdown"
 	"github.com/usxs/mote/internal/store"
 )
 
 func TestWebhookJobsLeaseRetryAndCleanup(t *testing.T) {
 	ctx := context.Background()
-	st, err := store.Open(config.Database{Driver: "sqlite"}, t.TempDir())
+	st, err := store.Open(store.Options{Driver: "sqlite", DataDir: t.TempDir(), RenderMarkdown: markdown.Render})
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}

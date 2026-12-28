@@ -1,107 +1,67 @@
 package server
 
 import (
-	"sync"
+	"strings"
 	"time"
+
+	"github.com/usxs/mote/internal/server/authn"
+	"github.com/usxs/mote/internal/store"
 )
 
-// challengeEntry is one short-lived server-side authentication challenge. The
-// stored payload is JSON (WebAuthn SessionData) or empty (TOTP second step).
-type challengeEntry struct {
-	ID      string
-	Kind    string
-	AdminID int64
-	Name    string
-	Data    []byte
-	Expires time.Time
-	// Attempts counts failed verifications for challenges that allow retries
-	// (the TOTP second step). WebAuthn challenges are single-use.
-	Attempts int
-}
+// challengeEntry keeps its historical name for the server package.
+type challengeEntry = authn.Entry
 
-// challengeStore keeps authentication challenges in memory. Challenges are
-// short lived (minutes) and tied to one server process, which is appropriate
-// for Mote's single-binary deployment model.
+// challengeStore is a thin compatibility wrapper over authn.Challenges so
+// existing auth/webauthn call sites and the Server.challenges field keep their
+// unexported method names. Go forbids declaring methods on a type alias of a
+// non-local type, so the wrapper embeds the isolated implementation.
 type challengeStore struct {
-	mu    sync.Mutex
-	items map[string]*challengeEntry
+	*authn.Challenges
+	replay *authn.TOTPReplay
 }
 
 func newChallengeStore() *challengeStore {
-	return &challengeStore{items: make(map[string]*challengeEntry)}
+	return &challengeStore{Challenges: authn.NewChallenges(), replay: authn.NewTOTPReplay()}
+}
+
+// verifySecondFactorReplaySafe verifies a TOTP or recovery code while enforcing
+// one-time use of each TOTP time step. Recovery codes are matched here and
+// consumed atomically in the database by the caller.
+func (c *challengeStore) verifySecondFactorReplaySafe(admin *store.Admin, code string) (ok bool, usedRecovery bool, updated string) {
+	code = strings.TrimSpace(code)
+	if code == "" || admin == nil {
+		return false, false, ""
+	}
+	if len(authn.NormalizeNumericCode(code)) == authn.TOTPDigits && admin.TOTPSecret != "" {
+		if step, matched := authn.VerifyTOTPStep(admin.TOTPSecret, code, time.Now()); matched {
+			if c.replay.Accept(admin.ID, admin.TOTPSecret, step) {
+				return true, false, admin.RecoveryCodes
+			}
+			return false, false, ""
+		}
+	}
+	if next, matched := authn.ConsumeRecoveryCode(admin.RecoveryCodes, code); matched {
+		return true, true, next
+	}
+	return false, false, ""
 }
 
 func (c *challengeStore) put(kind string, adminID int64, data []byte, ttl time.Duration) string {
-	return c.putWithName(kind, adminID, "", data, ttl)
+	return c.Challenges.Put(kind, adminID, data, ttl)
 }
 
 func (c *challengeStore) putWithName(kind string, adminID int64, name string, data []byte, ttl time.Duration) string {
-	id := randomHex(24)
-	entry := &challengeEntry{
-		ID:      id,
-		Kind:    kind,
-		AdminID: adminID,
-		Name:    name,
-		Data:    data,
-		Expires: time.Now().Add(ttl),
-	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if len(c.items) > 4096 {
-		now := time.Now()
-		for key, item := range c.items {
-			if now.After(item.Expires) {
-				delete(c.items, key)
-			}
-		}
-	}
-	c.items[id] = entry
-	return id
+	return c.Challenges.PutWithName(kind, adminID, name, data, ttl)
 }
 
-// get returns a challenge without consuming it. Expired entries are removed.
 func (c *challengeStore) get(id, kind string) (*challengeEntry, bool) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	entry, ok := c.items[id]
-	if !ok || entry.Kind != kind {
-		return nil, false
-	}
-	if time.Now().After(entry.Expires) {
-		delete(c.items, id)
-		return nil, false
-	}
-	return entry, true
+	return c.Challenges.Get(id, kind)
 }
 
-// consume atomically removes and returns a challenge.
 func (c *challengeStore) consume(id, kind string) (*challengeEntry, bool) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	entry, ok := c.items[id]
-	if !ok || entry.Kind != kind {
-		return nil, false
-	}
-	if time.Now().After(entry.Expires) {
-		delete(c.items, id)
-		return nil, false
-	}
-	delete(c.items, id)
-	return entry, true
+	return c.Challenges.Consume(id, kind)
 }
 
-// fail records a failed attempt and returns the new attempt count. When the
-// limit is reached the challenge is discarded.
 func (c *challengeStore) fail(id, kind string, limit int) int {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	entry, ok := c.items[id]
-	if !ok || entry.Kind != kind {
-		return limit
-	}
-	entry.Attempts++
-	if entry.Attempts >= limit {
-		delete(c.items, id)
-	}
-	return entry.Attempts
+	return c.Challenges.Fail(id, kind, limit)
 }

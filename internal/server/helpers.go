@@ -2,13 +2,8 @@ package server
 
 import (
 	"context"
-	"crypto/rand"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io"
 	"mime"
 	"net"
 	"net/http"
@@ -18,149 +13,58 @@ import (
 	"path"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
-	"github.com/usxs/mote/internal/store"
+	"github.com/usxs/mote/internal/server/httpx"
 	"github.com/usxs/mote/internal/version"
 )
 
 // ---------------- JSON plumbing ----------------
 
-type apiError struct {
-	Code    string `json:"code"`
-	Message string `json:"message"`
-}
-
-type envelope struct {
-	OK    bool      `json:"ok"`
-	Data  any       `json:"data,omitempty"`
-	Meta  any       `json:"meta,omitempty"`
-	Error *apiError `json:"error,omitempty"`
-}
+// The transport primitives live in internal/server/httpx so feature packages
+// can write responses without depending on package server. These aliases keep
+// existing server code and tests source-compatible.
+type apiError = httpx.APIError
+type envelope = httpx.Envelope
 
 func writeJSON(w http.ResponseWriter, status int, payload any) {
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(status)
-	enc := json.NewEncoder(w)
-	enc.SetEscapeHTML(false)
-	_ = enc.Encode(payload)
+	httpx.WriteJSON(w, status, payload)
 }
 
 func writeOK(w http.ResponseWriter, data any, meta any) {
-	writeJSON(w, http.StatusOK, envelope{OK: true, Data: data, Meta: meta})
+	httpx.WriteOK(w, data, meta)
 }
 
 func writeCreated(w http.ResponseWriter, data any) {
-	writeJSON(w, http.StatusCreated, envelope{OK: true, Data: data})
+	httpx.WriteCreated(w, data)
 }
 
 func writeFail(w http.ResponseWriter, status int, code, message string) {
-	writeJSON(w, status, envelope{OK: false, Error: &apiError{Code: code, Message: message}})
+	httpx.WriteFail(w, status, code, message)
 }
 
 func writeStoreError(w http.ResponseWriter, err error) {
-	if errors.Is(err, store.ErrNotFound) {
-		writeFail(w, http.StatusNotFound, "not_found", "记录不存在")
-		return
-	}
-	if errors.Is(err, store.ErrPasswordRequired) {
-		writeFail(w, http.StatusBadRequest, "password_required", "请填写访问口令")
-		return
-	}
-	if errors.Is(err, store.ErrWrongPassword) {
-		writeFail(w, http.StatusForbidden, "wrong_password", "口令错误")
-		return
-	}
-	writeFail(w, http.StatusInternalServerError, "internal_error", "服务器处理失败")
+	httpx.WriteStoreError(w, err)
 }
 
-// decodeJSON reads a bounded, single JSON object into dst.
 func decodeJSON(w http.ResponseWriter, r *http.Request, dst any, maxBytes int64) bool {
-	if maxBytes <= 0 {
-		maxBytes = 1 << 20
-	}
-	r.Body = http.MaxBytesReader(w, r.Body, maxBytes)
-	dec := json.NewDecoder(r.Body)
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(dst); err != nil {
-		var maxErr *http.MaxBytesError
-		if errors.As(err, &maxErr) {
-			writeFail(w, http.StatusRequestEntityTooLarge, "body_too_large", "请求体过大")
-			return false
-		}
-		if errors.Is(err, io.EOF) {
-			writeFail(w, http.StatusBadRequest, "invalid_json", "请求体为空")
-			return false
-		}
-		writeFail(w, http.StatusBadRequest, "invalid_json", "JSON 格式无效: "+err.Error())
-		return false
-	}
-	if dec.More() {
-		writeFail(w, http.StatusBadRequest, "invalid_json", "请求体只能包含一个 JSON 对象")
-		return false
-	}
-	return true
+	return httpx.DecodeJSON(w, r, dst, maxBytes)
 }
 
-// decodeOptionalJSON behaves like decodeJSON but treats an empty body as an
-// empty object, which suits optional request payloads.
 func decodeOptionalJSON(w http.ResponseWriter, r *http.Request, dst any, maxBytes int64) bool {
-	if maxBytes <= 0 {
-		maxBytes = 1 << 20
-	}
-	r.Body = http.MaxBytesReader(w, r.Body, maxBytes)
-	dec := json.NewDecoder(r.Body)
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(dst); err != nil {
-		if errors.Is(err, io.EOF) {
-			return true
-		}
-		var maxErr *http.MaxBytesError
-		if errors.As(err, &maxErr) {
-			writeFail(w, http.StatusRequestEntityTooLarge, "body_too_large", "请求体过大")
-			return false
-		}
-		writeFail(w, http.StatusBadRequest, "invalid_json", "JSON 格式无效: "+err.Error())
-		return false
-	}
-	if dec.More() {
-		writeFail(w, http.StatusBadRequest, "invalid_json", "请求体只能包含一个 JSON 对象")
-		return false
-	}
-	return true
+	return httpx.DecodeOptionalJSON(w, r, dst, maxBytes)
 }
 
 func pathID(r *http.Request, name string) (int64, bool) {
-	raw := r.PathValue(name)
-	id, err := strconv.ParseInt(raw, 10, 64)
-	if err != nil || id <= 0 {
-		return 0, false
-	}
-	return id, true
+	return httpx.PathID(r, name)
 }
 
 func queryInt(r *http.Request, key string, def, min, max int) int {
-	raw := r.URL.Query().Get(key)
-	if raw == "" {
-		return def
-	}
-	n, err := strconv.Atoi(raw)
-	if err != nil {
-		return def
-	}
-	if n < min {
-		n = min
-	}
-	if max > 0 && n > max {
-		n = max
-	}
-	return n
+	return httpx.QueryInt(r, key, def, min, max)
 }
 
 func queryBool(r *http.Request, key string) bool {
-	v := r.URL.Query().Get(key)
-	return v == "1" || v == "true" || v == "yes"
+	return httpx.QueryBool(r, key)
 }
 
 // ---------------- URLs, IPs, cookies ----------------
@@ -342,19 +246,6 @@ func isSecureRequest(r *http.Request) bool {
 	return false
 }
 
-func randomHex(n int) string {
-	buf := make([]byte, n)
-	if _, err := rand.Read(buf); err != nil {
-		return strconv.FormatInt(time.Now().UnixNano(), 16)
-	}
-	return hex.EncodeToString(buf)
-}
-
-func hashToken(token string) string {
-	sum := sha256.Sum256([]byte(token))
-	return hex.EncodeToString(sum[:])
-}
-
 func (s *Server) setSessionCookie(w http.ResponseWriter, r *http.Request, token string, expires time.Time) {
 	http.SetCookie(w, &http.Cookie{
 		Name:     sessionCookieName,
@@ -454,56 +345,6 @@ func (s *Server) applyCORS(w http.ResponseWriter, r *http.Request) bool {
 	return false
 }
 
-// ---------------- Rate limiting ----------------
-
-type rateEntry struct {
-	tokens float64
-	last   time.Time
-}
-
-type rateLimiter struct {
-	mu      sync.Mutex
-	entries map[string]*rateEntry
-	perSec  float64
-	burst   float64
-}
-
-func newRateLimiter(perMinute, burst float64) *rateLimiter {
-	return &rateLimiter{
-		entries: map[string]*rateEntry{},
-		perSec:  perMinute / 60.0,
-		burst:   burst,
-	}
-}
-
-func (l *rateLimiter) allow(key string) bool {
-	now := time.Now()
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if len(l.entries) > 5000 {
-		for k, e := range l.entries {
-			if now.Sub(e.last) > 30*time.Minute {
-				delete(l.entries, k)
-			}
-		}
-	}
-	e, ok := l.entries[key]
-	if !ok {
-		l.entries[key] = &rateEntry{tokens: l.burst - 1, last: now}
-		return true
-	}
-	e.tokens += now.Sub(e.last).Seconds() * l.perSec
-	if e.tokens > l.burst {
-		e.tokens = l.burst
-	}
-	e.last = now
-	if e.tokens < 1 {
-		return false
-	}
-	e.tokens--
-	return true
-}
-
 // ---------------- Auth context ----------------
 
 type authKind string
@@ -574,7 +415,7 @@ func (s *Server) forbidden(w http.ResponseWriter, code string) {
 }
 
 func (s *Server) badRequest(w http.ResponseWriter, message string) {
-	writeFail(w, http.StatusBadRequest, "invalid_request", message)
+	httpx.BadRequest(w, message)
 }
 
 func mustJSON(v any) string {

@@ -95,7 +95,7 @@ func dialContext(opts Options) func(ctx context.Context, network, addr string) (
 		if err != nil {
 			return nil, err
 		}
-		if err := checkHostname(host); err != nil {
+		if err := checkHostname(host, opts); err != nil {
 			return nil, err
 		}
 

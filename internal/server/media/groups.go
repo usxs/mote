@@ -1,4 +1,4 @@
-package server
+package media
 
 import (
 	"errors"
@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/usxs/mote/internal/mediapath"
+	"github.com/usxs/mote/internal/server/httpx"
 	"github.com/usxs/mote/internal/store"
 )
 
@@ -14,21 +15,21 @@ import (
 func mediaGroupError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, store.ErrMediaGroupNameRequired), errors.Is(err, store.ErrMediaGroupNameTooLong):
-		writeFail(w, http.StatusBadRequest, "invalid_group_name", "分组名称需在 1 到 80 个字符之间")
+		httpx.WriteFail(w, http.StatusBadRequest, "invalid_group_name", "分组名称需在 1 到 80 个字符之间")
 	case errors.Is(err, store.ErrMediaGroupNameExists):
-		writeFail(w, http.StatusConflict, "group_name_exists", "分组名称已存在")
+		httpx.WriteFail(w, http.StatusConflict, "group_name_exists", "分组名称已存在")
 	case errors.Is(err, store.ErrMediaGroupUUIDExists):
-		writeFail(w, http.StatusConflict, "group_uuid_exists", "分组 UUID 已存在")
+		httpx.WriteFail(w, http.StatusConflict, "group_uuid_exists", "分组 UUID 已存在")
 	case errors.Is(err, store.ErrMediaGroupDefault):
-		writeFail(w, http.StatusBadRequest, "default_group_undeletable", "默认分组不可删除")
+		httpx.WriteFail(w, http.StatusBadRequest, "default_group_undeletable", "默认分组不可删除")
 	case errors.Is(err, store.ErrMediaGroupNotEmpty):
-		writeFail(w, http.StatusConflict, "group_not_empty", "分组内仍有图片，请先移动后再删除")
+		httpx.WriteFail(w, http.StatusConflict, "group_not_empty", "分组内仍有图片，请先移动后再删除")
 	default:
-		writeStoreError(w, err)
+		httpx.WriteStoreError(w, err)
 	}
 }
 
-func (s *Server) handleAdminListMediaGroups(w http.ResponseWriter, r *http.Request) {
+func (s *Service) HandleAdminListGroups(w http.ResponseWriter, r *http.Request) {
 	st := s.requireStore(w)
 	if st == nil {
 		return
@@ -38,7 +39,7 @@ func (s *Server) handleAdminListMediaGroups(w http.ResponseWriter, r *http.Reque
 		mediaGroupError(w, err)
 		return
 	}
-	writeOK(w, groups, nil)
+	httpx.WriteOK(w, groups, nil)
 }
 
 type mediaGroupCreateReq struct {
@@ -46,13 +47,13 @@ type mediaGroupCreateReq struct {
 	UUID string `json:"uuid"`
 }
 
-func (s *Server) handleAdminCreateMediaGroup(w http.ResponseWriter, r *http.Request) {
+func (s *Service) HandleAdminCreateGroup(w http.ResponseWriter, r *http.Request) {
 	st := s.requireStore(w)
 	if st == nil {
 		return
 	}
 	var req mediaGroupCreateReq
-	if !decodeJSON(w, r, &req, 16<<10) {
+	if !httpx.DecodeJSON(w, r, &req, 16<<10) {
 		return
 	}
 	name := strings.TrimSpace(req.Name)
@@ -64,13 +65,13 @@ func (s *Server) handleAdminCreateMediaGroup(w http.ResponseWriter, r *http.Requ
 	if uuid == "" {
 		generated, err := mediapath.NewUUID()
 		if err != nil {
-			writeFail(w, http.StatusInternalServerError, "uuid_failed", "生成分组 UUID 失败")
+			httpx.WriteFail(w, http.StatusInternalServerError, "uuid_failed", "生成分组 UUID 失败")
 			return
 		}
 		uuid = generated
 	}
 	if uuid == mediapath.DefaultGroup || !mediapath.ValidUUID(uuid) {
-		writeFail(w, http.StatusBadRequest, "invalid_group_uuid", "UUID 需为标准 8-4-4-4-12 十六进制格式")
+		httpx.WriteFail(w, http.StatusBadRequest, "invalid_group_uuid", "UUID 需为标准 8-4-4-4-12 十六进制格式")
 		return
 	}
 	group, err := st.CreateMediaGroup(r.Context(), name, uuid)
@@ -78,7 +79,7 @@ func (s *Server) handleAdminCreateMediaGroup(w http.ResponseWriter, r *http.Requ
 		mediaGroupError(w, err)
 		return
 	}
-	writeCreated(w, group)
+	httpx.WriteCreated(w, group)
 }
 
 type mediaGroupUpdateReq struct {
@@ -86,14 +87,14 @@ type mediaGroupUpdateReq struct {
 	UUID *string `json:"uuid"`
 }
 
-func (s *Server) handleAdminUpdateMediaGroup(w http.ResponseWriter, r *http.Request) {
+func (s *Service) HandleAdminUpdateGroup(w http.ResponseWriter, r *http.Request) {
 	st := s.requireStore(w)
 	if st == nil {
 		return
 	}
-	id, ok := pathID(r, "id")
+	id, ok := httpx.PathID(r, "id")
 	if !ok {
-		s.badRequest(w, "分组 ID 无效")
+		httpx.BadRequest(w, "分组 ID 无效")
 		return
 	}
 	current, err := st.GetMediaGroup(r.Context(), id)
@@ -102,15 +103,15 @@ func (s *Server) handleAdminUpdateMediaGroup(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	var req mediaGroupUpdateReq
-	if !decodeJSON(w, r, &req, 16<<10) {
+	if !httpx.DecodeJSON(w, r, &req, 16<<10) {
 		return
 	}
 	if req.UUID != nil && mediapath.NormalizeUUID(*req.UUID) != current.UUID {
-		writeFail(w, http.StatusBadRequest, "group_uuid_immutable", "分组 UUID 创建后不可修改")
+		httpx.WriteFail(w, http.StatusBadRequest, "group_uuid_immutable", "分组 UUID 创建后不可修改")
 		return
 	}
 	if req.Name == nil {
-		writeFail(w, http.StatusBadRequest, "invalid_group_name", "分组名称不能为空")
+		httpx.WriteFail(w, http.StatusBadRequest, "invalid_group_name", "分组名称不能为空")
 		return
 	}
 	group, err := st.UpdateMediaGroupName(r.Context(), id, *req.Name)
@@ -118,24 +119,24 @@ func (s *Server) handleAdminUpdateMediaGroup(w http.ResponseWriter, r *http.Requ
 		mediaGroupError(w, err)
 		return
 	}
-	writeOK(w, group, nil)
+	httpx.WriteOK(w, group, nil)
 }
 
-func (s *Server) handleAdminDeleteMediaGroup(w http.ResponseWriter, r *http.Request) {
+func (s *Service) HandleAdminDeleteGroup(w http.ResponseWriter, r *http.Request) {
 	st := s.requireStore(w)
 	if st == nil {
 		return
 	}
-	id, ok := pathID(r, "id")
+	id, ok := httpx.PathID(r, "id")
 	if !ok {
-		s.badRequest(w, "分组 ID 无效")
+		httpx.BadRequest(w, "分组 ID 无效")
 		return
 	}
 	if err := st.DeleteMediaGroup(r.Context(), id); err != nil {
 		mediaGroupError(w, err)
 		return
 	}
-	writeOK(w, map[string]any{"deleted": true}, nil)
+	httpx.WriteOK(w, map[string]any{"deleted": true}, nil)
 }
 
 // ---------------- Move media ----------------
@@ -150,26 +151,26 @@ type mediaMoveReq struct {
 
 // handleAdminMoveMedia changes group membership only. Media URLs are stable,
 // so moving never rewrites files or references in posts and settings.
-func (s *Server) handleAdminMoveMedia(w http.ResponseWriter, r *http.Request) {
+func (s *Service) HandleAdminMove(w http.ResponseWriter, r *http.Request) {
 	st := s.requireStore(w)
 	if st == nil {
 		return
 	}
 	var req mediaMoveReq
-	if !decodeJSON(w, r, &req, 64<<10) {
+	if !httpx.DecodeJSON(w, r, &req, 64<<10) {
 		return
 	}
 	ids := append([]int64{}, req.IDs...)
 	ids = append(ids, req.MediaIDs...)
 	if len(ids) == 0 {
-		s.badRequest(w, "请选择要移动的图片")
+		httpx.BadRequest(w, "请选择要移动的图片")
 		return
 	}
 	seenIDs := map[int64]bool{}
 	uniqueIDs := make([]int64, 0, len(ids))
 	for _, id := range ids {
 		if id <= 0 {
-			s.badRequest(w, "媒体 ID 无效")
+			httpx.BadRequest(w, "媒体 ID 无效")
 			return
 		}
 		if !seenIDs[id] {
@@ -187,17 +188,17 @@ func (s *Server) handleAdminMoveMedia(w http.ResponseWriter, r *http.Request) {
 		target, err = st.GetMediaGroupByUUID(r.Context(), mediapath.NormalizeUUID(req.GroupUUID))
 	} else {
 		if groupID <= 0 {
-			s.badRequest(w, "目标分组无效")
+			httpx.BadRequest(w, "目标分组无效")
 			return
 		}
 		target, err = st.GetMediaGroup(r.Context(), groupID)
 	}
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
-			writeFail(w, http.StatusNotFound, "group_not_found", "目标分组不存在")
+			httpx.WriteFail(w, http.StatusNotFound, "group_not_found", "目标分组不存在")
 			return
 		}
-		writeStoreError(w, err)
+		httpx.WriteStoreError(w, err)
 		return
 	}
 
@@ -207,10 +208,10 @@ func (s *Server) handleAdminMoveMedia(w http.ResponseWriter, r *http.Request) {
 		media, err := st.GetMedia(r.Context(), id)
 		if err != nil {
 			if errors.Is(err, store.ErrNotFound) {
-				writeFail(w, http.StatusNotFound, "media_not_found", "图片不存在")
+				httpx.WriteFail(w, http.StatusNotFound, "media_not_found", "图片不存在")
 				return
 			}
-			writeStoreError(w, err)
+			httpx.WriteStoreError(w, err)
 			return
 		}
 		if media.GroupID == target.ID {
@@ -223,7 +224,7 @@ func (s *Server) handleAdminMoveMedia(w http.ResponseWriter, r *http.Request) {
 	if len(moveIDs) > 0 {
 		n, err := st.MoveMediaToGroup(r.Context(), moveIDs, target.ID)
 		if err != nil {
-			writeStoreError(w, err)
+			httpx.WriteStoreError(w, err)
 			return
 		}
 		moved = int(n)
@@ -236,7 +237,7 @@ func (s *Server) handleAdminMoveMedia(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	writeOK(w, map[string]any{
+	httpx.WriteOK(w, map[string]any{
 		"moved":   moved,
 		"skipped": skipped,
 		"items":   movedItems,

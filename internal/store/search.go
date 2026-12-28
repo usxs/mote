@@ -22,7 +22,7 @@ func (s *Store) Search(ctx context.Context, query string, limit int) ([]SearchRe
 	if limit < 1 || limit > 50 {
 		limit = 5
 	}
-	if s.fts && utf8.RuneCountInString(query) >= 3 {
+	if s.fts && !s.searchStale.Load() && utf8.RuneCountInString(query) >= 3 {
 		items, err := s.searchIndexed(ctx, query, limit)
 		if err == nil && len(items) > 0 {
 			return items, nil
@@ -207,7 +207,11 @@ func (s *Store) RebuildSearch(ctx context.Context) error {
 		}
 		return fmt.Errorf("rebuild search index: %w", err)
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.searchStale.Store(false)
+	return nil
 }
 
 // RebuildSearchBestEffort is the startup/import repair entry point. Ordinary

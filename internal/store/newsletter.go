@@ -16,68 +16,6 @@ var ErrInvalidState = errors.New("invalid state")
 // passed its expiry time.
 var ErrTokenExpired = errors.New("token expired")
 
-// Subscriber is a newsletter subscriber record. Token hashes are never
-// exposed over JSON APIs.
-type Subscriber struct {
-	ID                   int64  `json:"id"`
-	Email                string `json:"email"`
-	Status               string `json:"status"`
-	CreatedAt            int64  `json:"created_at"`
-	UpdatedAt            int64  `json:"updated_at"`
-	ConfirmedAt          int64  `json:"confirmed_at"`
-	UnsubscribedAt       int64  `json:"unsubscribed_at"`
-	Source               string `json:"source"`
-	ConfirmTokenHash     string `json:"-"`
-	UnsubscribeTokenHash string `json:"-"`
-	ConfirmExpiresAt     int64  `json:"-"`
-}
-
-// SubscriberFilter filters and paginates subscriber listings.
-type SubscriberFilter struct {
-	Status string
-	Query  string
-	Limit  int
-	Offset int
-}
-
-// SubscriberStats summarizes subscriber counts by state.
-type SubscriberStats struct {
-	Pending      int `json:"pending"`
-	Active       int `json:"active"`
-	Unsubscribed int `json:"unsubscribed"`
-	Total        int `json:"total"`
-}
-
-// NewsletterCampaign is a newsletter draft or send.
-type NewsletterCampaign struct {
-	ID         int64  `json:"id"`
-	Subject    string `json:"subject"`
-	ContentMD  string `json:"content_md"`
-	Status     string `json:"status"`
-	CreatedAt  int64  `json:"created_at"`
-	UpdatedAt  int64  `json:"updated_at"`
-	StartedAt  int64  `json:"started_at"`
-	FinishedAt int64  `json:"finished_at"`
-	Total      int    `json:"total"`
-	Pending    int    `json:"pending"`
-	Sent       int    `json:"sent"`
-	Failed     int    `json:"failed"`
-}
-
-// NewsletterDelivery is one campaign delivery to a subscriber.
-type NewsletterDelivery struct {
-	ID           int64  `json:"id"`
-	CampaignID   int64  `json:"campaign_id"`
-	SubscriberID int64  `json:"subscriber_id"`
-	Email        string `json:"email"`
-	Status       string `json:"status"`
-	Attempts     int    `json:"attempts"`
-	LastError    string `json:"last_error"`
-	CreatedAt    int64  `json:"created_at"`
-	UpdatedAt    int64  `json:"updated_at"`
-	SentAt       int64  `json:"sent_at"`
-}
-
 const subscriberColumns = `id, email, status, created_at, updated_at, confirmed_at, unsubscribed_at, source, confirm_token_hash, unsubscribe_token_hash, confirm_expires_at`
 
 type rowQuerier interface {
@@ -626,9 +564,10 @@ func (s *Store) PendingDeliveries(ctx context.Context, campaignID int64, limit i
 		limit = 100
 	}
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT id, campaign_id, subscriber_id, email, status, attempts, last_error, created_at, updated_at, sent_at
-		FROM newsletter_deliveries
-		WHERE campaign_id = ? AND status = 'pending' ORDER BY id ASC LIMIT ?`, campaignID, limit)
+		SELECT d.id, d.campaign_id, d.subscriber_id, d.email, d.status, d.attempts, d.last_error, d.created_at, d.updated_at, d.sent_at
+		FROM newsletter_deliveries d
+		JOIN newsletter_subscribers s ON s.id = d.subscriber_id AND s.status = 'active'
+		WHERE d.campaign_id = ? AND d.status = 'pending' ORDER BY d.id ASC LIMIT ?`, campaignID, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -645,8 +584,9 @@ func (s *Store) PendingDeliveries(ctx context.Context, campaignID int64, limit i
 	return out, rows.Err()
 }
 
-// refreshCampaignTx marks a sending campaign sent once no pending deliveries
-// remain.
+// refreshCampaignTx finishes a sending campaign once no deliverable pending or
+// in-flight deliveries remain. Campaigns where every delivery failed end as
+// "failed" rather than falsely reporting "sent".
 func (s *Store) refreshCampaignTx(ctx context.Context, tx *sql.Tx, campaignID, now int64) error {
 	var status string
 	err := tx.QueryRowContext(ctx, `SELECT status FROM newsletter_campaigns WHERE id = ?`, campaignID).Scan(&status)
@@ -659,18 +599,116 @@ func (s *Store) refreshCampaignTx(ctx context.Context, tx *sql.Tx, campaignID, n
 	if status != "sending" {
 		return nil
 	}
-	var pending int
+	var pending, sending int
 	if err := tx.QueryRowContext(ctx, `
-		SELECT COUNT(*) FROM newsletter_deliveries WHERE campaign_id = ? AND status = 'pending'`, campaignID).Scan(&pending); err != nil {
+		SELECT COUNT(*) FROM newsletter_deliveries d
+		JOIN newsletter_subscribers s ON s.id = d.subscriber_id AND s.status = 'active'
+		WHERE d.campaign_id = ? AND d.status = 'pending'`, campaignID).Scan(&pending); err != nil {
 		return err
 	}
-	if pending > 0 {
+	if err := tx.QueryRowContext(ctx, `
+		SELECT COUNT(*) FROM newsletter_deliveries WHERE campaign_id = ? AND status = 'sending'`, campaignID).Scan(&sending); err != nil {
+		return err
+	}
+	if pending > 0 || sending > 0 {
 		return nil
 	}
+	// Pending rows for subscribers who unsubscribed or were deleted can no
+	// longer be delivered; close them out so the campaign can finish.
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE newsletter_deliveries SET status = 'failed', last_error = '订阅者已退订', updated_at = ?
+		WHERE campaign_id = ? AND status = 'pending'`, now, campaignID); err != nil {
+		return err
+	}
+	var sentCount, failedCount int
+	if err := tx.QueryRowContext(ctx, `
+		SELECT
+			(SELECT COUNT(*) FROM newsletter_deliveries WHERE campaign_id = ? AND status = 'sent'),
+			(SELECT COUNT(*) FROM newsletter_deliveries WHERE campaign_id = ? AND status = 'failed')`,
+		campaignID, campaignID).Scan(&sentCount, &failedCount); err != nil {
+		return err
+	}
+	finalStatus := "sent"
+	if sentCount == 0 && failedCount > 0 {
+		finalStatus = "failed"
+	}
 	_, err = tx.ExecContext(ctx, `
-		UPDATE newsletter_campaigns SET status = 'sent', finished_at = ?, updated_at = ?
-		WHERE id = ? AND status = 'sending'`, now, now, campaignID)
+		UPDATE newsletter_campaigns SET status = ?, finished_at = ?, updated_at = ?
+		WHERE id = ? AND status = 'sending'`, finalStatus, now, now, campaignID)
 	return err
+}
+
+// ClaimDelivery atomically moves a pending delivery into the in-flight state.
+// A claimed delivery is not picked up again unless it is explicitly requeued,
+// so a crash or database error after SMTP accepted the message cannot cause an
+// immediate duplicate send.
+func (s *Store) ClaimDelivery(ctx context.Context, deliveryID, now int64) (bool, error) {
+	res, err := s.db.ExecContext(ctx, `
+		UPDATE newsletter_deliveries SET status = 'sending', attempts = attempts + 1, updated_at = ?
+		WHERE id = ? AND status = 'pending'`, now, deliveryID)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
+// RequeueDelivery returns an in-flight delivery to pending after a temporary
+// transport failure, preserving the error for the dashboard and a later retry.
+func (s *Store) RequeueDelivery(ctx context.Context, deliveryID int64, errMsg string, now int64) error {
+	errMsg = truncateRunes(errMsg, 500)
+	_, err := s.db.ExecContext(ctx, `
+		UPDATE newsletter_deliveries SET status = 'pending', last_error = ?, updated_at = ?
+		WHERE id = ? AND status = 'sending'`, errMsg, now, deliveryID)
+	return err
+}
+
+// RecoverStaleDeliveries fails in-flight deliveries abandoned by a crash or a
+// permanent database failure. They stay failed so an operator can explicitly
+// retry them without risking automatic duplicate mail.
+func (s *Store) RecoverStaleDeliveries(ctx context.Context, before, now int64) (int64, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	rows, err := tx.QueryContext(ctx, `
+		SELECT DISTINCT campaign_id FROM newsletter_deliveries WHERE status = 'sending' AND updated_at < ?`, before)
+	if err != nil {
+		return 0, err
+	}
+	var campaignIDs []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return 0, err
+		}
+		campaignIDs = append(campaignIDs, id)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return 0, err
+	}
+	if err := rows.Close(); err != nil {
+		return 0, err
+	}
+	res, err := tx.ExecContext(ctx, `
+		UPDATE newsletter_deliveries SET status = 'failed', last_error = '发送中断，状态未知，可手动重试', updated_at = ?
+		WHERE status = 'sending' AND updated_at < ?`, now, before)
+	if err != nil {
+		return 0, err
+	}
+	n, _ := res.RowsAffected()
+	for _, id := range campaignIDs {
+		if err := s.refreshCampaignTx(ctx, tx, id, now); err != nil {
+			return 0, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	return n, nil
 }
 
 // MarkDeliverySent records a successful delivery and refreshes its campaign.
@@ -690,7 +728,7 @@ func (s *Store) MarkDeliverySent(ctx context.Context, deliveryID, now int64) err
 	}
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE newsletter_deliveries SET
-			status = 'sent', attempts = attempts + 1, last_error = '', sent_at = ?, updated_at = ?
+			status = 'sent', attempts = CASE WHEN attempts = 0 THEN 1 ELSE attempts END, last_error = '', sent_at = ?, updated_at = ?
 		WHERE id = ?`, now, now, deliveryID); err != nil {
 		return err
 	}
@@ -718,7 +756,7 @@ func (s *Store) MarkDeliveryFailed(ctx context.Context, deliveryID int64, errMsg
 	}
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE newsletter_deliveries SET
-			status = 'failed', attempts = attempts + 1, last_error = ?, updated_at = ?
+			status = 'failed', attempts = CASE WHEN attempts = 0 THEN 1 ELSE attempts END, last_error = ?, updated_at = ?
 		WHERE id = ?`, errMsg, now, deliveryID); err != nil {
 		return err
 	}

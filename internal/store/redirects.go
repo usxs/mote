@@ -378,9 +378,12 @@ func (s *Store) recordAutoRedirectTx(ctx context.Context, tx *sql.Tx, from, to s
 			return err
 		}
 	}
-	// Merge auto rules that pointed at the old path.
-	if _, err := tx.ExecContext(ctx, `UPDATE redirects SET target = ?, updated_at = ? WHERE auto = 1 AND target = ? AND source <> ?`,
-		final, now, from, from); err != nil {
+	// Merge auto rules that pointed at the old path, without creating self loops.
+	if _, err := tx.ExecContext(ctx, `UPDATE redirects SET target = ?, updated_at = ? WHERE auto = 1 AND target = ? AND source <> ? AND source <> ?`,
+		final, now, from, from, final); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM redirects WHERE auto = 1 AND source = target`); err != nil {
 		return err
 	}
 	return nil
