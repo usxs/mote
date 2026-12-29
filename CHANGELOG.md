@@ -4,9 +4,40 @@ All notable changes to Mote are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project aims
 to use [Semantic Versioning](https://semver.org/).
 
-The latest release is **v1.1.1**. An English mirror is maintained in
+The latest release is **v1.1.2**. An English mirror is maintained in
 [CHANGELOG.en.md](CHANGELOG.en.md); both files are used to build bilingual
 GitHub Release notes.
+
+## [1.1.2] - 2026-12-29
+
+### Added
+
+- 官方主题固定分发：发布流程新增 `theme` job，每次发布只解析一次 Mote Folio 稳定版本并校验 `folio.zip` 的主题 ID 与 SHA-256；完整包、Docker 镜像、Linux 一键安装脚本、离线与重试发布流程统一使用同一版本和校验和，Release Notes 自动标明配套官方主题版本。`scripts/fetch-theme.sh` 新增 `--resolve-latest`，`scripts/package-release.sh` 本地打包同样解析一次并固定版本。
+- 新增官方主题启动自动播种：`MOTE_THEMES_SEED_DIR`（可用系统路径分隔符配置多个目录）、程序同级 `themes-seed/` 与 `themes/` 中的合法主题会在启动时复制到可写主题目录；按目录名与已安装主题 ID 跳过已有主题，绝不覆盖；采用临时目录与原子重命名，失败只记录日志、不影响启动。
+- 新增 `mote theme install [--version <tag>] [--file <zip>] [--dest <dir>]` 命令：为裸二进制从 GitHub Release 下载并安装与当前构建配套的官方主题（开发构建回退 latest），支持离线 zip 与 `--dest`，复用服务端主题包安全校验。
+- 新增后台主题更新检查：`GET /api/admin/themes/updates` 与 `POST /api/admin/themes/updates/check` 返回每个已安装主题的当前版本、最新正式 Release、是否可更新与检查时间；仅在对应主题卡片提示新版本，由管理员确认后更新，不自动升级，也不与 Mote 自身更新提醒混在一起。
+- 初始化向导新增“主题”步骤：已有主题自动跳过；否则可一键安装官方主题、上传主题 zip，或暂时跳过并在后台“系统 → 主题管理”继续安装。
+- 后台主题管理空状态支持一键安装官方主题；缺少主题时公开页 503 引导文案明确给出可操作入口。
+- 新增完整包发行资产：`mote-<version>-<os>-<arch>-bundle.tar.gz|zip`，内含二进制、官方 `themes/folio/` 与说明；Docker 镜像与安装脚本首次启动自动播种官方主题。
+
+### Changed
+
+- 主题目录解析保持 `MOTE_THEMES_DIR`、可写程序同级 `themes/`、数据目录 `themes/` 的顺序；初始化与后台主题操作从可写主题目录读写。
+- 官网、README 与部署、配置、主题开发、更新检查、快速开始、FAQ 文档同步更新：完整包成为推荐下载，补充 `MOTE_THEMES_SEED_DIR`、`mote theme install`、固定版本策略与主题更新检查边界；同步中文/英文提示与词典。
+- 静态资源查询串提升到 `1.1.2`；OpenAPI 版本更新到 `1.1.2`。
+
+### Fixed
+
+- 修复重试发布流程误用旧 tag 打包脚本的问题；修复官网下载按钮嵌套与字体缓存查询串；修复主题更新检查路由被 `/{id}` 抢先匹配的问题。
+- 修复空主题状态下初始化向导与后台主题管理无法直接安装官方主题的问题；修复无主题时公开页 503 仅提示失败、缺少继续操作指引的问题。
+- 修复后台主题卡片的样式与文案问题，保持主题设置与主题更新相互独立。
+
+### 升级说明
+
+1. 从 1.1.x 升级无需数据库迁移，公开路由与 API 保持兼容。
+2. 升级前备份 `MOTE_DATA_DIR` 与 `MOTE_THEMES_DIR`；完整包、Docker 镜像和安装脚本已随附同期的 Mote Folio，首次启动自动播种到可写主题目录且不覆盖已有主题。
+3. 裸二进制运行 `./mote theme install` 安装与当前构建配套的官方主题；离线可使用 `./mote theme install --file folio.zip`。
+4. 后台主题管理仅在对应主题卡片提示新版本，确认后才会更新；OpenAPI 是接口的权威说明。
 
 ## [1.1.1] - 2026-12-28
 

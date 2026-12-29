@@ -26,6 +26,25 @@ Mote 的接口分为三组：
 
 HTTP 状态码同时表达语义：`400` 参数、`401` 未登录、`403` 无权限/CSRF、`404` 不存在、`409` 冲突、`413` 过大、`429` 限流、`500` 服务器错误、`503` 未初始化。
 
+## 初始化向导接口
+
+未初始化时提供 `/api/setup/*`（设置 `MOTE_SETUP_TOKEN` 时请求头 `X-Setup-Token` 必填，整个向导受限流保护，初始化完成后统一返回 `409 already_initialized` 且 `/setup` 路由退休为 404）：
+
+- `GET /api/setup/status`：当前阶段 `stage`（`site` / `database` / `admin` / `theme` / `done`）、站点/数据库/管理员/主题状态与 `steps`（站点、数据库、管理员、主题）；已有可用主题时主题步骤直接标记完成。
+- `POST /api/setup/site`、`POST /api/setup/database/test`、`POST /api/setup/database`：站点与数据库步骤。
+- `POST /api/setup/admin`：请求体 `{username, password, defer_completion?}`。**省略 `defer_completion` 时保持旧行为**，创建管理员后立即完成初始化并返回后台 `redirect`；向导使用 `defer_completion: true`，创建并登录管理员后进入主题步骤、暂不初始化。
+- `POST /api/setup/theme/official`：仅在 `stage=theme` 时可用，并要求管理员会话（第 3 步创建管理员时下发的会话 Cookie）与同源/CSRF 校验；从固定官方源 `usxs/mote-theme-folio` 的 `folio.zip` 下载并校验安装，不接受任何 URL/仓库参数。正式版 Mote 默认安装与本版本同期的固定主题 Release（构建时注入的 `ThemeVersion`；开发构建回退最新正式 Release），之后由管理员在主题管理页手动更新；无可用启用主题时自动启用，下载/校验失败返回 `502 theme_install_failed` 且不落半成品，可重试。
+- `POST /api/setup/theme/upload`：仅在 `stage=theme` 时可用，同样要求管理员会话与同源/CSRF 校验；`multipart/form-data` 字段 `file` 接收本地 `.zip`（上限 30MB，支持离线），沿用主题包 Zip Slip/符号链接/数量/体积校验与原子替换，安装后无启用主题时自动启用。
+- `POST /api/setup/complete`：请求体可选 `{skip_theme: true}`，同样要求管理员会话与同源/CSRF 校验。有可用主题时完成初始化并返回 `redirect: "/"`；没有主题时必须显式 `skip_theme: true`，否则 `409 theme_required`，跳过会返回主题管理页地址（默认 `/admin/#/themes`）并提示公开页在安装主题前返回 503。
+
+后台另有 `POST /api/admin/themes/install-official`（管理员会话 + CSRF，演示模式只读禁用），使用同一固定官方源安装官方主题 Mote Folio，默认安装与当前 Mote 版本同期的固定主题 Release（开发构建回退最新正式 Release），空状态与已有主题时均可调用；无启用主题时自动启用，已有启用主题时保持当前启用（返回 `activated=false`、`active`）。无可用主题的公开页面返回 503，按站点语言提示登录管理后台 → 系统 → 主题管理安装官方主题或上传主题包，不暴露自定义 `MOTE_ADMIN_PATH`。
+
+主题更新检查（详见 [更新检查](updates.md#主题更新检查)）：
+
+- `GET /api/admin/themes/updates`：检查所有在 `theme.json` 声明了 `repository` 的已安装主题，比较主题 `version` 与 GitHub 最新正式 Release。返回 `{enabled, states: {<theme-id>: {id, repository, current, latest, has_update, relation, release_url, released_at, checked_at, error}}}`；`current` / `latest` 为不带 `v` 的核心版本号，`relation` 为 `update_available` / `up_to_date` / `ahead` / `no_release` / `unknown`。成功缓存 6 小时、失败 10 分钟、无正式 Release 1 小时，过期后本次 GET 自动刷新；不后台轮询、不修改主题。只需管理员读权限。
+- `POST /api/admin/themes/updates/check`：需要管理员会话与 CSRF（读 API Key 不足以调用），忽略缓存强制刷新所有可检查主题并返回相同结构；演示模式只读。
+- `POST /api/admin/themes/{id}/update`：仅在管理员确认后由用户手动调用，下载该主题最新正式 Release 并原子替换主题目录（保留主题设置），成功后使该主题更新缓存失效；不会自动覆盖已安装主题。
+
 分页 `meta`：
 
 ```json

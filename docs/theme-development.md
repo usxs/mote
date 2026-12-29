@@ -220,7 +220,7 @@ window.MOTE_CONFIG = {
 }
 ```
 
-- `repository` 为 GitHub `owner/repo`（可选），`release_asset` 为 Release 中主题 zip 资产名（可选，默认 `<id>.zip`）。后台主题管理对声明了仓库的主题提供“检查更新”：后端请求 `GET https://api.github.com/repos/{repository}/releases/latest`，匹配资产后校验并原子替换主题目录，保留全部设置；可通过 `MOTE_UPDATE_TOKEN` 使用令牌。没有声明仓库时后端拒绝一键更新，需手动上传 zip。手动上传同 ID 的 zip 也会执行同样的安全更新。
+- `repository` 为 GitHub `owner/repo`（可选），`release_asset` 为 Release 中主题 zip 资产名（可选，默认 `<id>.zip`）。后台主题管理会对所有声明了仓库的已安装主题自动检查更新并只在对应主题卡片提示：请求 `GET https://api.github.com/repos/{repository}/releases/latest`，只接受正式 Release 并比较核心版本号；检查结果缓存 6 小时（失败 10 分钟、无正式 Release 1 小时），页面「检查更新」可强制刷新。更新必须由管理员手动点击并在确认后触发，后端匹配资产后校验并原子替换主题目录，保留全部设置；可通过 `MOTE_UPDATE_TOKEN` 使用令牌。没有声明仓库时后端拒绝一键更新，需手动上传 zip。手动上传同 ID 的 zip 也会执行同样的安全更新。主题 `version` 必须是可解析的版本号，更新检查才能比较。
 - `hero` 声明首页 Hero 模板路径与对应的布尔设置项（`setting` 可省略，省略时始终启用）。后端只在当前主题被启用、请求为干净的首页第一页且该设置开启时读取并渲染模板；模板支持以下占位符：
   - `{{MOTE_SITE_TITLE}}` / `{{MOTE_SITE_DESCRIPTION}}` / `{{MOTE_SITE_MARK}}`
   - `{{MOTE_SITE_DESCRIPTION_ATTR}}`（描述为空时输出 ` hidden`）
@@ -273,7 +273,7 @@ window.MOTE_CONFIG = {
 
 ## 本地开发与验收
 
-把主题目录放到 `themes/my-theme/`（或设置 `MOTE_THEMES_DIR` 指向主题根目录）并在后台激活；也可以 `git clone https://github.com/usxs/mote-theme-folio` 到 `themes/folio/` 以官方主题为参考。也可以运行 `bash scripts/fetch-theme.sh` 直接拉取最新官方主题包到本地 `themes/`。修改主题静态文件后刷新浏览器即可生效，无需重新编译后端。
+把主题目录放到 `themes/my-theme/`（或设置 `MOTE_THEMES_DIR` 指向主题根目录）并在后台激活；也可以 `git clone https://github.com/usxs/mote-theme-folio` 到 `themes/folio/` 以官方主题为参考。使用已构建的二进制时可运行 `./mote theme install --dest themes` 拉取官方主题到本地 `themes/`（正式构建默认安装与当前 Mote 同期固定的版本，开发构建回退最新稳定版；可用 `--version TAG` 指定版本，离线可用 `--file folio.zip`）；源码仓库中也可运行 `bash scripts/fetch-theme.sh`。修改主题静态文件后刷新浏览器即可生效，无需重新编译后端。
 
 ```bash
 # 构建并启动

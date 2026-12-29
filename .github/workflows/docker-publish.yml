@@ -14,8 +14,49 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  theme:
+    name: Resolve official theme release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.resolve.outputs.version }}
+      sha256: ${{ steps.resolve.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Resolve and verify latest official theme release
+        id: resolve
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          THEME_REPO: usxs/mote-theme-folio
+          THEME_ASSET: folio.zip
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          tag="$(bash ./scripts/fetch-theme.sh --resolve-latest --repo "$THEME_REPO" --asset "$THEME_ASSET")"
+          if ! [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Resolved theme tag is not a stable semver tag: $tag"
+            exit 1
+          fi
+          theme_stage="$(mktemp -d "${RUNNER_TEMP}/mote-theme.XXXXXX")"
+          bash ./scripts/fetch-theme.sh \
+            --repo "$THEME_REPO" \
+            --asset "$THEME_ASSET" \
+            --version "$tag" \
+            --expect-id folio \
+            --zip dist/folio.zip \
+            --dest "$theme_stage"
+          if [ ! -f "${theme_stage}/folio/theme.json" ] || [ ! -f "${theme_stage}/folio/index.html" ]; then
+            echo "::error::Official theme package is missing folio/theme.json or folio/index.html"
+            exit 1
+          fi
+          sha256="$(sha256sum dist/folio.zip | awk '{print $1}')"
+          echo "version=${tag}" >> "$GITHUB_OUTPUT"
+          echo "sha256=${sha256}" >> "$GITHUB_OUTPUT"
+
   image:
     name: Build and push GHCR image
+    needs: theme
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -71,3 +112,5 @@ jobs:
             VERSION=${{ steps.version.outputs.value }}
             COMMIT=${{ github.sha }}
             BUILD_DATE=${{ steps.builddate.outputs.value }}
+            MOTE_THEME_VERSION=${{ needs.theme.outputs.version }}
+            MOTE_THEME_SHA256=${{ needs.theme.outputs.sha256 }}

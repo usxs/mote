@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Mote Open API
-  version: 1.1.1
+  version: 1.1.2
   description: |
     Mote 是一个自托管的博客与导航系统。本文件描述公开只读 API、评论接口和
     管理员写接口。除 `/v1/snapshot` 外，所有接口返回统一信封：
@@ -229,6 +229,21 @@ paths:
       responses: {'200': {description: OK}}
   /admin/themes:
     get: {summary: 已安装主题、当前激活主题与主题目录, responses: {'200': {description: OK}}}
+  /admin/themes/updates:
+    get:
+      summary: 检查所有声明 repository 的主题更新（带缓存）
+      description: 仅检查 theme.json 中 repository 合法的已安装主题，比较主题 version 与 GitHub 最新正式 Release。成功缓存 6 小时、失败 10 分钟、无正式 Release 1 小时；缓存过期时本次请求自动刷新。无后台轮询，不修改主题。需管理员读权限。
+      responses:
+        '200':
+          description: '返回 {enabled: true, states: {<id>: {id, repository, current, latest, has_update, relation, release_url, released_at, checked_at, error}}}；current/latest 为不带 v 的核心版本号，relation 为 update_available/up_to_date/ahead/no_release/unknown'
+  /admin/themes/updates/check:
+    post:
+      summary: 强制刷新所有可检查主题的更新状态
+      description: 忽略缓存重新检查所有声明 repository 的已安装主题，返回结构与 GET /admin/themes/updates 相同。需要管理员会话与 CSRF（读 API Key 不足以调用），演示模式只读。
+      responses:
+        '200': {description: 返回最新的主题更新检查状态}
+        '401': {description: 未登录}
+        '403': {description: 'csrf_invalid / demo_restricted'}
   /admin/themes/{id}/activate:
     post:
       summary: 热切换激活主题
@@ -245,7 +260,7 @@ paths:
   /admin/themes/{id}/update:
     post:
       summary: 从 GitHub Release 更新主题
-      description: 读取 theme.json 的 repository 与 release_asset（默认 id.zip），下载最新正式 Release 资产并原子替换主题目录，保留 theme.<id>.* 设置。也可使用 MOTE_UPDATE_TOKEN 访问私有仓库或提高限流额度。
+      description: 用户手动触发；读取 theme.json 的 repository 与 release_asset（默认 id.zip），下载最新正式 Release 资产并原子替换主题目录，保留 theme.<id>.* 设置，成功后使该主题的更新检查缓存失效。也可使用 MOTE_UPDATE_TOKEN 访问私有仓库或提高限流额度。
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       responses:
@@ -256,8 +271,62 @@ paths:
   /admin/themes/install:
     post:
       summary: 上传 .zip 安装或更新主题
-      description: multipart/form-data 字段名 file；执行 Zip Slip、符号链接、数量与体积校验。新主题返回 201，同 ID 已有主题会原子替换并返回 200（replaced=true），主题设置保留。上传包可以是主题根目录或仅包含一个主题目录的外层目录。
+      description: multipart/form-data 字段名 file；执行 Zip Slip、符号链接、数量与体积校验。新主题返回 201，同 ID 已有主题会原子替换并返回 200（replaced=true），主题设置保留。上传包可以是主题根目录或仅包含一个主题目录的外层目录。需管理员会话与 CSRF，演示模式只读。
       responses: {'200': {description: 更新已有主题}, '201': {description: 安装新主题}, '400': {description: 主题包无效}, '409': {description: theme_exists}}
+  /admin/themes/install-official:
+    post:
+      summary: 一键安装官方主题 Mote Folio
+      description: 仅从固定官方源（usxs/mote-theme-folio 的 folio.zip）下载，不接受 URL/仓库参数，复用主题包校验、原子替换与限流/代理回退逻辑。正式版 Mote 默认安装与本版本同期的固定主题 Release（构建时注入的 ThemeVersion），开发构建或未注入时回退最新正式 Release；之后由用户手动更新。当前没有可用启用主题时自动启用；已有启用主题时保持当前启用并在结果中返回 activated=false、active。需管理员会话与 CSRF，演示模式只读。
+      responses:
+        '200': {description: '安装成功，返回 theme、replaced、activated、active、release_version'}
+        '401': {description: 未登录}
+        '403': {description: 'csrf_invalid / demo_restricted'}
+        '502': {description: 'theme_install_failed（下载或校验失败，不留下半成品）'}
+  /setup/status:
+    get:
+      summary: 初始化向导状态（无需认证，未初始化时可用）
+      description: 返回 initialized、stage（site/database/admin/theme/done）、site、database、admin_exists、theme（available、active、official_id、official_repository、upload_limit_mb）、logged_in、steps（site/database/admin/theme 及 done）等。
+      responses: {'200': {description: OK}}
+  /setup/site:
+    post:
+      summary: 保存站点信息（初始化步骤 1）
+      description: 需要未初始化；设置 MOTE_SETUP_TOKEN 时请求头 X-Setup-Token 必填。请求体 {name, description, logo, site_url, language}。
+      responses: {'200': {description: OK}, '401': {description: setup_token_required}, '409': {description: already_initialized}}
+  /setup/database/test:
+    post:
+      summary: 测试数据库连接（初始化步骤 2）
+      responses: {'200': {description: OK}, '401': {description: setup_token_required}}
+  /setup/database:
+    post:
+      summary: 保存数据库配置（初始化步骤 2）
+      responses: {'200': {description: OK}, '400': {description: 参数无效}, '409': {description: already_initialized}}
+  /setup/admin:
+    post:
+      summary: 创建管理员并登录（初始化步骤 3）
+      description: 请求体 {username, password, defer_completion?}。defer_completion 缺省或 false 时兼容旧行为，立即完成初始化并返回后台 redirect；为 true 时创建管理员、写入会话并进入主题步骤，不立即初始化，随后由 POST /setup/complete 完成。
+      responses:
+        '201': {description: '返回 admin、status、redirect（defer_completion=true 时为 /）'}
+        '400': {description: 参数无效}
+        '409': {description: 'admin_exists / database_missing / already_initialized'}
+  /setup/theme/official:
+    post:
+      summary: 向导内一键安装官方主题（初始化步骤 4）
+      description: 仅当 stage=theme（站点、数据库、管理员已就绪且管理员已创建）时可用，受 setup token、限流、未初始化保护、管理员会话（第 3 步创建管理员时下发的会话 Cookie）与同源/CSRF 校验约束；固定官方源，不接受 URL 参数。正式版 Mote 默认安装与本版本同期的固定主题 Release（开发构建回退最新正式 Release）；随发行包预置并自动播种的主题会让向导直接跳过本步骤。安装成功后无启用主题时自动启用；失败（502 theme_install_failed）可重试且不留下半成品。
+      responses: {'200': {description: '返回 theme、replaced、activated、active、release_version、status'}, '401': {description: 'setup_token_required / unauthorized'}, '403': {description: csrf}, '409': {description: 'setup_stage_invalid / already_initialized'}, '502': {description: theme_install_failed}}
+  /setup/theme/upload:
+    post:
+      summary: 向导内上传本地主题包（初始化步骤 4）
+      description: multipart/form-data 字段名 file，仅接受 .zip，压缩包上限 30MB；沿用 Zip Slip、符号链接、数量与解压体积校验及原子落盘，适配离线环境。仅在 stage=theme 时可用，并要求管理员会话与同源/CSRF 校验；安装后无启用主题时自动启用。
+      responses: {'200': {description: 更新已有主题}, '201': {description: 安装新主题}, '400': {description: 'invalid_request / theme_invalid'}, '401': {description: 'setup_token_required / unauthorized'}, '403': {description: csrf}, '409': {description: 'setup_stage_invalid / already_initialized'}, '413': {description: theme_too_large}}
+  /setup/complete:
+    post:
+      summary: 完成初始化（初始化步骤 4 收尾）
+      description: '仅当 stage=theme 时可用，并要求管理员会话与同源/CSRF 校验。请求体可为空或 {skip_theme: true}。当前有可用启用主题时完成并跳转 /；无主题时必须显式 skip_theme=true，完成后返回主题管理页地址（后台路径 + /#/themes）并在公开页 503 提示中说明后续步骤。完成后 /setup 路由退休并返回 404。'
+      responses:
+        '200': {description: '返回 initialized、theme_skipped、redirect、status'}
+        '401': {description: 'setup_token_required / unauthorized'}
+        '403': {description: csrf}
+        '409': {description: 'setup_incomplete / theme_required / already_initialized'}
   /admin/links:
     get:
       summary: 后台友链列表（含邮箱和状态筛选）

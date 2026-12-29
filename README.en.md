@@ -73,7 +73,7 @@ It is for people who want to keep writing for years without maintaining a fronte
 ### Modules, themes and links
 
 - **Built-in module switches**: links, probe, site monitoring and analytics are on by default and can be disabled individually in **Admin → System → Modules**. Disabling hides the sidebar and public navigation entries, and the related pages and APIs return 404. The monitoring scheduler cancels in-flight checks and waits for them to finish, then resumes automatically when re-enabled, so nothing is left running in the background.
-- **Swappable themes**: public themes live in an external themes directory. The official theme **Mote Folio** is maintained in its own repository ([usxs/mote-theme-folio](https://github.com/usxs/mote-theme-folio)), so frontend releases do not require a backend upgrade. Docker images, the one-command installer and offline packages include the latest `folio.zip`; bare-binary deployments need to install a theme separately. Themes in `themes/<theme-id>/` are discovered automatically. **System → Themes** supports live switching, `.zip` install/update, one-click updates for official themes that declare a GitHub repository, deleting non-active themes and configuring the active theme's settings on one page, with no restart. At least one theme must stay enabled; when no usable theme exists, public pages return 503 while the admin stays available to upload or activate one. Site-level settings such as pagination, default cover and footer remain under site settings.
+- **Swappable themes**: public themes live in an external themes directory. The official theme **Mote Folio** is maintained in its own repository ([usxs/mote-theme-folio](https://github.com/usxs/mote-theme-folio)), so frontend releases do not require a backend upgrade. Docker images, the one-command installer, offline packages and cross-platform complete bundles ship the official theme; only bare-binary deployments need to install a theme separately. Themes in `themes/<theme-id>/` are discovered automatically. The final step of the setup wizard can install the official theme in one click or accept an uploaded `.zip` when no theme is present. **System → Themes** also offers a one-click official install in its empty state, plus live switching, `.zip` install/update, one-click updates for official themes that declare a GitHub repository, deleting non-active themes and configuring the active theme's settings on one page, with no restart. At least one theme must stay enabled; when no usable theme exists, public pages return 503 with instructions to install or enable a theme in the admin, while the admin stays available to upload or activate one. Site-level settings such as pagination, default cover and footer remain under site settings.
 - **Link directory**: the public `/links` page lists approved links and provides an application form with captcha, rate limiting and a honeypot. The admin can filter by status, approve, reject, edit, reorder and add links. Public APIs only return approved entries and never expose the owner's email.
 - **Avatar fallback**: when a link icon is empty or fails to load, Mote shows a themed letter avatar that supports Chinese, English and emoji.
 
@@ -174,20 +174,36 @@ After installation, run `mote` to reopen the install and maintenance menu: insta
 
 If `raw.githubusercontent.com` is unreachable, prefix the URL with a proxy, for example `https://ghproxy.net/https://raw.githubusercontent.com/usxs/mote/main/scripts/install.sh`.
 
-The installer seeds the latest official theme `folio.zip` into the theme directory (override with `MOTE_THEME_REPO`, `MOTE_THEME_VERSION` and `MOTE_THEME_ASSET`). A download failure does not block the backend install; upload or update the theme later from the admin. Run `scripts/package-release.sh` locally to build offline packages: it fetches the official theme and bundles `themes/`, and `install.sh` prefers a binary next to it and copies bundled themes on first install without overwriting existing ones.
+The installer seeds the matching `folio.zip` from the same Mote release into the theme directory. Setting `MOTE_THEME_REPO`, `MOTE_THEME_VERSION` or `MOTE_THEME_ASSET` (or `MOTE_THEME_CUSTOM=1`) switches to the theme repository instead. A download failure does not block the backend install; upload or update the theme later from the admin. Run `scripts/package-release.sh` locally to build offline packages and complete platform bundles: it resolves the latest stable official theme once at build time and bundles `themes/`, and `install.sh` prefers a binary next to it and copies bundled themes on first install without overwriting existing ones.
 
-### Binary
+### Complete bundle
 
-Download the backend binary for your platform and the official theme package `folio.zip` from [Releases](https://github.com/usxs/mote/releases) (or run `bash scripts/fetch-theme.sh --dest themes` to fetch and extract it automatically):
+Download the complete bundle for your platform from [Releases](https://github.com/usxs/mote/releases). One archive contains both the backend binary and the official `themes/folio/` theme, ready to run after setup:
+
+```bash
+tar xzf mote-<version>-linux-amd64-bundle.tar.gz
+cd mote-<version>-linux-amd64-bundle
+./mote
+```
+
+On Windows, download `mote-<version>-windows-amd64-bundle.zip`, extract it and run `mote.exe` inside the folder. The default listen address is `:8787`, and the first visit redirects to `http://localhost:8787/setup` for the setup wizard. To upgrade, replace only the binary and keep `themes/` and your data directory (default `./data`).
+
+Advanced option: if you only need a bare binary, download the standalone binary and use its built-in `mote theme install` command to download and install the official theme (installed to `themes/folio/` next to the binary by default; theme directory lookup matches the server: `MOTE_THEMES_DIR` > writable `themes/` next to the binary > data directory `themes/`):
 
 ```bash
 chmod +x mote-linux-amd64
-mkdir -p themes/folio
-unzip -q folio.zip -d themes/folio
+./mote-linux-amd64 theme install
 MOTE_DATA_DIR=./data ./mote-linux-amd64
 ```
 
-Windows users run the matching `.exe`. The default listen address is `:8787`, and the first visit redirects to `/setup`. The backend no longer embeds a default theme, so bare-binary deployments must install one: extract it to `themes/folio/` next to the binary, or point `MOTE_THEMES_DIR` at another theme directory. Without a usable theme, public pages return 503 while the admin stays available to upload and switch themes.
+Offline, download `folio.zip` from Releases and install the local archive (`--file` accepts any valid theme ID and takes precedence over `MOTE_THEME_ZIP`; `--dest DIR` sets the theme root and installs to `DIR/<theme-id>`):
+
+```bash
+./mote-linux-amd64 theme install --file folio.zip
+./mote-linux-amd64 theme install --file my-theme.zip --dest /opt/mote/themes
+```
+
+The Windows standalone binary is `mote-windows-amd64.exe`; run `mote.exe theme install` there with the same `--file` and `--dest` options. The backend no longer embeds a default theme, so bare-binary deployments must provide one; without a usable theme, public pages return 503 while the admin stays available to upload and switch themes. `mote theme install` downloads `folio.zip` from the official `usxs/mote-theme-folio` repository by default; override with `--version`/`--repo`/`--asset` or the matching `MOTE_THEME_*` variables, and configure download proxy prefixes with `MOTE_PROXIES`. If the download fails, check connectivity, set a proxy or use `--file folio.zip`. `scripts/fetch-theme.sh` remains in the source repository for running from source, installer scripts and maintainer tooling.
 
 ### From source
 
@@ -251,9 +267,12 @@ The `-data-dir` and `-listen` flags are also available. `data/config.json` can b
 | --- | --- |
 | 1. Site | Site name, logo and interface language; the site URL defaults to the current origin. The language is detected from the browser and server environment automatically |
 | 2. Database | SQLite (default) or MySQL, with a connection test |
-| 3. Admin | Admin username and bcrypt password; the console opens immediately |
+| 3. Admin | Admin username and bcrypt password; the wizard creates and signs in the admin, then moves to the theme step |
+| 4. Theme | Automatically complete and skipped when a usable theme already exists (for example pre-seeded by Docker, the installer or a complete bundle); otherwise install the official Mote Folio theme in one click or upload a local `.zip` theme package (30 MB limit, works offline). You may also explicitly skip this step |
 
-The setup entry is fixed at `/setup` and does not follow `MOTE_ADMIN_PATH`; it returns 404 immediately after initialization. The login page no longer links to setup. Set `MOTE_SETUP_TOKEN` to require an extra token.
+The setup entry is fixed at `/setup` and does not follow `MOTE_ADMIN_PATH`; the wizard finalizes initialization only when `POST /api/setup/complete` succeeds after the administrator exists, after which `/setup` returns 404 (legacy clients that omit `defer_completion` when calling `/api/setup/admin` still complete immediately for compatibility). Refreshing `/setup` resumes at the theme step; if the login session was lost, sign in with the administrator account created in step 3 and return to `/setup` to continue. After the administrator exists, the theme-install and setup-completion endpoints require an administrator session (browser cookie) and same-origin/CSRF validation. The login page no longer links to setup. Set `MOTE_SETUP_TOKEN` to require an extra token.
+
+Installing or uploading a theme in the wizard activates it and redirects to the public home page `/`. Choosing “Skip for now” explicitly warns that public pages return 503 until a theme is installed, finalizes setup, and redirects to the admin themes page (default `/admin/#/themes`) so you can continue with the one-click official install or a zip upload.
 
 The default console entry is `/admin/`. Enable two-factor authentication or add a passkey in **Settings → Security** after setup.
 
@@ -293,11 +312,13 @@ Module state lives in the database, not the config file. Disabling a module neve
 
 ### Theme directory and rules
 
-The Mote backend no longer embeds a public frontend; every theme is a standalone directory. The official default theme **Mote Folio** is maintained and released in its own repository, [usxs/mote-theme-folio](https://github.com/usxs/mote-theme-folio). Release bundles, Docker images and the install script seed the latest `folio.zip` into the theme directory, letting backend and theme upgrade independently. Themes are discovered in this order:
+The Mote backend no longer embeds a public frontend; every theme is a standalone directory. The official default theme **Mote Folio** is maintained and released in its own repository, [usxs/mote-theme-folio](https://github.com/usxs/mote-theme-folio). Each release or Docker image build resolves the latest stable theme once and pins every artifact from that run (the `ThemeVersion` injected into bare binaries, complete bundles, `folio.zip`, the install script and the Docker seed) to the same theme version, letting backend and theme upgrade independently. Themes are discovered in this order:
 
 1. the directory set by `MOTE_THEMES_DIR`;
 2. `themes/` next to the binary (when present or creatable);
 3. `themes/` inside the data directory (fallback when Docker or the binary directory is read-only).
+
+On startup, before the setup wizard, Mote seeds themes from `MOTE_THEMES_SEED_DIR` (multiple paths separated by `os.PathListSeparator`; overrides the defaults), then `themes-seed/` next to the binary, then `themes/` next to the binary (only when it is not the resolved theme directory). Each source directory should contain one or more theme directories such as `folio/`. Only valid themes are copied, existing themes are never overwritten, and missing or unwritable sources are logged without blocking startup.
 
 Each theme uses one directory, whose name is the theme ID:
 
@@ -344,7 +365,7 @@ Rules:
 
 Full theme development guide (directory layout, `theme.json`, settings schema, hero, SSR/SEO injection, error-page contract and public API): [docs/theme-development.md](docs/theme-development.md).
 
-**Admin → System → Themes** lists and activates themes, installs or updates `.zip` packages and deletes non-active themes. A package may be the theme root or a wrapper directory containing one theme; a package with an existing ID atomically replaces that theme (including the active one) while preserving `theme.<id>.*` settings. Installation rejects Zip Slip path traversal, absolute paths, symlinks, too many files and oversized archives. Default limits: 30 MB archive, 10 MB per file, 80 MB extracted, 1000 files. Themes that declare `repository` (GitHub `owner/repo`) expose a one-click update that downloads the latest Release asset named by `release_asset` (default `<id>.zip`); without a repository or when the update fails, upload a zip manually. The active theme cannot be deleted directly (switch to another theme first), so at least one enabled theme is always kept.
+**Admin → System → Themes** lists and activates themes, installs or updates `.zip` packages and deletes non-active themes. When no usable theme exists, the page shows a prominent “Install official theme Mote Folio” button that downloads from the fixed official source and activates it automatically. Public pages return 503 with localized instructions to open **Admin → System → Themes** and install the official theme or upload a package, without exposing a custom admin path. A package may be the theme root or a wrapper directory containing one theme; a package with an existing ID atomically replaces that theme (including the active one) while preserving `theme.<id>.*` settings. Installation rejects Zip Slip path traversal, absolute paths, symlinks, too many files and oversized archives. Default limits: 30 MB archive, 10 MB per file, 80 MB extracted, 1000 files. Themes that declare `repository` (GitHub `owner/repo`) are checked for new stable Releases when you open Themes (cached 6 hours; failures 10 minutes; no release 1 hour). A newer version is highlighted only on that theme's card, and the admin confirms the one-click update, which downloads the latest Release asset named by `release_asset` (default `<id>.zip`) and keeps settings; “Check for updates” forces a refresh. Without a repository or when a check fails, upload a zip manually. The active theme cannot be deleted directly (switch to another theme first), so at least one enabled theme is always kept.
 
 ### Theme settings
 
@@ -514,10 +535,11 @@ Formal releases are driven only by Git tags; ordinary commits do not create a re
    - reject tags that are not `vMAJOR.MINOR.PATCH`;
    - require matching Chinese and English CHANGELOG sections;
    - run `go vet` and the full test suite;
-   - build Linux/macOS/Windows binaries;
-   - fetch the latest official theme `folio.zip` from `usxs/mote-theme-folio` and upload it as a Release asset;
-   - build and push `ghcr.io/usxs/mote` images for `linux/amd64` and `linux/arm64` (with the official theme seeded in the image);
-   - create a GitHub Release with bilingual notes generated from both changelogs; the notes include the matching `docker pull` command. The `docker-publish` workflow still handles `main` builds and manual runs.
+   - resolve and verify the latest stable official theme once (tag and sha256) and use that version throughout this release;
+   - build Linux/macOS/Windows bare binaries (with `ThemeVersion` injected) and five complete platform bundles named `mote-<version>-<os>-<arch>-bundle.tar.gz` (`.zip` on Windows), each containing the binary, `themes/folio/` and `README.txt`;
+   - upload the five standalone binaries, five complete bundles and the verified `folio.zip` as Release assets;
+   - build and push `ghcr.io/usxs/mote` images for `linux/amd64` and `linux/arm64`, with the same pinned official theme seeded in the image;
+   - create a GitHub Release with bilingual notes generated from both changelogs; the notes include the matching `docker pull` command and record the official theme version. The `docker-publish` workflow still handles `main` builds and manual runs, resolving its own theme once per run.
 
 If tests, builds or notes are missing, no release is published. Confirm the tag points to the intended `main` commit first.
 

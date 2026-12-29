@@ -9,9 +9,13 @@ import (
 
 // These values are overridden at build time with -ldflags.
 var (
-	Version   = "1.1.1"
+	Version   = "1.1.2"
 	Commit    = "none"
 	BuildDate = "unknown"
+	// ThemeVersion is the official theme release tag paired with this build
+	// (for example "v1.0.4"). It is injected at release time and may be empty
+	// for development builds.
+	ThemeVersion = ""
 )
 
 // Channel describes how a version was produced.

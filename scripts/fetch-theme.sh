@@ -12,16 +12,24 @@
 #   --repo OWNER/REPO   GitHub repository (default: usxs/mote-theme-folio)
 #   --asset NAME        release asset name (default: folio.zip)
 #   --file PATH         use a local zip instead of downloading
+#   --sha256 HEX        verify the zip SHA-256 (also MOTE_THEME_SHA256)
+#   --expect-id ID      require theme.json's id to match ID
+#   --resolve-latest    print the latest stable theme release tag and exit
 #
 # Environment:
 #   MOTE_THEME_REPO, MOTE_THEME_VERSION, MOTE_THEME_ASSET, MOTE_THEME_ZIP
+#   MOTE_THEME_SHA256   expected zip SHA-256 (optional)
 #   MOTE_PROXIES        space-separated GitHub proxy prefixes
+#   GITHUB_TOKEN / GH_TOKEN  optional token for --resolve-latest API calls
 set -euo pipefail
 
 REPO="${MOTE_THEME_REPO:-usxs/mote-theme-folio}"
 VERSION="${MOTE_THEME_VERSION:-latest}"
 ASSET="${MOTE_THEME_ASSET:-folio.zip}"
 LOCAL_ZIP="${MOTE_THEME_ZIP:-}"
+SHA256="${MOTE_THEME_SHA256:-}"
+EXPECT_ID=""
+RESOLVE_LATEST=0
 DEST="themes"
 ZIP_OUT=""
 EXTRACT=1
@@ -29,6 +37,68 @@ DEST_SET=0
 
 die() { printf 'fetch-theme: %s\n' "$*" >&2; exit 1; }
 info() { printf '==> %s\n' "$*" >&2; }
+
+resolve_latest_tag() {
+  local api tmp token tag
+  api="https://api.github.com/repos/${REPO}/releases/latest"
+  tmp="$(mktemp "${TMPDIR:-/tmp}/mote-theme-release.XXXXXX")"
+  token="${GITHUB_TOKEN:-${GH_TOKEN:-}}"
+  if command -v curl >/dev/null 2>&1; then
+    local args=(
+      -fsSL --connect-timeout 15 --retry 3 --retry-delay 2
+      -H "Accept: application/vnd.github+json"
+      -H "User-Agent: mote-fetch-theme"
+      -H "X-GitHub-Api-Version: 2022-11-28"
+    )
+    if [ -n "$token" ]; then
+      args+=(-H "Authorization: Bearer ${token}")
+    fi
+    if ! curl "${args[@]}" "$api" -o "$tmp"; then
+      rm -f "$tmp"
+      die "无法获取主题最新 Release 信息: $api"
+    fi
+  elif command -v wget >/dev/null 2>&1; then
+    local wget_args=(
+      -q --timeout=20 --tries=3 -O "$tmp"
+      --header="Accept: application/vnd.github+json"
+      --header="User-Agent: mote-fetch-theme"
+      --header="X-GitHub-Api-Version: 2022-11-28"
+    )
+    if [ -n "$token" ]; then
+      wget_args+=(--header="Authorization: Bearer ${token}")
+    fi
+    if ! wget "${wget_args[@]}" "$api"; then
+      rm -f "$tmp"
+      die "无法获取主题最新 Release 信息: $api"
+    fi
+  else
+    die "需要 curl 或 wget 查询主题 Release 信息"
+  fi
+  command -v python3 >/dev/null 2>&1 || { rm -f "$tmp"; die "需要 python3 解析主题 Release 信息"; }
+  tag="$(python3 - "$tmp" "$ASSET" <<'PY'
+import json, re, sys
+path, asset = sys.argv[1], sys.argv[2]
+try:
+    with open(path, encoding="utf-8") as fh:
+        data = json.load(fh)
+except Exception as exc:
+    sys.exit(f"invalid GitHub Release response: {exc}")
+if data.get("draft"):
+    sys.exit("latest theme release is a draft")
+if data.get("prerelease"):
+    sys.exit("latest theme release is a prerelease")
+tag = str(data.get("tag_name") or "")
+if not re.fullmatch(r"v\d+\.\d+\.\d+", tag):
+    sys.exit(f"latest theme release tag is not a stable semver tag: {tag!r}")
+assets = data.get("assets") or []
+if not any(isinstance(a, dict) and a.get("name") == asset for a in assets):
+    sys.exit(f"theme release {tag} is missing required asset {asset}")
+print(tag)
+PY
+)" || { rm -f "$tmp"; die "主题最新 Release 校验失败"; }
+  rm -f "$tmp"
+  printf '%s\n' "$tag"
+}
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -52,19 +122,35 @@ while [ "$#" -gt 0 ]; do
     --file)
       [ "$#" -ge 2 ] || die "--file requires a zip path"
       LOCAL_ZIP="$2"; shift 2 ;;
+    --sha256)
+      [ "$#" -ge 2 ] || die "--sha256 requires a hex digest"
+      SHA256="$2"; shift 2 ;;
+    --expect-id)
+      [ "$#" -ge 2 ] || die "--expect-id requires a theme id"
+      EXPECT_ID="$2"; shift 2 ;;
+    --resolve-latest)
+      RESOLVE_LATEST=1; shift ;;
     -h|--help)
-      sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'
+      awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"
       exit 0 ;;
     *)
       die "unknown option: $1" ;;
   esac
 done
 
+if [ "$RESOLVE_LATEST" -eq 1 ]; then
+  resolve_latest_tag
+  exit 0
+fi
+
 if [ "$EXTRACT" -eq 1 ] && [ "$DEST_SET" -eq 0 ] && [ -n "$ZIP_OUT" ]; then
   DEST="themes"
 fi
 if [ "$EXTRACT" -eq 0 ] && [ -z "$ZIP_OUT" ]; then
   die "--no-extract requires --zip"
+fi
+if [ "$EXTRACT" -eq 0 ] && [ -n "$EXPECT_ID" ]; then
+  die "--expect-id requires extraction"
 fi
 
 fetch_url() {
@@ -128,10 +214,31 @@ download_zip() {
   die "主题下载失败；可用 MOTE_PROXIES 指定加速前缀，或通过 MOTE_THEME_ZIP 传入本地 folio.zip"
 }
 
+verify_sha256() {
+  local file=$1 expected actual
+  [ -n "$SHA256" ] || return 0
+  expected="$(printf '%s' "$SHA256" | tr -d '[:space:]' | tr 'A-F' 'a-f')"
+  if [ -z "$expected" ] || [ "${#expected}" -ne 64 ] || printf '%s' "$expected" | grep -Eq '[^0-9a-f]'; then
+    die "无效的 --sha256 值: $SHA256"
+  fi
+  if command -v sha256sum >/dev/null 2>&1; then
+    actual="$(sha256sum "$file" | awk '{print $1}')"
+  elif command -v shasum >/dev/null 2>&1; then
+    actual="$(shasum -a 256 "$file" | awk '{print $1}')"
+  else
+    die "设置了 --sha256，但系统缺少 sha256sum / shasum"
+  fi
+  if [ "$actual" != "$expected" ]; then
+    die "主题包 SHA-256 校验失败（期望 ${expected}，实际 ${actual}）"
+  fi
+  info "主题包 SHA-256 校验通过"
+}
+
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/mote-theme.XXXXXX")"
 trap 'rm -rf "$TMP"' EXIT
 ZIP_FILE="$TMP/theme.zip"
 download_zip "$ZIP_FILE"
+verify_sha256 "$ZIP_FILE"
 
 if [ -n "$ZIP_OUT" ]; then
   mkdir -p "$(dirname "$ZIP_OUT")"
@@ -246,6 +353,9 @@ case "$THEME_ID" in
 esac
 if ! printf '%s' "$THEME_ID" | grep -Eq '^[a-z0-9][a-z0-9._-]{0,63}$'; then
   die "主题 id 无效: $THEME_ID"
+fi
+if [ -n "$EXPECT_ID" ] && [ "$THEME_ID" != "$EXPECT_ID" ]; then
+  die "主题 id 不匹配: 期望 ${EXPECT_ID}，实际 ${THEME_ID}"
 fi
 [ -f "$THEME_ROOT/index.html" ] || die "主题包缺少 index.html"
 

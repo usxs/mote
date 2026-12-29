@@ -73,7 +73,7 @@ Mote 是一个由单个 Go 后端二进制提供服务的零构建前端内容�
 ### 模块、主题与友链
 
 - **内置模块开关**：友链、探针、站点监测、数据统计默认开启，可在 **后台 → 系统 → 模块管理** 单独关闭。关闭后侧边栏与前台导航入口同步隐藏，相关页面和 API 返回 404；站点监测的后台调度器会取消并等待退出，重新开启时自动恢复，不会空转。
-- **可换主题**：前台主题放在外部主题目录，官方主题 **Mote Folio** 在独立仓库 [usxs/mote-theme-folio](https://github.com/usxs/mote-theme-folio) 维护，前端发版无需升级后端。Docker 镜像、一键安装脚本和离线包会预置最新 `folio.zip`，裸二进制部署需另行下载安装主题。放在 `themes/<theme-id>/` 的主题会被自动识别。后台 **系统 → 主题管理** 支持热切换、上传 `.zip` 安装或更新、一键更新带 GitHub 仓库声明的官方主题、删除未启用主题以及配置当前主题的设置，切换无需重启。站点始终保留一个启用主题；没有任何可用主题时公开页面返回 503，后台仍可管理并上传主题；分页、默认封面、页脚等站点级设置仍在后台站点设置中维护。
+- **可换主题**：前台主题放在外部主题目录，官方主题 **Mote Folio** 在独立仓库 [usxs/mote-theme-folio](https://github.com/usxs/mote-theme-folio) 维护，前端发版无需升级后端。Docker 镜像、一键安装脚本、离线包与各平台完整包会预置官方主题，仅裸二进制部署需另行下载安装主题。放在 `themes/<theme-id>/` 的主题会被自动识别。首次初始化向导的最后一步可在缺少主题时一键安装官方主题或上传 `.zip`；后台 **系统 → 主题管理** 也提供空状态一键安装、热切换、上传 `.zip` 安装或更新、一键更新带 GitHub 仓库声明的官方主题、删除未启用主题以及配置当前主题的设置，切换无需重启。站点始终保留一个启用主题；没有任何可用主题时公开页面返回 503 并提示到后台安装或启用主题，后台仍可管理并上传主题；分页、默认封面、页脚等站点级设置仍在后台站点设置中维护。
 - **友链系统**：前台 `/links` 展示已审核友链，提供带验证码/限流/蜜罐的申请表单；后台支持按状态筛选、通过、拒绝、编辑、排序和主动新增。公开接口只返回已通过数据且不包含站长邮箱。
 - **头像降级**：友链图标为空或加载失败时，自动显示与主题一致的首字色块，支持中英文和 Emoji。
 
@@ -175,20 +175,36 @@ curl -fsSL https://raw.githubusercontent.com/usxs/mote/main/scripts/install.sh -
 
 如果 `raw.githubusercontent.com` 无法访问，可在地址前加加速节点前缀，例如 `https://ghproxy.net/https://raw.githubusercontent.com/usxs/mote/main/scripts/install.sh`。
 
-脚本安装时会把最新官方主题 `folio.zip` 预置到主题目录（可用 `MOTE_THEME_REPO`、`MOTE_THEME_VERSION`、`MOTE_THEME_ASSET` 覆盖）；下载失败不会阻断后端安装，可稍后在后台手动上传或点击更新。本地可用 `scripts/package-release.sh` 生成离线安装包：会自动拉取官方主题并携带 `themes/`，`install.sh` 优先使用同目录的二进制，首次安装时复制包内主题且不覆盖已有主题。
+脚本安装时默认从同一个 Mote Release 获取配套的 `folio.zip` 并预置到主题目录；设置 `MOTE_THEME_REPO`、`MOTE_THEME_VERSION`、`MOTE_THEME_ASSET`（或 `MOTE_THEME_CUSTOM=1`）时改为从主题仓库按指定版本或最新下载。下载失败不会阻断后端安装，可稍后在后台手动上传或点击更新。本地可用 `scripts/package-release.sh` 生成离线安装包和各平台完整包：构建时解析一次最新稳定官方主题并携带 `themes/`，`install.sh` 优先使用同目录的二进制，首次安装时复制包内主题且不覆盖已有主题。
 
-### 下载二进制
+### 下载完整包
 
-从 [GitHub Releases](https://github.com/usxs/mote/releases) 下载对应平台的后端二进制与官方主题包 `folio.zip`（也可以运行 `bash scripts/fetch-theme.sh --dest themes` 自动下载并解压）：
+从 [GitHub Releases](https://github.com/usxs/mote/releases) 下载对应平台的完整包。一个压缩包同时包含后端二进制与官方主题 `themes/folio/`，解压后完成初始化向导即可使用：
+
+```bash
+tar xzf mote-<version>-linux-amd64-bundle.tar.gz
+cd mote-<version>-linux-amd64-bundle
+./mote
+```
+
+Windows 下载 `mote-<version>-windows-amd64-bundle.zip`，解压后进入目录运行 `mote.exe`。默认监听 `:8787`，首次访问会自动跳转到 `http://localhost:8787/setup` 完成向导。升级时只替换二进制，保留 `themes/` 与数据目录（默认 `./data`）。
+
+高级选项：只需要裸二进制时，可以单独下载 Release 中的裸二进制，再用它自带的 `mote theme install` 命令下载并安装官方主题（默认安装到程序同级的 `themes/folio/`；主题目录解析与服务端一致：`MOTE_THEMES_DIR` > 可写程序同级 `themes/` > 数据目录 `themes/`）：
 
 ```bash
 chmod +x mote-linux-amd64
-mkdir -p themes/folio
-unzip -q folio.zip -d themes/folio
+./mote-linux-amd64 theme install
 MOTE_DATA_DIR=./data ./mote-linux-amd64
 ```
 
-Windows 使用对应的 `.exe` 文件。默认监听 `:8787`，首次访问会自动跳转到 `/setup`。后端不再内嵌默认主题，裸二进制部署必须安装主题：可以把主题解压到程序同级的 `themes/folio/`，或通过 `MOTE_THEMES_DIR` 指定主题目录。没有可用主题时公开页面返回 503，后台仍可上传、切换和管理主题。
+离线环境可先从 Releases 下载 `folio.zip`，再安装本地主题包（`--file` 不限制主题 ID，且优先于 `MOTE_THEME_ZIP`；`--dest DIR` 可显式指定主题根目录并安装到 `DIR/<theme-id>`）：
+
+```bash
+./mote-linux-amd64 theme install --file folio.zip
+./mote-linux-amd64 theme install --file my-theme.zip --dest /opt/mote/themes
+```
+
+Windows 裸二进制为 `mote-windows-amd64.exe`，运行 `mote.exe theme install` 即可，同样支持 `--file` 与 `--dest`。后端不再内嵌默认主题，裸二进制部署必须准备主题；没有可用主题时公开页面返回 503，后台仍可上传、切换和管理主题。`mote theme install` 默认从官方仓库 `usxs/mote-theme-folio` 下载 `folio.zip`，可用 `--version`/`--repo`/`--asset` 或对应 `MOTE_THEME_*` 变量覆盖，下载加速前缀通过 `MOTE_PROXIES` 配置；下载失败时可检查网络、设置代理或使用 `--file folio.zip`。`scripts/fetch-theme.sh` 保留在源码仓库，供从源码运行、安装脚本和维护工具链使用。
 
 ### 从源码构建
 
@@ -252,9 +268,12 @@ make run          # 开发模式运行，数据写入 ./data
 | --- | --- |
 | 1. 站点 | 网站名称、Logo、界面语言；站点域名默认使用当前访问地址，语言由浏览器与服务端环境自动判定 |
 | 2. 数据库 | SQLite（默认）或 MySQL，可先测试连接 |
-| 3. 管理员 | 管理员用户名和密码（bcrypt）；完成后直接进入后台 |
+| 3. 管理员 | 管理员用户名和密码（bcrypt）；向导调用会先创建管理员并登录，再进入主题步骤 |
+| 4. 主题 | 已有可用主题（如 Docker/安装脚本/完整包预置）时自动完成并跳过；否则一键安装官方主题 Mote Folio，或上传本地 `.zip` 主题包（30MB 上限，支持离线）。也可以显式选择暂时跳过 |
 
-初始化入口固定为 `/setup`，不受 `MOTE_ADMIN_PATH` 影响；初始化完成后该路径立即返回 404。登录页不再显示初始化链接。设置 `MOTE_SETUP_TOKEN` 可以要求额外的初始化令牌。
+初始化入口固定为 `/setup`，不受 `MOTE_ADMIN_PATH` 影响；向导流程只有在管理员创建后调用 `POST /api/setup/complete` 才真正完成初始化，`/setup` 随即返回 404（旧版客户端调用 `/api/setup/admin` 时省略 `defer_completion` 仍会自动完成初始化以保持兼容）。刷新 `/setup` 会继续停留在主题步骤；如果登录会话已丢失，使用第 3 步创建的管理员账号登录后再回到 `/setup` 即可继续。管理员创建后的主题安装与完成初始化接口都要求管理员会话（浏览器 Cookie）并通过同源/CSRF 校验。登录页不再显示初始化链接。设置 `MOTE_SETUP_TOKEN` 可以要求额外的初始化令牌。
+
+主题步骤安装成功会自动启用并跳转公开首页 `/`。如果选择“暂时跳过”，向导会明确提示公开页面在安装主题前返回 503，完成后跳转到后台主题管理页（默认 `/admin/#/themes`），可继续一键安装官方主题或上传主题包。
 
 默认后台入口是 `/admin/`。建议初始化完成后尽快在 **设置 → 安全设置** 中开启两步验证或添加通行密钥。
 
@@ -294,11 +313,13 @@ make run          # 开发模式运行，数据写入 ./data
 
 ### 主题目录与规范
 
-Mote 后端不再内置前台页面，所有主题都是主题目录中的独立文件夹。官方默认主题 **Mote Folio** 在单独仓库 [usxs/mote-theme-folio](https://github.com/usxs/mote-theme-folio) 维护与发版；发布安装包、Docker 镜像和安装脚本时会把最新 `folio.zip` 预置到主题目录，后端与主题可分别升级。主题按以下顺序查找：
+Mote 后端不再内置前台页面，所有主题都是主题目录中的独立文件夹。官方默认主题 **Mote Folio** 在单独仓库 [usxs/mote-theme-folio](https://github.com/usxs/mote-theme-folio) 维护与发版；每次发布或构建镜像时解析一次最新稳定主题，本次 Release / 镜像的全部产物（裸二进制注入的 `ThemeVersion`、完整包、`folio.zip`、安装脚本与 Docker 种子包）固定使用同一主题版本并预置到主题目录，后端与主题仍可分别升级。主题按以下顺序查找：
 
 1. 环境变量 `MOTE_THEMES_DIR` 指定的目录；
 2. 程序同级的 `themes/`（存在或可创建时）；
 3. 数据目录下的 `themes/`（Docker 或程序目录只读时的回退）。
+
+服务启动时（包括进入初始化向导之前）会自动播种主题：按 `MOTE_THEMES_SEED_DIR`（`os.PathListSeparator` 分隔多个目录；设置后覆盖默认来源）→ 程序同级 `themes-seed/` → 程序同级 `themes/`（仅当它不是当前解析出的主题目录）的顺序查找来源。每个来源目录下应包含一个或多个主题目录（如 `folio/`）；只复制合法主题目录，目标中已存在的主题不会被覆盖，来源不存在、不可写或复制失败只记日志，不阻塞启动。
 
 每个主题一个目录，目录名就是主题 ID：
 
@@ -345,7 +366,7 @@ themes/
 
 完整的主题开发指南（目录规范、`theme.json`、设置 schema、Hero、SSR/SEO 注入、错误页契约和公开 API）：[docs/theme-development.md](docs/theme-development.md)。
 
-在 **后台 → 系统 → 主题管理** 中可以查看、激活、上传 `.zip` 安装或更新主题、删除未启用主题。上传包可以是主题根目录，或只包含一个主题目录的外层目录；同 ID 的包会原子替换现有主题（包括当前启用主题），`theme.<id>.*` 中的设置不会丢失。安装会校验 Zip Slip 路径穿越、绝对路径、符号链接、文件数量和解压体积；默认限制为压缩包 30MB、单文件 10MB、解压总量 80MB、最多 1000 个文件。声明了 `repository`（GitHub `owner/repo`）的主题会显示“检查更新”，后端读取最新 Release 中由 `release_asset`（默认 `<id>.zip`）指定的资产并替换主题目录；没有声明仓库或更新失败时可手动上传 zip。当前启用的主题不能直接删除（需先启用其他主题），站点必须至少保留一个启用主题。
+在 **后台 → 系统 → 主题管理** 中可以查看、激活、上传 `.zip` 安装或更新主题、删除未启用主题；没有任何可用主题时页面会显示醒目的“安装官方主题 Mote Folio”按钮，从固定官方源下载并自动启用。公开页面在无可用主题时返回 503，文案会按站点语言提示登录管理后台 → 系统 → 主题管理安装官方主题或上传主题包，且不会暴露自定义管理员路径。上传包可以是主题根目录，或只包含一个主题目录的外层目录；同 ID 的包会原子替换现有主题（包括当前启用主题），`theme.<id>.*` 中的设置不会丢失。安装会校验 Zip Slip 路径穿越、绝对路径、符号链接、文件数量和解压体积；默认限制为压缩包 30MB、单文件 10MB、解压总量 80MB、最多 1000 个文件。声明了 `repository`（GitHub `owner/repo`）的主题会在进入主题管理时自动检查最新正式 Release（缓存 6 小时，失败 10 分钟，无正式 Release 1 小时），有新版本时只在对应主题卡片提示，由管理员确认后读取最新 Release 中由 `release_asset`（默认 `<id>.zip`）指定的资产并替换主题目录、保留设置；也可点击“检查更新”强制刷新。没有声明仓库、检查失败或暂不升级时可手动上传 zip。当前启用的主题不能直接删除（需先启用其他主题），站点必须至少保留一个启用主题。
 
 ### 主题设置
 
@@ -514,9 +535,9 @@ data/
    - 拒绝非 `vMAJOR.MINOR.PATCH` 的 tag；
    - 要求中英文 CHANGELOG 中都存在对应小节；
    - 运行 `go vet` 和完整测试；
-   - 构建 Linux/macOS/Windows 二进制；
-   - 从 `usxs/mote-theme-folio` 拉取最新官方主题包 `folio.zip` 并上传为 Release 资产；
-   - 构建并推送 `linux/amd64`、`linux/arm64` 的 `ghcr.io/usxs/mote` 镜像（镜像内预置官方主题）；
+   - 构建 Linux/macOS/Windows 二进制，并生成 5 个平台的完整包 `mote-<version>-<os>-<arch>-bundle.tar.gz`（Windows 为 `.zip`，内含二进制、`themes/folio/` 与 `README.txt`）；
+   - 先解析并校验一次最新稳定官方主题（记录版本与 sha256），本次 Release 全程固定使用；把该 `folio.zip`、5 个裸二进制（注入 `ThemeVersion`）与 5 个完整包一并上传为 Release 资产，Release Notes 标注官方主题版本；
+   - 构建并推送 `linux/amd64`、`linux/arm64` 的 `ghcr.io/usxs/mote` 镜像（镜像内预置同一固定版本官方主题）；
    - 用中英文 CHANGELOG 生成对照版 Release Notes 并创建 GitHub Release；Release Notes 自动附带对应版本的 `docker pull` 命令。`main` 分支和手动触发的镜像构建仍由 `docker-publish` 工作流负责。
 
 测试、构建或说明缺失时不会发布。发布前请确认 tag 指向正确的 `main` 提交。

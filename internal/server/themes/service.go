@@ -30,6 +30,15 @@ import (
 // MaxThemeUpload is the maximum accepted theme archive size.
 const MaxThemeUpload = 30 << 20
 
+// Official theme source. Install-official always uses this fixed repository and
+// release asset; it never accepts a caller-provided URL or repository.
+const (
+	OfficialThemeID         = "folio"
+	OfficialThemeRepository = "usxs/mote-theme-folio"
+	OfficialThemeAsset      = "folio.zip"
+	OfficialThemeName       = "Mote Folio"
+)
+
 // Deps are the narrow ports the themes service needs from the server.
 // DB is fetched dynamically so setup/restore swaps are picked up.
 type Deps struct {
@@ -38,6 +47,7 @@ type Deps struct {
 	APIBase     func() string
 	HTTPClient  func() *http.Client
 	HeroEnabled func() (bool, error)
+	Updates     *UpdateCache
 }
 
 // Service owns theme administration, resolution and settings handlers.
@@ -46,7 +56,12 @@ type Service struct {
 }
 
 // New creates a themes service with the given ports.
-func New(deps Deps) *Service { return &Service{deps: deps} }
+func New(deps Deps) *Service {
+	if deps.Updates == nil {
+		deps.Updates = NewUpdateCache()
+	}
+	return &Service{deps: deps}
+}
 
 func (s *Service) db() *store.Store {
 	if s.deps.DB == nil {
@@ -78,6 +93,12 @@ func (s *Service) heroEnabled() (bool, error) {
 		return true, nil
 	}
 	return s.deps.HeroEnabled()
+}
+
+func (s *Service) invalidateThemeUpdates(id string) {
+	if s.deps.Updates != nil {
+		s.deps.Updates.InvalidateTheme(id)
+	}
 }
 
 // UsableTheme returns an installed theme only when its directory contains the
@@ -221,6 +242,7 @@ func (s *Service) HandleAdminTheme(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteStoreError(w, err)
 		return
 	}
+	s.invalidateThemeUpdates(id)
 	httpx.WriteOK(w, map[string]any{"deleted": true, "active": s.ActiveThemeID()}, nil)
 }
 
@@ -279,6 +301,7 @@ func (s *Service) HandleAdminThemeInstall(w http.ResponseWriter, r *http.Request
 		}
 		return
 	}
+	s.invalidateThemeUpdates(t.ID)
 	result := InstallResult{Theme: t, Replaced: replaced}
 	if replaced {
 		httpx.WriteOK(w, result, nil)
@@ -317,9 +340,12 @@ type githubReleaseAsset struct {
 }
 
 type githubReleaseInfo struct {
-	TagName string               `json:"tag_name"`
-	Draft   bool                 `json:"draft"`
-	Assets  []githubReleaseAsset `json:"assets"`
+	TagName     string               `json:"tag_name"`
+	Draft       bool                 `json:"draft"`
+	Prerelease  bool                 `json:"prerelease"`
+	HTMLURL     string               `json:"html_url"`
+	PublishedAt string               `json:"published_at"`
+	Assets      []githubReleaseAsset `json:"assets"`
 }
 
 // ThemeGitHubBase returns the GitHub API base, honoring the test hook.
@@ -379,6 +405,7 @@ func (s *Service) HandleAdminThemeUpdate(w http.ResponseWriter, r *http.Request)
 		}
 		return
 	}
+	s.invalidateThemeUpdates(id)
 	httpx.WriteOK(w, map[string]any{
 		"theme":           updated,
 		"active":          s.ActiveThemeID(),
@@ -387,13 +414,146 @@ func (s *Service) HandleAdminThemeUpdate(w http.ResponseWriter, r *http.Request)
 	}, nil)
 }
 
+// OfficialThemeInstallResult is the payload returned after installing the
+// official theme from its fixed release source.
+type OfficialThemeInstallResult struct {
+	Theme          theme.Theme `json:"theme"`
+	Replaced       bool        `json:"replaced"`
+	Activated      bool        `json:"activated"`
+	Active         string      `json:"active"`
+	ReleaseVersion string      `json:"release_version"`
+}
+
+// ThemeInstallError carries an HTTP-ready error for official theme installs.
+type ThemeInstallError struct {
+	Status  int
+	Code    string
+	Message string
+}
+
+func (e *ThemeInstallError) Error() string { return e.Message }
+
+// ActivateTheme persists active_theme for a usable installed theme.
+func (s *Service) ActivateTheme(ctx context.Context, id string) error {
+	st := s.db()
+	if st == nil {
+		return errors.New("store unavailable")
+	}
+	if _, ok := s.UsableTheme(id); !ok {
+		return theme.ErrNotFound
+	}
+	return st.SetSettings(ctx, map[string]string{"active_theme": id})
+}
+
+// InstallOfficialTheme downloads the official theme release paired with this
+// build when version.ThemeVersion pins one (falling back to latest for
+// development builds), validates and atomically installs it, and activates it
+// when the instance has no usable active theme yet.
+func (s *Service) InstallOfficialTheme(ctx context.Context) (OfficialThemeInstallResult, *ThemeInstallError) {
+	var empty OfficialThemeInstallResult
+	if s.db() == nil {
+		return empty, &ThemeInstallError{Status: http.StatusServiceUnavailable, Code: "setup_required", Message: "站点尚未初始化"}
+	}
+	mgr := s.manager()
+	if mgr == nil {
+		return empty, &ThemeInstallError{Status: http.StatusServiceUnavailable, Code: "theme_unavailable", Message: "主题目录尚未就绪"}
+	}
+	hadActive := s.ActiveThemeID() != ""
+	descriptor := theme.Theme{
+		ID:           OfficialThemeID,
+		Name:         OfficialThemeName,
+		Repository:   OfficialThemeRepository,
+		ReleaseAsset: OfficialThemeAsset,
+	}
+	pinnedTag := OfficialThemePinnedTag()
+	data, tag, err := s.FetchThemeReleaseTag(ctx, descriptor, pinnedTag)
+	if err != nil {
+		return empty, &ThemeInstallError{
+			Status:  http.StatusBadGateway,
+			Code:    "theme_install_failed",
+			Message: "下载官方主题失败: " + err.Error(),
+		}
+	}
+	updated, replaced, err := mgr.InstallZipExpecting(bytes.NewReader(data), int64(len(data)), OfficialThemeID)
+	if err != nil {
+		message := "应用官方主题失败"
+		if errors.Is(err, theme.ErrInvalidTheme) {
+			message = "官方主题包无效: " + err.Error()
+		}
+		return empty, &ThemeInstallError{
+			Status:  http.StatusBadGateway,
+			Code:    "theme_install_failed",
+			Message: message,
+		}
+	}
+	activated := false
+	if !hadActive {
+		if err := s.ActivateTheme(ctx, updated.ID); err != nil {
+			return empty, &ThemeInstallError{
+				Status:  http.StatusInternalServerError,
+				Code:    "theme_activate_failed",
+				Message: "官方主题已安装，但启用失败，请稍后在主题管理中重试",
+			}
+		}
+		activated = true
+	}
+	s.invalidateThemeUpdates(updated.ID)
+	return OfficialThemeInstallResult{
+		Theme:          updated,
+		Replaced:       replaced,
+		Activated:      activated,
+		Active:         s.ActiveThemeID(),
+		ReleaseVersion: tag,
+	}, nil
+}
+
+// HandleAdminThemeInstallOfficial installs the official theme from its fixed
+// release source. Existing active themes are preserved.
+func (s *Service) HandleAdminThemeInstallOfficial(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", "POST")
+		httpx.WriteFail(w, http.StatusMethodNotAllowed, "method_not_allowed", "方法不允许")
+		return
+	}
+	if s.requireStore(w) == nil {
+		return
+	}
+	result, installErr := s.InstallOfficialTheme(r.Context())
+	if installErr != nil {
+		httpx.WriteFail(w, installErr.Status, installErr.Code, installErr.Message)
+		return
+	}
+	httpx.WriteOK(w, result, nil)
+}
+
+// OfficialThemePinnedTag returns the official theme release tag paired with
+// this build, or "" when new installs should use the latest release.
+func OfficialThemePinnedTag() string {
+	tag := strings.TrimSpace(version.ThemeVersion)
+	if tag == "" || strings.EqualFold(tag, "latest") {
+		return ""
+	}
+	return tag
+}
+
 // FetchThemeRelease resolves and downloads the theme's latest release asset.
 func (s *Service) FetchThemeRelease(ctx context.Context, t theme.Theme) ([]byte, string, error) {
+	return s.FetchThemeReleaseTag(ctx, t, "")
+}
+
+// FetchThemeReleaseTag resolves and downloads a theme release asset. An empty
+// tag or "latest" selects releases/latest; a specific tag selects
+// releases/tags/{tag}.
+func (s *Service) FetchThemeReleaseTag(ctx context.Context, t theme.Theme, tag string) ([]byte, string, error) {
 	base := s.ThemeGitHubBase()
 	client := s.ThemeHTTP()
 	token := strings.TrimSpace(os.Getenv("MOTE_UPDATE_TOKEN"))
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/repos/"+t.Repository+"/releases/latest", nil)
+	releasePath := "/repos/" + t.Repository + "/releases/latest"
+	if tag = strings.TrimSpace(tag); tag != "" && !strings.EqualFold(tag, "latest") {
+		releasePath = "/repos/" + t.Repository + "/releases/tags/" + url.PathEscape(tag)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+releasePath, nil)
 	if err != nil {
 		return nil, "", fmt.Errorf("构造主题更新请求失败")
 	}

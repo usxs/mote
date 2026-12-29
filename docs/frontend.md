@@ -2,7 +2,7 @@
 
 Mote 采用单域名同源架构：公开页面、管理后台、API、媒体和 RSS 都由同一个 Go 进程提供。公开站点是服务端渲染的 MPA，但**前台主题不内嵌在后端二进制中**：所有主题都放在主题目录（`MOTE_THEMES_DIR`、程序同级 `themes/` 或数据目录 `themes/`）里，运行时按需读取。
 
-官方默认主题 **Mote Folio** 在独立仓库 [usxs/mote-theme-folio](https://github.com/usxs/mote-theme-folio) 维护与发版；Mote 安装脚本、离线包、Release 产物和 Docker 镜像会预置最新 `folio.zip`。主题可以独立升级，不需要重新编译后端。
+官方默认主题 **Mote Folio** 在独立仓库 [usxs/mote-theme-folio](https://github.com/usxs/mote-theme-folio) 维护与发版；每次发布或构建镜像时解析一次最新稳定主题，本次构建产出的 Mote 安装脚本、离线包、完整包、Release 资产和 Docker 镜像固定使用同一主题版本并预置对应的 `folio.zip`。主题仍可独立升级，不需要重新编译后端。
 
 ## 公开页面怎么渲染
 
@@ -13,20 +13,23 @@ Mote 采用单域名同源架构：公开页面、管理后台、API、媒体和
 3. 读取当前主题的 `index.html`，把正文注入 `<main id="main">`，并替换品牌占位符；
 4. 注入 `<title>`、description、canonical、Open Graph、Twitter、JSON-LD；
 5. 如主题声明了 `hero` 且设置开启，在干净首页首屏注入其 Hero 模板；
-6. 使用当前主题 `error.html`（缺失时使用内置错误页）返回真实 HTTP 状态码；没有任何可用主题时公开页面返回 503 引导安装主题，后台仍可访问。
+6. 使用当前主题 `error.html`（缺失时使用内置错误页）返回真实 HTTP 状态码；没有任何可用主题时公开页面返回 503，按站点语言提示到管理后台「系统 → 主题管理」安装官方主题或上传主题包（不暴露自定义管理员路径），后台仍可访问。
 
 浏览器拿到的是最终 HTML，不需要再执行 JS 请求页面数据。主题 JS 只做主题切换、菜单、评论、灯箱等交互增强。
 
 ## 使用官方主题
 
-安装脚本、离线安装包和 Docker 镜像会自动预置 Mote Folio，初始化完成后访问 `/` 即可使用。也可以在后台 **系统 → 主题管理** 上传 `folio.zip` 或点击检查更新。
+安装脚本、离线安装包、完整包和 Docker 镜像会自动预置与本次发布/镜像构建同期固定版本的 Mote Folio，初始化向导的主题步骤会自动完成并跳过。裸二进制运行 `mote theme install` 时，正式构建默认安装与当前 Mote 同期固定的版本，开发构建回退最新稳定版；可用 `--version TAG` 指定版本，离线用 `mote theme install --file folio.zip`，`--dest DIR` 可指定主题根目录（默认目录解析与服务端一致）。裸二进制或全新站点可在向导主题步骤一键安装官方主题 Mote Folio，或上传本地 `.zip` 主题包（30MB 上限，支持离线）；也可以暂时跳过，完成后公开页会返回 503 并引导到后台 **系统 → 主题管理**。后台主题页面在没有可用主题时会显示“安装官方主题 Mote Folio”按钮（固定官方源，安装后自动启用），也支持上传 `folio.zip` 或点击检查更新。
 
 ## 自己写主题
 
 主题是静态 HTML/CSS/JS 外壳，放在主题目录下的 `themes/<theme-id>/`：
 
 ```bash
-# 将官方主题拉到本地主题目录作为参考（默认 themes/）
+# 裸二进制：下载官方主题到指定主题根目录
+./mote theme install --dest themes
+
+# 源码仓库仍可用脚本拉取到本地主题目录作为参考（默认 themes/）
 bash scripts/fetch-theme.sh
 ```
 
@@ -75,7 +78,7 @@ const API = location.origin + "/api/v1";
 
 内置字体文件位于 `internal/renderassets/static/fonts/`，通过共享资源路径提供：
 
-- 样式：`/assets/mote/fonts/fonts.css?v=1.1.1`（主题 HTML 使用 `{{MOTE_ASSET_VERSION}}` 占位符，由后端自动填入当前版本号）
+- 样式：`/assets/mote/fonts/fonts.css?v=1.1.2`（主题 HTML 使用 `{{MOTE_ASSET_VERSION}}` 占位符，由后端自动填入当前版本号）
 - 字体文件：`/assets/mote/fonts/files/*.woff2`
 - 许可原文：`/assets/mote/fonts/licenses/*.txt`
 

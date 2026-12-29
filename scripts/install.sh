@@ -25,6 +25,11 @@
 #   MOTE_THEME_VERSION=latest
 #   MOTE_THEME_ASSET=folio.zip
 #
+# By default the installer fetches folio.zip from the exact same Mote Release
+# as the binary being installed (including resolving the tag for
+# MOTE_VERSION=latest). Set MOTE_THEME_VERSION, MOTE_THEME_REPO or
+# MOTE_THEME_ASSET to override and download from the theme repository instead.
+#
 set -Eeuo pipefail
 
 REPO="${MOTE_REPO:-usxs/mote}"
@@ -43,6 +48,12 @@ VERSION="${MOTE_VERSION:-latest}"
 THEME_REPO="${MOTE_THEME_REPO:-usxs/mote-theme-folio}"
 THEME_VERSION="${MOTE_THEME_VERSION:-latest}"
 THEME_ASSET="${MOTE_THEME_ASSET:-folio.zip}"
+if [ "${MOTE_THEME_CUSTOM:-}" = "1" ] || [ -n "${MOTE_THEME_REPO:-}" ] || [ -n "${MOTE_THEME_VERSION:-}" ] || [ -n "${MOTE_THEME_ASSET:-}" ]; then
+  THEME_CUSTOM=1
+else
+  THEME_CUSTOM=0
+fi
+VERSION_RESOLVED=0
 EXPECTED_SHA256="${MOTE_SHA256:-}"
 SCRIPT_DIR=""
 if [ -n "${BASH_SOURCE[0]:-}" ] && [ -f "${BASH_SOURCE[0]}" ]; then
@@ -96,8 +107,9 @@ Mote 安装脚本（Linux + systemd）
   MOTE_LOCAL_BINARY  可选，使用本地二进制而不是从 GitHub 下载
   MOTE_THEMES_SOURCE 可选，安装时复制该目录下尚未安装的主题
   MOTE_THEME_REPO    官方主题仓库，默认 usxs/mote-theme-folio
-  MOTE_THEME_VERSION 官方主题版本标签，默认 latest
+  MOTE_THEME_VERSION 官方主题版本；默认使用与所装 Mote Release 同期的 folio.zip
   MOTE_THEME_ASSET   官方主题 Release 资产名，默认 folio.zip
+                     设置以上任一变量或 MOTE_THEME_CUSTOM=1 时改为从主题仓库下载
   MOTE_BACKUP_DIR    backup 命令的保存目录，默认 /root（不可写时用 /tmp）
   MOTE_COMMAND       快捷命令路径，默认 /usr/local/bin/mote
 EOF
@@ -126,9 +138,10 @@ need_root() {
       MOTE_SHA256="$EXPECTED_SHA256" \
       MOTE_LOCAL_BINARY="${MOTE_LOCAL_BINARY:-}" \
       MOTE_THEMES_SOURCE="${MOTE_THEMES_SOURCE:-}" \
-      MOTE_THEME_REPO="$THEME_REPO" \
-      MOTE_THEME_VERSION="$THEME_VERSION" \
-      MOTE_THEME_ASSET="$THEME_ASSET" \
+      MOTE_THEME_REPO="${MOTE_THEME_REPO:-}" \
+      MOTE_THEME_VERSION="${MOTE_THEME_VERSION:-}" \
+      MOTE_THEME_ASSET="${MOTE_THEME_ASSET:-}" \
+      MOTE_THEME_CUSTOM="$THEME_CUSTOM" \
       MOTE_BACKUP_DIR="${MOTE_BACKUP_DIR:-}" \
       MOTE_COMMAND="$MOTE_COMMAND" \
       bash "$0" "$@"
@@ -283,6 +296,74 @@ fetch_url() {
   fi
 }
 
+resolve_latest_release_tag() {
+  local repo=$1 tmp url tag=""
+  tmp="$(mktemp "${TMPDIR:-/tmp}/mote-release.XXXXXX" 2>/dev/null || true)"
+  [ -n "$tmp" ] || return 1
+  url="https://api.github.com/repos/${repo}/releases/latest"
+  if command -v curl >/dev/null 2>&1; then
+    local args=(
+      -fsSL --connect-timeout 10 --retry 1 --retry-delay 2
+      -H "Accept: application/vnd.github+json"
+      -H "User-Agent: mote-install"
+    )
+    if [ -n "${GITHUB_TOKEN:-}" ]; then
+      args+=(-H "Authorization: Bearer ${GITHUB_TOKEN}")
+    fi
+    if ! curl "${args[@]}" "$url" -o "$tmp" 2>/dev/null; then
+      rm -f "$tmp"
+      tmp=""
+    fi
+  elif command -v wget >/dev/null 2>&1; then
+    local wget_args=(
+      -q --timeout=15 --tries=2 -O "$tmp"
+      --header="Accept: application/vnd.github+json"
+      --header="User-Agent: mote-install"
+    )
+    if [ -n "${GITHUB_TOKEN:-}" ]; then
+      wget_args+=(--header="Authorization: Bearer ${GITHUB_TOKEN}")
+    fi
+    if ! wget "${wget_args[@]}" "$url" 2>/dev/null; then
+      rm -f "$tmp"
+      tmp=""
+    fi
+  fi
+  if [ -n "$tmp" ] && [ -s "$tmp" ]; then
+    if command -v python3 >/dev/null 2>&1; then
+      tag="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1], encoding="utf-8")); print(d.get("tag_name","") if not d.get("draft") and not d.get("prerelease") else "")' "$tmp" 2>/dev/null || true)"
+    else
+      tag="$(sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$tmp" | head -n 1)"
+    fi
+  fi
+  rm -f "$tmp"
+  if ! printf '%s' "$tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+    tag=""
+  fi
+  if [ -z "$tag" ] && command -v curl >/dev/null 2>&1; then
+    local effective
+    effective="$(curl -fsSL --connect-timeout 10 --retry 1 -o /dev/null -w '%{url_effective}' "https://github.com/${repo}/releases/latest" 2>/dev/null || true)"
+    tag="${effective##*/}"
+    if ! printf '%s' "$tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+      tag=""
+    fi
+  fi
+  [ -n "$tag" ] || return 1
+  printf '%s\n' "$tag"
+}
+
+resolve_release_version() {
+  if [ "$VERSION" = "latest" ] && [ "$VERSION_RESOLVED" -eq 0 ]; then
+    VERSION_RESOLVED=1
+    local resolved
+    if resolved="$(resolve_latest_release_tag "$REPO")"; then
+      VERSION="$resolved"
+      info "已解析最新 Mote Release: ${VERSION}"
+    else
+      warn "无法解析 Mote 最新 Release 标签，继续使用 latest 下载"
+    fi
+  fi
+}
+
 download_mote() {
   local dest=$1
   local direct proxies proxy url
@@ -360,7 +441,13 @@ seed_bundled_themes() {
 
 download_theme_zip() {
   local dest=$1 direct proxies proxy url
-  if [ "$THEME_VERSION" = "latest" ]; then
+  if [ "$THEME_CUSTOM" -eq 0 ]; then
+    if [ "$VERSION" = "latest" ]; then
+      direct="https://github.com/${REPO}/releases/latest/download/folio.zip"
+    else
+      direct="https://github.com/${REPO}/releases/download/${VERSION}/folio.zip"
+    fi
+  elif [ "$THEME_VERSION" = "latest" ]; then
     direct="https://github.com/${THEME_REPO}/releases/latest/download/${THEME_ASSET}"
   else
     local theme_version="$THEME_VERSION"
@@ -469,10 +556,22 @@ ensure_official_theme() {
   tmpdir="$(mktemp -d "${TMPDIR:-/tmp}/mote-theme.XXXXXX")"
   zip="${tmpdir}/theme.zip"
   extract_dir="${tmpdir}/extract"
-  info "获取官方主题 ${THEME_REPO} ${THEME_VERSION}/${THEME_ASSET} ..."
+  if [ "$THEME_CUSTOM" -eq 0 ]; then
+    if [ "$VERSION" = "latest" ]; then
+      info "获取同期官方主题 ${REPO} latest/folio.zip ..."
+    else
+      info "获取同期官方主题 ${REPO} ${VERSION}/folio.zip ..."
+    fi
+  else
+    info "获取官方主题 ${THEME_REPO} ${THEME_VERSION}/${THEME_ASSET} ..."
+  fi
   if ! download_theme_zip "$zip"; then
     rm -rf "$tmpdir"
-    warn "官方主题下载失败；跳过主题预置。安装后可在后台「系统 → 主题管理」上传 ${THEME_ASSET}"
+    if [ "$THEME_CUSTOM" -eq 0 ]; then
+      warn "同期官方主题下载失败；跳过主题预置。安装后可在后台「系统 → 主题管理」上传 folio.zip，或用 MOTE_THEME_VERSION 指定其他主题版本后重新安装"
+    else
+      warn "官方主题下载失败；跳过主题预置。安装后可在后台「系统 → 主题管理」上传 ${THEME_ASSET}，或检查 MOTE_THEME_REPO/MOTE_THEME_VERSION/MOTE_PROXIES 后重试"
+    fi
     return 0
   fi
   if ! extract_theme_zip_safe "$zip" "$extract_dir"; then
@@ -574,6 +673,7 @@ install_mote() {
   detect_target
   require_systemd
   ensure_tools
+  resolve_release_version
   info "安装目标: linux/${ARCH}，版本: ${VERSION}"
   ensure_user
   mkdir -p "$INSTALL_DIR"

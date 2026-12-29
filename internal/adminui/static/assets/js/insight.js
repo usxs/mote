@@ -5,8 +5,8 @@ import {
   toast, confirmDialog, formModal, openModal, emptyState, errorState, loadingState,
   formatDateTime, formatDate, formatNumber, formatRelative, statusBadge, statusLabel,
   isHttpUrl, setButtonBusy, textInput, truncate,
-} from './core.js?v=1.1.1';
-import { themeSettingsPage } from './system.js?v=1.1.1';
+} from './core.js?v=1.1.2';
+import { themeSettingsPage } from './system.js?v=1.1.2';
 
 /* ------------------------------------------------------------------ */
 /* Shared bits                                                         */
@@ -813,19 +813,57 @@ function themePreview(theme) {
     h('span', { class: 'theme-fallback-label' }, '暂无预览'));
 }
 
+function themeUpdateNote(theme, update) {
+  if (!theme.repository || !update || typeof update !== 'object') return null;
+  if (update.error) {
+    return h('p', { class: 'theme-update', title: update.error }, '更新检查失败');
+  }
+  if (update.has_update && update.latest) {
+    return h('p', { class: 'theme-update is-available' }, `发现新版本 v${update.latest}`);
+  }
+  if (update.relation === 'up_to_date') {
+    return h('p', { class: 'theme-update' }, '已是最新版本');
+  }
+  return null;
+}
+
 export async function themesPage({ ctx }) {
   const demo = Boolean(state.demo || (state.me && state.me.demo));
   const root = h('div', { class: 'page-stack' }, loadingState('正在扫描主题目录…'));
   const fileInput = h('input', { type: 'file', accept: '.zip,application/zip', class: 'input', disabled: demo });
   const uploadBtn = button('上传并安装 / 更新', { icon: 'upload', variant: 'primary', disabled: demo });
+  let updateInfo = { enabled: true, states: {} };
+  let updateError = '';
 
-  const load = async () => {
+  const load = async ({ skipUpdates = false } = {}) => {
     try {
-      const res = await api('/api/admin/themes');
+      const updatesPromise = skipUpdates
+        ? Promise.resolve(null)
+        : api('/api/admin/themes/updates').then(
+          (out) => ({ ok: true, out }),
+          (err) => ({ ok: false, err }),
+        );
+      const [res, updatesResult] = await Promise.all([api('/api/admin/themes'), updatesPromise]);
+      if (updatesResult) {
+        if (updatesResult.ok) {
+          const data = updatesResult.out.data || {};
+          updateInfo = {
+            enabled: data.enabled !== false,
+            states: data.states && typeof data.states === 'object' ? data.states : {},
+          };
+          updateError = '';
+        } else {
+          updateInfo = { enabled: true, states: {} };
+          updateError = (updatesResult.err && updatesResult.err.message) || '更新检查失败';
+        }
+      }
       const themes = Array.isArray(res.data.themes) ? res.data.themes : [];
       const active = res.data.active || '';
+      const hasUsable = Boolean(active);
       const grid = h('div', { class: 'theme-grid' }, themes.map((theme) => {
         const isActive = theme.id === active;
+        const update = theme.repository ? updateInfo.states[theme.id] : null;
+        const hasUpdate = Boolean(update && update.has_update && update.latest);
         return h('article', { class: `theme-card ${isActive ? 'is-active' : ''}`.trim() },
           themePreview(theme),
           h('div', { class: 'theme-body' },
@@ -837,6 +875,7 @@ export async function themesPage({ ctx }) {
               `v${theme.version || '0.0.0'}`,
               theme.author ? ` · ${theme.author}` : '',
               ` · ${theme.id}`),
+            themeUpdateNote(theme, update),
             h('div', { class: 'theme-actions' },
               isActive ? button('正在使用', { icon: 'check', size: 'sm', disabled: true })
                 : button('切换到此主题', {
@@ -852,8 +891,8 @@ export async function themesPage({ ctx }) {
                     } catch (err) { toast(err.message, 'error'); } finally { setButtonBusy(btn, false); }
                   },
                 }),
-              theme.repository ? button('在线更新', {
-                icon: 'refresh', size: 'sm', disabled: demo,
+              theme.repository ? button(hasUpdate ? `更新到 v${update.latest}` : '在线更新', {
+                icon: 'refresh', size: 'sm', variant: hasUpdate ? 'primary' : 'secondary', disabled: demo,
                 title: demo ? '演示站主题为只读体验' : `从 GitHub 仓库 ${theme.repository} 更新主题`,
                 onClick: async (event) => {
                   const btn = event.currentTarget;
@@ -884,11 +923,102 @@ export async function themesPage({ ctx }) {
               }))));
       }));
 
-      uploadBtn.onclick = async () => {
+      const checkBtn = button('检查更新', {
+        icon: 'refresh', size: 'sm', disabled: demo,
+        title: demo ? '演示站主题为只读体验' : '检查更新',
+      });
+      async function checkUpdates() {
+        setButtonBusy(checkBtn, true, '检查中…');
+        try {
+          const out = await api('/api/admin/themes/updates/check', { method: 'POST' });
+          const data = out.data || {};
+          updateInfo = {
+            enabled: data.enabled !== false,
+            states: data.states && typeof data.states === 'object' ? data.states : {},
+          };
+          updateError = '';
+          toast('更新检查完成', 'success');
+          await load({ skipUpdates: true });
+        } catch (err) {
+          toast((err && err.message) || '检查更新失败，请稍后重试。', 'error');
+        } finally {
+          setButtonBusy(checkBtn, false);
+        }
+      }
+      checkBtn.addEventListener('click', checkUpdates);
+
+      const actionErrorText = h('span');
+      const actionRetryBtn = button('重试', { icon: 'refresh', size: 'sm' });
+      const actionError = h('div', { class: 'notice notice-warning theme-action-error', role: 'alert', hidden: true },
+        svgIcon('info'), actionErrorText, actionRetryBtn);
+      let retryAction = null;
+      function clearActionError() {
+        actionError.hidden = true;
+        actionErrorText.textContent = '';
+        retryAction = null;
+      }
+      function showActionError(message, retry) {
+        actionErrorText.textContent = message || '操作失败，请稍后重试。';
+        retryAction = retry || null;
+        actionRetryBtn.hidden = !retryAction;
+        actionError.hidden = false;
+        actionError.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+      actionRetryBtn.addEventListener('click', () => {
+        const fn = retryAction;
+        if (fn) fn();
+      });
+
+      const officialBtn = button('安装官方主题 Mote Folio', {
+        icon: 'download', variant: 'primary', disabled: demo,
+        title: demo ? '演示站主题为只读体验' : '从官方仓库下载并安装主题',
+      });
+      officialBtn.addEventListener('click', () => installOfficial());
+
+      async function installOfficial() {
+        clearActionError();
+        const btn = officialBtn;
+        setButtonBusy(btn, true, '安装中…');
+        try {
+          const out = await api('/api/admin/themes/install-official', { method: 'POST' });
+          const data = out.data || {};
+          const name = (data.theme && data.theme.name) || 'Mote Folio';
+          if (data.activated) {
+            toast(`官方主题「${name}」已安装并启用`, 'success');
+          } else {
+            const current = data.active || active;
+            toast(current
+              ? `官方主题已安装，当前仍使用主题「${current}」，可在主题列表中手动切换`
+              : '官方主题已安装，请在主题列表中手动启用', 'success');
+          }
+          await load();
+        } catch (err) {
+          const msg = (err && err.message) || '安装官方主题失败，请检查网络后重试。';
+          showActionError(`${msg} 请点击重试重新安装。`, installOfficial);
+          toast(msg, 'error');
+        } finally {
+          setButtonBusy(btn, false);
+        }
+      }
+
+      async function uploadTheme() {
+        clearActionError();
         const file = fileInput.files && fileInput.files[0];
-        if (!file) { toast('请选择 .zip 主题包', 'error'); return; }
-        if (!/\.zip$/i.test(file.name)) { toast('仅支持 .zip 主题包', 'error'); return; }
-        if (file.size > 30 * 1024 * 1024) { toast('主题包不能超过 30MB', 'error'); return; }
+        if (!file) {
+          showActionError('请选择 .zip 主题包。', null);
+          toast('请选择 .zip 主题包', 'error');
+          return;
+        }
+        if (!/\.zip$/i.test(file.name)) {
+          showActionError('仅支持 .zip 主题包。', null);
+          toast('仅支持 .zip 主题包', 'error');
+          return;
+        }
+        if (file.size > 30 * 1024 * 1024) {
+          showActionError('主题包不能超过 30MB。', null);
+          toast('主题包不能超过 30MB', 'error');
+          return;
+        }
         const form = new FormData();
         form.append('file', file);
         setButtonBusy(uploadBtn, true, '上传中…');
@@ -899,26 +1029,41 @@ export async function themesPage({ ctx }) {
           fileInput.value = '';
           await load();
         } catch (err) {
-          toast(err.message, 'error');
+          const msg = (err && err.message) || '上传主题包失败，请稍后重试。';
+          showActionError(`${msg} 请检查主题包后重试。`, uploadTheme);
+          toast(msg, 'error');
         } finally {
           setButtonBusy(uploadBtn, false);
         }
-      };
+      }
+      uploadBtn.onclick = uploadTheme;
+
+      const emptyCard = !hasUsable
+        ? card('还没有可用主题', '公开首页在安装并启用主题前会返回 503。推荐一键安装官方主题 Mote Folio（自动下载、校验并启用），也可以上传本地 .zip 主题包。', [
+          h('div', { class: 'theme-empty-actions' }, officialBtn),
+          h('p', { class: 'field-hint' }, '无法访问 GitHub 时，可使用下方“安装或更新主题”上传本地主题包。'),
+        ])
+        : null;
 
       const settings = await themeSettingsPage({ ctx, embedded: true });
       const children = [
-        card('主题', '主题按目录存放，切换立即生效。必须保留一个启用的主题，启用中的主题需先切换后才能删除；已安装主题损坏或缺失时会自动回退到可用主题。', grid),
+        demo ? h('div', { class: 'notice notice-warning' }, svgIcon('info'),
+          h('span', {}, '演示站的主题为只读体验，不能上传、安装、切换或删除主题。')) : null,
+        actionError,
+        emptyCard,
+        card('主题', '主题按目录存放，切换立即生效。必须保留一个启用的主题，启用中的主题需先切换后才能删除；已安装主题损坏或缺失时会自动回退到可用主题。', [
+          updateError ? h('p', {
+            class: 'theme-update theme-update-failure', role: 'status', title: updateError,
+          }, '更新检查失败，请点击“检查更新”重试') : null,
+          themes.length ? grid : h('p', { class: 'muted' }, '尚未安装任何主题。'),
+        ], updateInfo.enabled !== false ? checkBtn : null),
         settings,
         card('安装或更新主题', '上传 .zip 包，根目录或单层包装目录中需包含 theme.json 与 index.html；上传同名主题包会原子更新主题文件并保留主题设置。服务端已做 Zip Slip 路径穿越校验。', [
           h('div', { class: 'theme-upload' }, field('主题包', fileInput), uploadBtn),
           h('pre', { class: 'code-block' }, `{\n  "id": "paper",\n  "name": "Paper",\n  "version": "1.0.0",\n  "author": "you",\n  "description": "A quiet reading theme.",\n  "preview": "preview.png"\n}`),
           h('p', { class: 'field-hint' }, `主题目录：${res.data.dir || '数据目录/themes'}`),
         ]),
-      ];
-      if (demo) {
-        children.unshift(h('div', { class: 'notice notice-warning' }, svgIcon('info'),
-          h('span', {}, '演示站的主题为只读体验，不能上传、切换或删除主题。')));
-      }
+      ].filter(Boolean);
       root.replaceChildren(...children);
     } catch (err) {
       root.replaceChildren(errorState(err, load));

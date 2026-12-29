@@ -19,28 +19,39 @@ docker compose logs -f
 
 首次启动日志会提示监听地址。打开 `http://<主机>:8787/`，会自动跳转到固定初始化入口 `/setup`；该入口与 `MOTE_ADMIN_PATH` 无关，初始化完成后返回 404。
 
-Docker 镜像已内置官方主题，首次启动会预置到容器内 `/themes`；如需持久化或自行管理主题，可额外挂载 `-v mote-themes:/themes`。
+Docker 镜像已内置与本次镜像构建同期固定版本的官方主题（构建时解析一次最新稳定主题），首次启动会预置到容器内 `/themes`；如需持久化或自行管理主题，可额外挂载 `-v mote-themes:/themes`。
 
-## 方式二：下载二进制
+## 方式二：下载完整包
 
-从 [Releases](https://github.com/usxs/mote/releases) 下载对应平台的后端二进制和官方主题包 `folio.zip`：
+从 [Releases](https://github.com/usxs/mote/releases) 下载对应平台的完整包，包内已包含后端二进制与官方主题 `themes/folio/`：
 
 ```bash
-chmod +x mote-linux-amd64
-mkdir -p themes/folio
-unzip -q folio.zip -d themes/folio
-MOTE_DATA_DIR=./data ./mote-linux-amd64
+tar xzf mote-<version>-linux-amd64-bundle.tar.gz
+cd mote-<version>-linux-amd64-bundle
+./mote
 ```
 
 Windows PowerShell：
 
 ```powershell
-Expand-Archive -Path folio.zip -DestinationPath themes\folio
-$env:MOTE_DATA_DIR=".\data"
-.\mote-windows-amd64.exe
+Expand-Archive -Path mote-<version>-windows-amd64-bundle.zip -DestinationPath .
+cd mote-<version>-windows-amd64-bundle
+.\mote.exe
 ```
 
-也可以运行 `bash scripts/fetch-theme.sh --dest themes` 自动下载并解压官方主题。后端不再内嵌默认主题，裸二进制部署必须准备主题：解压到程序同级的 `themes/folio/`，或通过 `MOTE_THEMES_DIR` 指定主题目录。没有可用主题时公开页面返回 503，后台仍可上传和管理主题。
+升级时只替换二进制，保留 `themes/` 与数据目录（默认 `./data`）。
+
+如果只需要裸二进制，可以单独下载 Release 中的裸二进制，再用内置命令下载并安装官方主题（默认主题目录解析与服务端一致：`MOTE_THEMES_DIR` > 可写程序同级 `themes/` > 数据目录 `themes/`）：
+
+```bash
+chmod +x mote-linux-amd64
+./mote-linux-amd64 theme install
+MOTE_DATA_DIR=./data ./mote-linux-amd64
+```
+
+Windows 运行 `mote.exe theme install`。离线时可先从 Releases 下载 `folio.zip`，再执行 `mote theme install --file folio.zip`；`--dest DIR` 可指定主题根目录（安装到 `DIR/<theme-id>`），`--file` 与 `--dest` 同样适用于任意合法主题 ID 的本地主题包。
+
+后端不再内嵌默认主题，裸二进制部署必须准备主题；没有可用主题时公开页面返回 503，后台仍可上传和管理主题。`scripts/fetch-theme.sh` 保留在源码仓库，用于本地开发、从源码运行或维护者脚本。
 
 默认监听 `:8787`。用 `MOTE_LISTEN=127.0.0.1:9000` 可改端口；用 `-listen` 参数也可以。
 
@@ -58,13 +69,14 @@ MOTE_DATA_DIR=./data ./mote
 
 ## 首次初始化
 
-无论哪种方式启动，第一次打开网页都会进入三步向导：
+无论哪种方式启动，第一次打开网页都会进入四步向导：
 
 1. **站点信息**：网站名、描述、Logo。站点域名默认使用当前访问地址，之后可在后台设置中修改。
 2. **数据库**：选择 SQLite（默认，填数据目录即可）或 MySQL（主机、端口、库名、用户、密码）。可以先点「测试连接」。
-3. **管理员**：用户名 3–32 位（字母、数字、`_ . -`），密码至少 8 个字符、最多 72 字节（一个中文字符约占 3 字节）。完成后自动登录并进入后台。
+3. **管理员**：用户名 3–32 位（字母、数字、`_ . -`），密码至少 8 个字符、最多 72 字节（一个中文字符约占 3 字节）。向导会创建管理员并自动登录，然后进入主题步骤。
+4. **主题**：已有可用主题（Docker 镜像、安装脚本或完整包预置的 Mote Folio）时自动完成并跳过；没有主题时可一键安装官方主题 Mote Folio，或上传本地 `.zip` 主题包（最大 30MB，支持离线，安装后自动启用），完成后跳转公开首页 `/`。也可以显式选择暂时跳过，向导会提示公开页面在安装主题前返回 503，完成后跳转后台主题管理页继续安装。
 
-向导完成后 `/setup` 立即失效，登录页也不会再显示初始化链接。如果忘记管理员密码，使用 `mote admin set-password --data-dir <数据目录> --stdin` 重置，无需重新初始化或手改数据库。
+向导完成主题步骤（或选择暂时跳过）时调用 `POST /api/setup/complete` 真正完成初始化，`/setup` 随即失效，登录页也不会再显示初始化链接；在此前刷新 `/setup` 会继续停留在主题步骤。如果忘记管理员密码，使用 `mote admin set-password --data-dir <数据目录> --stdin` 重置，无需重新初始化或手改数据库。
 
 完成后：
 

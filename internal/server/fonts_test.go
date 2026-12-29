@@ -9,24 +9,24 @@ import (
 func TestPublicPagesLoadBundledFonts(t *testing.T) {
 	checks := map[string][]string{
 		"../../internal/adminui/static/index.html": {
-			`/assets/mote/fonts/fonts.css?v=1.1.1`,
-			`/assets/admin.css?v=1.1.1`,
+			`/assets/mote/fonts/fonts.css?v=1.1.2`,
+			`/assets/admin.css?v=1.1.2`,
 		},
 		"../../www/index.html": {
-			`assets/mote/fonts/fonts.css?v=1.1.0`,
+			`assets/mote/fonts/fonts.css?v=1.1.2`,
 			`assets/mote/fonts/files/inter-latin-wght-normal.woff2`,
 			`assets/mote/fonts/files/SmileySans-Oblique.ttf.woff2`,
 			`assets/site.css?v=7`,
 			`assets/site.js?v=3`,
 		},
 		"../../www/en/index.html": {
-			`../assets/mote/fonts/fonts.css?v=1.1.0`,
+			`../assets/mote/fonts/fonts.css?v=1.1.2`,
 			`../assets/mote/fonts/files/inter-latin-wght-normal.woff2`,
 			`../assets/site.css?v=7`,
 			`../assets/site.js?v=3`,
 		},
 		"../../www/404.html": {
-			`/assets/mote/fonts/fonts.css?v=1.1.0`,
+			`/assets/mote/fonts/fonts.css?v=1.1.2`,
 			`/assets/site.css?v=7`,
 		},
 	}
@@ -85,7 +85,7 @@ func TestServerGeneratedPagesAndEmailsUseBundledFonts(t *testing.T) {
 		"defaultEmail zh-CN":   defaultEmailHTML("zh-CN", sceneLinkApproved),
 		"defaultEmail en":      defaultEmailHTML("en", sceneLinkApproved),
 	} {
-		if !strings.Contains(body, "fonts/fonts.css?v=1.1.1") {
+		if !strings.Contains(body, "fonts/fonts.css?v=1.1.2") {
 			t.Errorf("%s does not link bundled fonts.css", name)
 		}
 		if !strings.Contains(body, `"Inter Variable"`) && !strings.Contains(body, `'Inter Variable'`) {
@@ -100,7 +100,7 @@ func TestServerGeneratedPagesAndEmailsUseBundledFonts(t *testing.T) {
 			}
 		}
 	}
-	if !strings.Contains(emailShellFor("zh-CN", ""), `{{site_url}}/assets/mote/fonts/fonts.css?v=1.1.1`) {
+	if !strings.Contains(emailShellFor("zh-CN", ""), `{{site_url}}/assets/mote/fonts/fonts.css?v=1.1.2`) {
 		t.Error("email shell fonts link is not absolute via site_url")
 	}
 }

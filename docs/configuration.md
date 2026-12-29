@@ -18,13 +18,17 @@ Mote 的配置分两层：**启动参数/环境变量**决定进程怎么跑，*
 | `MOTE_LISTEN` | 监听地址，如 `127.0.0.1:8787` |
 | `MOTE_ADMIN_PATH` | 管理后台挂载路径，默认 `/admin`；见下文「后台入口」 |
 | `MOTE_THEMES_DIR` | 主题目录；未设置时优先使用程序同级 `themes/`，否则回退到数据目录下的 `themes/` |
+| `MOTE_PROXIES` | GitHub 下载加速前缀（空格分隔）；`mote theme install` 与安装脚本使用，未设置时尝试内置列表，空字符串仅直连 |
+| `MOTE_THEME_REPO` / `MOTE_THEME_VERSION` / `MOTE_THEME_ASSET` | 覆盖官方主题仓库、Release 标签与资产名（`mote theme install` 与安装脚本）；`install.sh` 默认从同一个 Mote Release 获取配套 `folio.zip`，设置上述任一变量或 `MOTE_THEME_CUSTOM=1` 时改为从主题仓库下载 |
+| `MOTE_THEMES_SEED_DIR` | 启动时自动播种主题的来源目录（`os.PathListSeparator` 分隔多个路径，每个来源目录下包含一个或多个主题目录，如 `folio/`）；设置后覆盖默认来源（程序同级 `themes-seed/` 与 `themes/`） |
+| `MOTE_THEME_ZIP` | 本地主题 zip 路径；`mote theme install` 未传 `--file` 时使用 |
 | `MOTE_TRUSTED_PROXIES` | 可信反向代理 IP/CIDR 列表（逗号分隔）；默认不信任转发头，见 [部署](deployment.md) |
 | `MOTE_TLS_CERT` / `MOTE_TLS_KEY` | 可选的 TLS 证书与私钥路径，用于直接启用 HTTPS |
 | `MOTE_DB_DRIVER` | `sqlite` 或 `mysql`，覆盖 `config.json` 中的数据库类型 |
 | `MOTE_DB_DSN` | 覆盖数据库连接串。SQLite 为文件路径；MySQL 为 Go DSN |
 | `MOTE_SETUP_TOKEN` | 非空时，初始化向导要求 `X-Setup-Token`（或 `?token=`） |
 | `MOTE_DEMO` | 设为 `1`/`true`/`on` 开启演示模式；默认关闭，详见 [演示站](demo.md) |
-| `MOTE_UPDATE_TOKEN` | 可选的 GitHub Token，仅用于更新检查，提高 API 限额 |
+| `MOTE_UPDATE_TOKEN` | 可选的 GitHub Token，用于 Mote 更新检查与主题仓库更新检查，提高 API 限额 |
 | `MOTE_DEBUG` | 非空时日志级别为 debug |
 
 优先级：命令行参数 > 环境变量 > `config.json` > 默认值。
@@ -57,7 +61,7 @@ data/
 └── themes/             # 回退主题目录（见下方说明）
 ```
 
-前台主题位于独立主题目录：优先 `MOTE_THEMES_DIR`，未设置时使用程序同级的 `themes/`，都不存在时回退到数据目录下的 `themes/`。Docker 镜像、安装脚本和离线包会预置官方主题；手动部署裸二进制时请自行安装主题。备份和升级前请同时保留数据目录与主题目录。
+前台主题位于独立主题目录：优先 `MOTE_THEMES_DIR`，未设置时使用程序同级的 `themes/`，都不存在或不可写时回退到数据目录下的 `themes/`。服务启动时（进入初始化向导之前）自动播种主题：来源依次为 `MOTE_THEMES_SEED_DIR`（设置后覆盖默认来源）、程序同级 `themes-seed/`、程序同级 `themes/`（仅当它不是当前解析出的主题目录）；每个来源目录下包含一个或多个合法主题目录（如 `folio/`），只复制缺失主题、不覆盖已有主题，来源不存在或复制失败只记日志、不阻塞启动。完整包、Docker 镜像、安装脚本和离线包会预置与本次发布/镜像构建同期固定版本的官方主题（每次发布或镜像构建解析一次最新稳定主题）；裸二进制可用 `mote theme install` 安装，正式构建默认安装与当前 Mote 同期固定的版本，开发构建回退最新稳定版，`--version TAG` 指定版本；离线用 `mote theme install --file folio.zip`，`--dest DIR` 指定主题根目录（安装到 `DIR/<theme-id>`）；`--data-dir` 与 `MOTE_DATA_DIR` 对齐且不会修改运行中的配置。`scripts/fetch-theme.sh` 保留给源码运行与维护者使用。备份和升级前请同时保留数据目录与主题目录。
 
 媒体分组仅保存在数据库中，升级时只新增分组表与 `media.group_id` 关联列并回填默认分组，不移动已有文件、不改变 URL、不重写引用；移动图片只更新分组归属。备份与恢复会递归包含 `uploads/` 目录。
 
@@ -80,6 +84,8 @@ data/
   }
 }
 ```
+
+`setup_stage` 在初始化期间依次为 `site`、`database`、`admin`、`theme`，真正完成初始化后为 `done`；`initialized` 只会在管理员创建完成并调用 `POST /api/setup/complete`（或旧版兼容调用 `POST /api/setup/admin` 不带延迟字段）后设为 `true`。管理员已创建但尚未完成主题步骤时，刷新 `/setup` 会恢复到主题步骤。
 
 `database.dsn` 为空表示使用 `<data_dir>/mote.db`。MySQL DSN 形如：
 

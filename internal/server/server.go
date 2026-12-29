@@ -19,6 +19,7 @@ import (
 
 	"github.com/usxs/mote/internal/autobackup"
 	"github.com/usxs/mote/internal/config"
+	"github.com/usxs/mote/internal/i18n"
 	"github.com/usxs/mote/internal/lifecycle"
 	"github.com/usxs/mote/internal/notify"
 	"github.com/usxs/mote/internal/renderassets"
@@ -30,6 +31,7 @@ import (
 	"github.com/usxs/mote/internal/server/notifications"
 	"github.com/usxs/mote/internal/server/probe"
 	"github.com/usxs/mote/internal/server/redirects"
+	themesvc "github.com/usxs/mote/internal/server/themes"
 	"github.com/usxs/mote/internal/server/webhooks"
 	"github.com/usxs/mote/internal/store"
 	"github.com/usxs/mote/internal/theme"
@@ -99,9 +101,11 @@ type Server struct {
 	setupMu            sync.Mutex
 	startedAt          time.Time
 
-	themes          *theme.Manager
-	themeAPIBase    string
-	themeHTTPClient *http.Client
+	themes           *theme.Manager
+	themeAPIBase     string
+	themeHTTPClient  *http.Client
+	themeUpdates     *themesvc.UpdateCache
+	themeUpdatesOnce sync.Once
 
 	autoBackupMu  sync.Mutex
 	autoBackupMgr *autobackup.Manager
@@ -151,6 +155,11 @@ func New(opt Options) (*Server, error) {
 		// also protects installations whose retired list predates this feature.
 		retired[config.DefaultAdminPath] = struct{}{}
 	}
+	themesDir := opt.Config.ThemesDir()
+	exe, _ := os.Executable()
+	if copied := theme.SeedThemes(themesDir, opt.Config.ThemeSeedDirsForTarget(exe, themesDir)); len(copied) > 0 {
+		slog.Info("seeded bundled themes", "dir", themesDir, "themes", copied)
+	}
 	s := &Server{
 		cfg:               opt.Config,
 		st:                opt.Store,
@@ -174,8 +183,9 @@ func New(opt Options) (*Server, error) {
 		newsletterDelay:   newsletterDefaultDelay,
 		webhookRetryBase:  webhooks.DefaultWebhookRetryBase,
 		startedAt:         time.Now(),
-		themes:            theme.NewManager(opt.Config.ThemesDir()),
+		themes:            theme.NewManager(themesDir),
 		themeHTTPClient:   &http.Client{Timeout: 60 * time.Second},
+		themeUpdates:      themesvc.NewUpdateCache(),
 	}
 	if err := os.MkdirAll(s.uploads, 0o755); err != nil {
 		return nil, fmt.Errorf("create uploads dir: %w", err)
@@ -281,6 +291,9 @@ func (s *Server) buildHandler(adminPath string) http.Handler {
 	mux.HandleFunc("POST /api/setup/database/test", s.handleSetupDatabaseTest)
 	mux.HandleFunc("POST /api/setup/database", s.handleSetupDatabase)
 	mux.HandleFunc("POST /api/setup/admin", s.handleSetupAdmin)
+	mux.HandleFunc("POST /api/setup/theme/official", s.handleSetupThemeOfficial)
+	mux.HandleFunc("POST /api/setup/theme/upload", s.handleSetupThemeUpload)
+	mux.HandleFunc("POST /api/setup/complete", s.handleSetupComplete)
 
 	// Authentication and machine credentials.
 	mux.HandleFunc("POST /api/auth/login", s.handleLogin)
@@ -444,7 +457,10 @@ func (s *Server) buildHandler(adminPath string) http.Handler {
 	mux.HandleFunc("PUT /api/admin/modules", s.requireAuth(s.handleAdminModules, true))
 
 	mux.HandleFunc("GET /api/admin/themes", s.requireAuth(s.handleAdminThemes, false))
+	mux.HandleFunc("GET /api/admin/themes/updates", s.requireAuth(s.handleAdminThemeUpdates, false))
+	mux.HandleFunc("POST /api/admin/themes/updates/check", s.requireAuth(s.handleAdminThemeUpdatesCheck, true))
 	mux.HandleFunc("POST /api/admin/themes/install", s.requireAuth(s.handleAdminThemeInstall, true))
+	mux.HandleFunc("POST /api/admin/themes/install-official", s.requireAuth(s.handleAdminThemeInstallOfficial, true))
 	mux.HandleFunc("POST /api/admin/themes/{id}/activate", s.requireAuth(s.handleAdminThemeActivate, true))
 	mux.HandleFunc("POST /api/admin/themes/{id}/update", s.requireAuth(s.handleAdminThemeUpdate, true))
 	mux.HandleFunc("DELETE /api/admin/themes/{id}", s.requireAuth(s.handleAdminTheme, true))
@@ -924,6 +940,15 @@ func (s *Server) handleRenderAssets(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(data)
 }
 
+// noThemeCopy explains the next actionable step without exposing the
+// configurable admin mount path on public pages.
+func noThemeCopy(language string) (string, string) {
+	if i18n.Normalize(language) == "en" {
+		return "Site unavailable", "No theme is installed or enabled. Sign in to the admin console, open System → Themes, and install the official theme or upload a theme package."
+	}
+	return "站点暂不可用", "尚未安装或启用任何主题。请登录管理后台 → 系统 → 主题管理，安装官方主题或上传主题包。"
+}
+
 func (s *Server) handleFrontend(w http.ResponseWriter, r *http.Request) {
 	cfg := s.configSnapshot()
 	if !cfg.Initialized {
@@ -960,7 +985,8 @@ func (s *Server) handleFrontend(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			sc = defaultSiteConfig()
 		}
-		s.writeErrorPage(w, r, sc, http.StatusServiceUnavailable, "站点暂不可用", "尚未安装或启用任何主题，请登录管理后台安装并启用主题。")
+		title, message := noThemeCopy(sc.Language)
+		s.writeErrorPage(w, r, sc, http.StatusServiceUnavailable, title, message)
 		return
 	}
 	rel := path.Clean("/" + r.URL.Path)

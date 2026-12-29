@@ -1,10 +1,12 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"crypto/subtle"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -19,7 +21,9 @@ import (
 	mysqldriver "github.com/go-sql-driver/mysql"
 	"github.com/usxs/mote/internal/config"
 	"github.com/usxs/mote/internal/i18n"
+	"github.com/usxs/mote/internal/server/themes"
 	"github.com/usxs/mote/internal/store"
+	"github.com/usxs/mote/internal/theme"
 	"github.com/usxs/mote/internal/version"
 )
 
@@ -40,6 +44,14 @@ type setupDatabaseStatus struct {
 	Summary    any    `json:"summary"`
 }
 
+type setupThemeStatus struct {
+	Available          bool   `json:"available"`
+	Active             string `json:"active"`
+	OfficialID         string `json:"official_id"`
+	OfficialRepository string `json:"official_repository"`
+	UploadLimitMB      int    `json:"upload_limit_mb"`
+}
+
 type setupStatus struct {
 	Initialized        bool                `json:"initialized"`
 	Stage              string              `json:"stage"`
@@ -48,6 +60,7 @@ type setupStatus struct {
 	Site               setupSitePreview    `json:"site"`
 	Database           setupDatabaseStatus `json:"database"`
 	AdminExists        bool                `json:"admin_exists"`
+	Theme              setupThemeStatus    `json:"theme"`
 	LoggedIn           bool                `json:"logged_in"`
 	SetupTokenRequired bool                `json:"setup_token_required"`
 	SuggestedSite      string              `json:"suggested_site"`
@@ -75,7 +88,9 @@ func (s *Server) computeSetupStage(ctx context.Context) (string, error) {
 	if n == 0 {
 		return config.StageAdmin, nil
 	}
-	return config.StageDone, nil
+	// The administrator exists but initialization is not marked complete
+	// until the final theme step (install, upload or explicit skip).
+	return config.StageTheme, nil
 }
 
 func (s *Server) buildSetupStatus(ctx context.Context, r *http.Request) (setupStatus, error) {
@@ -98,6 +113,11 @@ func (s *Server) buildSetupStatus(ctx context.Context, r *http.Request) (setupSt
 		SuggestedSite:      requestBaseURL(r),
 		Language:           language,
 		DetectedLanguage:   detected,
+		Theme: setupThemeStatus{
+			OfficialID:         themes.OfficialThemeID,
+			OfficialRepository: themes.OfficialThemeRepository,
+			UploadLimitMB:      themes.MaxThemeUpload >> 20,
+		},
 	}
 	if cfg.PendingSite != nil {
 		status.Site = setupSitePreview{
@@ -137,10 +157,17 @@ func (s *Server) buildSetupStatus(ctx context.Context, r *http.Request) (setupSt
 	if info, _ := s.authenticate(r); info != nil {
 		status.LoggedIn = true
 	}
+	if s.themes != nil {
+		if active := s.activeThemeID(); active != "" {
+			status.Theme.Available = true
+			status.Theme.Active = active
+		}
+	}
 	status.Steps = []map[string]any{
 		{"key": "site", "title": "网站信息", "done": stage != config.StageSite},
 		{"key": "database", "title": "数据库", "done": status.Database.Connected},
 		{"key": "admin", "title": "管理员", "done": status.AdminExists},
+		{"key": "theme", "title": "主题", "done": status.Theme.Available},
 	}
 	return status, nil
 }
@@ -431,6 +458,10 @@ func (s *Server) handleSetupDatabase(w http.ResponseWriter, r *http.Request) {
 type setupAdminRequest struct {
 	Username string `json:"username"`
 	Password string `json:"password"`
+	// DeferCompletion lets the wizard create the administrator and continue to
+	// the theme step before initialization is finalized. Callers that omit it
+	// keep the original behavior of finalizing immediately.
+	DeferCompletion bool `json:"defer_completion"`
 }
 
 func (s *Server) handleSetupAdmin(w http.ResponseWriter, r *http.Request) {
@@ -493,7 +524,13 @@ func (s *Server) handleSetupAdmin(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if err := s.updateConfig(func(cfg *config.Config) { cfg.MarkInitialized() }); err != nil {
+	if err := s.updateConfig(func(cfg *config.Config) {
+		if req.DeferCompletion {
+			cfg.SetupStage = config.StageTheme
+			return
+		}
+		cfg.MarkInitialized()
+	}); err != nil {
 		writeFail(w, http.StatusInternalServerError, "save_config_failed", "保存配置失败，请重试: "+err.Error())
 		return
 	}
@@ -521,9 +558,244 @@ func (s *Server) handleSetupAdmin(w http.ResponseWriter, r *http.Request) {
 		writeStoreError(w, err)
 		return
 	}
+	redirect := s.adminPathNow() + "/"
+	if req.DeferCompletion {
+		redirect = "/"
+	}
 	writeCreated(w, map[string]any{
 		"admin":    map[string]any{"id": admin.ID, "username": admin.Username},
 		"status":   status,
-		"redirect": s.adminPathNow() + "/",
+		"redirect": redirect,
 	})
+}
+
+// ---------------- Step 4: theme ----------------
+
+// requireSetupThemeStage limits setup theme writes to the window after site,
+// database and administrator setup succeeded and before final completion.
+func (s *Server) requireSetupThemeStage(w http.ResponseWriter, r *http.Request) bool {
+	stage, err := s.computeSetupStage(r.Context())
+	if err != nil {
+		writeStoreError(w, err)
+		return false
+	}
+	if stage != config.StageTheme {
+		writeFail(w, http.StatusConflict, "setup_stage_invalid", "请先完成网站信息、数据库和管理员设置")
+		return false
+	}
+	return true
+}
+
+// requireSetupAdminAuth protects the post-admin setup window. Once the first
+// administrator exists, theme mutations and completion must be performed by
+// that administrator rather than by any anonymous visitor racing the wizard.
+func (s *Server) requireSetupAdminAuth(w http.ResponseWriter, r *http.Request) bool {
+	info, err := s.authenticate(r)
+	if err != nil {
+		writeFail(w, http.StatusInternalServerError, "auth_failed", "认证服务暂时不可用")
+		return false
+	}
+	if info == nil {
+		writeFail(w, http.StatusUnauthorized, "unauthorized", "请先登录管理员账号")
+		return false
+	}
+	if info.Kind == authAPIKey && info.Scope != "write" {
+		writeFail(w, http.StatusForbidden, "read_only_key", "该 API Key 只有只读权限")
+		return false
+	}
+	if info.Kind == authCookie && !s.csrfOK(r) {
+		writeFail(w, http.StatusForbidden, "csrf", "跨站请求已被拒绝")
+		return false
+	}
+	return true
+}
+
+func (s *Server) setupThemeResult(w http.ResponseWriter, r *http.Request, t theme.Theme, replaced, activated bool, status int) {
+	statusPayload, err := s.buildSetupStatus(r.Context(), r)
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	payload := map[string]any{
+		"theme":     t,
+		"replaced":  replaced,
+		"activated": activated,
+		"active":    statusPayload.Theme.Active,
+		"status":    statusPayload,
+	}
+	if status == http.StatusCreated {
+		writeCreated(w, payload)
+		return
+	}
+	writeOK(w, payload, nil)
+}
+
+// handleSetupThemeOfficial installs and activates the official theme from its
+// fixed GitHub release source. It never accepts a URL or repository argument.
+func (s *Server) handleSetupThemeOfficial(w http.ResponseWriter, r *http.Request) {
+	if !s.setupWritable(w, r) {
+		return
+	}
+	if !s.requireSetupThemeStage(w, r) || !s.requireSetupAdminAuth(w, r) {
+		return
+	}
+	result, installErr := s.themeService().InstallOfficialTheme(r.Context())
+	if installErr != nil {
+		writeFail(w, installErr.Status, installErr.Code, installErr.Message)
+		return
+	}
+	statusPayload, err := s.buildSetupStatus(r.Context(), r)
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	writeOK(w, map[string]any{
+		"theme":           result.Theme,
+		"replaced":        result.Replaced,
+		"activated":       result.Activated,
+		"active":          result.Active,
+		"release_version": result.ReleaseVersion,
+		"status":          statusPayload,
+	}, nil)
+}
+
+// handleSetupThemeUpload installs a locally uploaded theme zip and activates
+// it when no usable theme is active. Offline installations use this path.
+func (s *Server) handleSetupThemeUpload(w http.ResponseWriter, r *http.Request) {
+	if !s.setupWritable(w, r) {
+		return
+	}
+	if !s.requireSetupThemeStage(w, r) || !s.requireSetupAdminAuth(w, r) {
+		return
+	}
+	hadActive := false
+	if s.themes != nil {
+		hadActive = s.activeThemeID() != ""
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, themes.MaxThemeUpload+(1<<20))
+	if err := r.ParseMultipartForm(themes.MaxThemeUpload + (1 << 20)); err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) || strings.Contains(err.Error(), "request body too large") {
+			writeFail(w, http.StatusRequestEntityTooLarge, "theme_too_large", "主题包不能超过 30MB")
+			return
+		}
+		writeFail(w, http.StatusBadRequest, "invalid_request", "无法读取上传内容")
+		return
+	}
+	if r.MultipartForm != nil {
+		defer r.MultipartForm.RemoveAll()
+	}
+	file, header, err := r.FormFile("file")
+	if err != nil {
+		writeFail(w, http.StatusBadRequest, "invalid_request", "请选择主题 zip 文件")
+		return
+	}
+	defer file.Close()
+	if !strings.HasSuffix(strings.ToLower(header.Filename), ".zip") {
+		writeFail(w, http.StatusBadRequest, "theme_invalid", "仅支持 .zip 主题包")
+		return
+	}
+	data, err := io.ReadAll(io.LimitReader(file, themes.MaxThemeUpload+1))
+	if err != nil {
+		writeFail(w, http.StatusBadRequest, "invalid_request", "读取上传内容失败")
+		return
+	}
+	if len(data) > themes.MaxThemeUpload {
+		writeFail(w, http.StatusRequestEntityTooLarge, "theme_too_large", "主题包不能超过 30MB")
+		return
+	}
+	mgr := s.themes
+	if mgr == nil {
+		writeFail(w, http.StatusServiceUnavailable, "theme_unavailable", "主题目录尚未就绪")
+		return
+	}
+	t, replaced, err := mgr.InstallZipUpdate(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		switch {
+		case errors.Is(err, theme.ErrInvalidTheme):
+			writeFail(w, http.StatusBadRequest, "theme_invalid", err.Error())
+		case errors.Is(err, theme.ErrExists):
+			writeFail(w, http.StatusConflict, "theme_exists", "主题包与现有文件冲突")
+		default:
+			writeStoreError(w, err)
+		}
+		return
+	}
+	activated := false
+	if !hadActive {
+		if err := s.themeService().ActivateTheme(r.Context(), t.ID); err != nil {
+			writeFail(w, http.StatusInternalServerError, "theme_activate_failed", "主题已安装，但启用失败，请稍后重试")
+			return
+		}
+		activated = true
+	}
+	status := http.StatusOK
+	if !replaced {
+		status = http.StatusCreated
+	}
+	s.setupThemeResult(w, r, t, replaced, activated, status)
+}
+
+type setupCompleteRequest struct {
+	SkipTheme bool `json:"skip_theme"`
+}
+
+// handleSetupComplete finalizes initialization. Without an installed theme the
+// caller must explicitly skip it; the response then points at the admin themes
+// page instead of the public site.
+func (s *Server) handleSetupComplete(w http.ResponseWriter, r *http.Request) {
+	if !s.setupWritable(w, r) {
+		return
+	}
+	var req setupCompleteRequest
+	if r.ContentLength != 0 {
+		if !decodeJSON(w, r, &req, 4<<10) {
+			return
+		}
+	}
+	s.setupMu.Lock()
+	defer s.setupMu.Unlock()
+	stage, err := s.computeSetupStage(r.Context())
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	if stage != config.StageTheme {
+		writeFail(w, http.StatusConflict, "setup_incomplete", "请先完成网站信息、数据库和管理员设置")
+		return
+	}
+	if !s.requireSetupAdminAuth(w, r) {
+		return
+	}
+	available := false
+	if s.themes != nil {
+		available = s.activeThemeID() != ""
+	}
+	skipped := false
+	if !available && !req.SkipTheme {
+		writeFail(w, http.StatusConflict, "theme_required", "请先安装官方主题或上传主题包，或选择暂时跳过")
+		return
+	}
+	if !available && req.SkipTheme {
+		skipped = true
+	}
+	if err := s.updateConfig(func(cfg *config.Config) { cfg.MarkInitialized() }); err != nil {
+		writeFail(w, http.StatusInternalServerError, "save_config_failed", "保存配置失败，请重试: "+err.Error())
+		return
+	}
+	redirect := "/"
+	if skipped {
+		redirect = s.adminPathNow() + "/#/themes"
+	}
+	statusPayload, err := s.buildSetupStatus(r.Context(), r)
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	writeOK(w, map[string]any{
+		"initialized":   true,
+		"theme_skipped": skipped,
+		"redirect":      redirect,
+		"status":        statusPayload,
+	}, nil)
 }

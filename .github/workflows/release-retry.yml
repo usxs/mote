@@ -9,7 +9,53 @@ on:
         type: string
 
 jobs:
+  theme:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.resolve.outputs.version }}
+      sha256: ${{ steps.resolve.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Resolve and verify latest official theme release
+        id: resolve
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          THEME_REPO: usxs/mote-theme-folio
+          THEME_ASSET: folio.zip
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          tag="$(bash ./scripts/fetch-theme.sh --resolve-latest --repo "$THEME_REPO" --asset "$THEME_ASSET")"
+          if ! [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Resolved theme tag is not a stable semver tag: $tag"
+            exit 1
+          fi
+          theme_stage="$(mktemp -d "${RUNNER_TEMP}/mote-theme.XXXXXX")"
+          bash ./scripts/fetch-theme.sh \
+            --repo "$THEME_REPO" \
+            --asset "$THEME_ASSET" \
+            --version "$tag" \
+            --expect-id folio \
+            --zip dist/folio.zip \
+            --dest "$theme_stage"
+          if [ ! -f "${theme_stage}/folio/theme.json" ] || [ ! -f "${theme_stage}/folio/index.html" ]; then
+            echo "::error::Official theme package is missing folio/theme.json or folio/index.html"
+            exit 1
+          fi
+          sha256="$(sha256sum dist/folio.zip | awk '{print $1}')"
+          echo "version=${tag}" >> "$GITHUB_OUTPUT"
+          echo "sha256=${sha256}" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: official-theme
+          path: dist/folio.zip
+          if-no-files-found: error
+          retention-days: 1
+
   release:
+    needs: theme
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -17,6 +63,27 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.tag }}
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          path: release-tools
+      - name: Use current release scripts
+        run: |
+          set -euo pipefail
+          # Older tags may not have the latest theme/notes options; keep their
+          # CHANGELOG in the workspace but run the current release scripts.
+          cp release-tools/scripts/fetch-theme.sh release-tools/scripts/release-notes.sh scripts/
+          rm -rf release-tools
+      - uses: actions/download-artifact@v4
+        with:
+          name: official-theme
+          path: dist
+      - name: Verify official theme artifact
+        env:
+          EXPECTED_THEME_SHA256: ${{ needs.theme.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          echo "${EXPECTED_THEME_SHA256}  dist/folio.zip" | sha256sum -c -
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
@@ -24,8 +91,11 @@ jobs:
       - name: Build release binaries
         env:
           VERSION: ${{ inputs.tag }}
+          THEME_VERSION: ${{ needs.theme.outputs.version }}
         run: |
           mkdir -p dist
+          theme_version="${THEME_VERSION:-}"
+          if [ "$theme_version" = "latest" ]; then theme_version=""; fi
           build_date=$(date -u +%Y-%m-%dT%H:%M:%SZ)
           for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64; do
             GOOS="${target%/*}"
@@ -36,21 +106,90 @@ jobs:
               -ldflags "-s -w \
                 -X github.com/usxs/mote/internal/version.Version=${VERSION} \
                 -X github.com/usxs/mote/internal/version.Commit=${GITHUB_SHA::7} \
-                -X github.com/usxs/mote/internal/version.BuildDate=${build_date}" \
+                -X github.com/usxs/mote/internal/version.BuildDate=${build_date} \
+                -X github.com/usxs/mote/internal/version.ThemeVersion=${theme_version}" \
               -o "dist/mote-${GOOS}-${GOARCH}${ext}" ./cmd/mote
           done
-      - name: Fetch official theme package
+      - name: Stage official theme package
+        env:
+          THEME_VERSION: ${{ needs.theme.outputs.version }}
         run: |
-          mkdir -p dist
-          if [ -f scripts/fetch-theme.sh ]; then
-            bash ./scripts/fetch-theme.sh --zip dist/folio.zip --no-extract
-          else
-            curl -fsSL --retry 3 --retry-delay 2 \
-              https://github.com/usxs/mote-theme-folio/releases/latest/download/folio.zip \
-              -o dist/folio.zip
+          set -euo pipefail
+          theme_stage="$(mktemp -d "${RUNNER_TEMP}/mote-theme.XXXXXX")"
+          bash ./scripts/fetch-theme.sh \
+            --file dist/folio.zip \
+            --version "${THEME_VERSION}" \
+            --expect-id folio \
+            --dest "$theme_stage"
+          if [ ! -f "${theme_stage}/folio/theme.json" ] || [ ! -f "${theme_stage}/folio/index.html" ]; then
+            echo "::error::Official theme package is missing folio/theme.json or folio/index.html"
+            exit 1
           fi
+          echo "THEME_STAGE=${theme_stage}" >> "$GITHUB_ENV"
+      - name: Build complete platform bundles
+        env:
+          VERSION: ${{ inputs.tag }}
+          THEME_VERSION: ${{ needs.theme.outputs.version }}
+        run: |
+          set -euo pipefail
+          version="${VERSION#v}"
+          out_dir="$PWD/dist"
+          stage_root="$(mktemp -d "${RUNNER_TEMP}/mote-bundles.XXXXXX")"
+          for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64; do
+            goos="${target%/*}"
+            goarch="${target#*/}"
+            ext=""
+            if [ "$goos" = "windows" ]; then ext=".exe"; fi
+            name="mote-${version}-${goos}-${goarch}-bundle"
+            dir="${stage_root}/${name}"
+            mkdir -p "${dir}/themes"
+            cp "${out_dir}/mote-${goos}-${goarch}${ext}" "${dir}/mote${ext}"
+            chmod +x "${dir}/mote${ext}"
+            cp -R "${THEME_STAGE}/folio" "${dir}/themes/folio"
+            if [ ! -f "${dir}/themes/folio/theme.json" ]; then
+              echo "::error::${name} is missing themes/folio/theme.json"
+              exit 1
+            fi
+            {
+              printf '%s\n' \
+                "Mote ${version} (${goos}/${goarch})" \
+                "" \
+                "启动 / Start:" \
+                "  运行二进制 ./mote（Windows 为 mote.exe）" \
+                "  Run the binary: ./mote (Windows: mote.exe)" \
+                "  访问 http://localhost:8787/setup 完成初始化向导" \
+                "  Open http://localhost:8787/setup to finish the setup wizard." \
+                "" \
+                "升级 / Upgrade:" \
+                "  只替换二进制，保留 themes/ 与数据目录。" \
+                "  Replace only the binary; keep themes/ and your data directory." \
+                "" \
+                "主题 / Theme:"
+              if [ -n "${THEME_VERSION:-}" ]; then
+                printf '%s\n' \
+                  "  已包含官方主题 themes/folio/（${THEME_VERSION}）。" \
+                  "  Includes the official Folio theme at themes/folio/ (${THEME_VERSION})."
+              else
+                printf '%s\n' \
+                  "  已包含官方主题 themes/folio/。" \
+                  "  Includes the official Folio theme at themes/folio/."
+              fi
+              printf '%s\n' \
+                "  升级 Mote 不会覆盖已有主题；请在后台「系统 → 主题管理」中更新主题。" \
+                "  Upgrading Mote does not overwrite existing themes; update them from Admin → Themes."
+            } > "${dir}/README.txt"
+            if [ "$goos" = "windows" ]; then
+              (cd "$stage_root" && zip -qr "${out_dir}/${name}.zip" "$name")
+              printf '  %-52s ok\n' "${name}.zip"
+            else
+              tar -C "$stage_root" -czf "${out_dir}/${name}.tar.gz" "$name"
+              printf '  %-52s ok\n' "${name}.tar.gz"
+            fi
+          done
       - name: Prepare release notes
-        run: bash ./scripts/release-notes.sh "${{ inputs.tag }}" > release-notes.md
+        env:
+          THEME_VERSION: ${{ needs.theme.outputs.version }}
+        run: bash ./scripts/release-notes.sh "${{ inputs.tag }}" "$THEME_VERSION" > release-notes.md
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ inputs.tag }}

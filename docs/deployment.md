@@ -27,7 +27,7 @@ docker run -d --name mote --restart unless-stopped \
 
 只绑定 `127.0.0.1`，让 Tunnel 访问本机，避免暴露到局域网。
 
-镜像已内置最新官方主题 **Mote Folio** 的种子包：容器首次启动时，entrypoint 会把缺失的官方主题复制到 `/themes`，不会覆盖已有主题或用户已更新的版本。之后可以在后台 **系统 → 主题管理** 热切换或一键更新主题，无需重启容器，也无需重新拉取后端镜像。请同时挂载 `/themes` 命名卷或目录，避免重建容器后丢失主题更新；`/data` 与 `/themes` 都建议纳入备份。
+镜像已内置与本次构建同期固定版本的官方主题 **Mote Folio** 种子包（构建时解析一次最新稳定主题并记录版本与 sha256）：容器首次启动时，entrypoint 会把缺失的官方主题复制到 `/themes`，不会覆盖已有主题或用户已更新的版本。之后可以在后台 **系统 → 主题管理** 热切换或一键更新主题，无需重启容器，也无需重新拉取后端镜像。请同时挂载 `/themes` 命名卷或目录，避免重建容器后丢失主题更新；`/data` 与 `/themes` 都建议纳入备份。
 
 > Mote 默认不信任转发头。通过 Tunnel 访问时，把连接到 Mote 的 cloudflared / 容器网桥地址加入 `MOTE_TRUSTED_PROXIES`（例如同主机时 `127.0.0.1/32`，Docker 默认网桥常见为 `172.17.0.1/32`）；否则限流和 IP 黑名单会按代理地址计算。
 
@@ -47,13 +47,14 @@ apex 域名（`example.com`）建议用 Cloudflare Redirect Rule 301 到 `https:
 
 ### 3. 初始化
 
-打开 `https://www.example.com/setup`（或访问 `/` 自动跳转），向导只有三步：
+打开 `https://www.example.com/setup`（或访问 `/` 自动跳转），向导包含四步：
 
 1. 站点信息：网站名、描述、Logo；站点域名自动使用当前访问地址。
 2. 数据库：SQLite 或 MySQL。
-3. 管理员：创建后直接进入后台。
+3. 管理员：创建并自动登录后进入主题步骤。
+4. 主题：已有可用主题（Docker 镜像、安装脚本、离线包或完整包预置的 Mote Folio）会自动跳过；没有主题时可一键安装官方主题 Mote Folio，或上传本地 `.zip` 主题包（30MB 上限，离线可用），安装后自动启用并跳转公开首页 `/`。也可以显式选择暂时跳过，向导会提示公开页面在安装主题前返回 503，完成后跳转后台主题管理页继续安装。
 
-初始化入口固定为 `/setup`，完成后立即返回 404，与后台路径无关。站点域名之后可在后台「设置 → 站点域名」修改。它用于 canonical、Open Graph、RSS、sitemap 和 WebAuthn；必须是完整的 `http(s)://域名[:端口]`，不要带路径。
+初始化入口固定为 `/setup`，完成主题步骤后（或显式跳过后）立即返回 404，与后台路径无关。站点域名之后可在后台「设置 → 站点域名」修改。它用于 canonical、Open Graph、RSS、sitemap 和 WebAuthn；必须是完整的 `http(s)://域名[:端口]`，不要带路径。
 
 ### 4. 更新内容
 
@@ -224,9 +225,9 @@ server {
 
 ## 二进制 + systemd（不使用 Docker）
 
-Linux（amd64/arm64）可直接运行安装脚本。脚本会自动下载对应架构的 Release 二进制，并在首次安装时预置最新官方主题 `folio.zip`（可用 `MOTE_THEME_REPO`、`MOTE_THEME_VERSION`、`MOTE_THEME_ASSET` 覆盖；下载失败不阻断后端安装）；GitHub 直连失败时依次尝试内置加速节点，也支持自定义代理。升级时不会覆盖已有的 `/opt/mote/themes` 内容。
+Linux（amd64/arm64）可直接运行安装脚本。脚本会自动下载对应架构的 Release 二进制，并在首次安装时默认从同一个 Mote Release 获取配套的 `folio.zip` 预置到主题目录（设置 `MOTE_THEME_REPO`、`MOTE_THEME_VERSION`、`MOTE_THEME_ASSET` 或 `MOTE_THEME_CUSTOM=1` 时改为从主题仓库按指定版本或最新下载；下载失败不阻断后端安装）；GitHub 直连失败时依次尝试内置加速节点，也支持自定义代理。升级时不会覆盖已有的 `/opt/mote/themes` 内容。
 
-如果手动下载裸二进制部署（不使用安装脚本），请同时下载 Release 的 `folio.zip` 并解压到程序目录的 `themes/folio/`，或运行 `bash scripts/fetch-theme.sh --dest themes`，或通过 `MOTE_THEMES_DIR` 指定主题目录。后端不再内嵌默认主题，缺少可用主题时公开页面返回 503，后台仍可上传和管理主题。
+如果手动部署（不使用安装脚本），推荐下载 Release 的完整包 `mote-<version>-<os>-<arch>-bundle.tar.gz`（Windows 为 `.zip`），解压后即包含后端二进制与 `themes/folio/`，运行二进制并访问 `/setup` 完成初始化向导。如果只下载裸二进制，运行其内置命令 `./mote theme install`（Windows 为 `mote.exe theme install`）即可下载并安装官方主题；默认主题目录解析与服务端一致（`MOTE_THEMES_DIR` > 可写程序同级 `themes/` > 数据目录 `themes/`），也可用 `--dest DIR` 指定主题根目录。离线时可先下载 Release 的 `folio.zip`，再运行 `./mote theme install --file folio.zip`；`--file` 优先于 `MOTE_THEME_ZIP`。`scripts/fetch-theme.sh` 仅保留在源码仓库，供从源码运行或维护者使用。后端不再内嵌默认主题，缺少可用主题时公开页面返回 503 并按站点语言提示到后台「系统 → 主题管理」安装官方主题或上传主题包；也可以直接在初始化向导主题步骤一键安装或上传，后台主题管理在空状态同样提供官方主题一键安装，且仍可管理并上传主题。
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/usxs/mote/main/scripts/install.sh -o /tmp/mote-install.sh && sudo bash /tmp/mote-install.sh
@@ -347,6 +348,8 @@ docker compose up -d
 ```
 
 或替换二进制后重启。启动时会自动执行数据库迁移，v1.1.0 起迁移到 v17；跨版本升级前请备份 `data/` 与主题目录。安装脚本升级后端时会缺失才补装官方主题，不会覆盖已有主题；主题更新请在后台 **系统 → 主题管理** 完成，与后端升级相互独立。后台右上角的更新横幅只做提示，不会自动升级。
+
+v1.1.2 无需数据库迁移：完整包、Docker 镜像、离线包与安装脚本随附与该版本配套的官方主题并在首次启动自动播种，且不覆盖已有主题；裸二进制可运行 `mote theme install` 安装配套主题；后台只在主题卡片提示新版本，由管理员确认后更新。
 
 v1.1.0 按领域拆分了后端内部包并加入架构依赖测试，公开路由、URL 与 API 保持不变，同时包含首页/列表查询性能优化和全量安全审计修复；升级前请先完整备份数据目录与主题目录。
 

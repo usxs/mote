@@ -4,7 +4,38 @@ All notable changes to Mote are documented here. This file mirrors
 [CHANGELOG.md](CHANGELOG.md); release notes are generated from both files so
 every GitHub Release is bilingual.
 
-The latest release is **v1.1.1**.
+The latest release is **v1.1.2**.
+
+## [1.1.2] - 2026-12-29
+
+### Added
+
+- Pinned official-theme distribution: the release workflow adds a `theme` job that resolves the Mote Folio stable release once per release and verifies the theme ID and SHA-256 of `folio.zip`; complete bundles, Docker images, the Linux one-line installer, offline packages and the retry workflow all use the same version and checksum, and Release Notes automatically name the paired official theme version. `scripts/fetch-theme.sh` adds `--resolve-latest`, and `scripts/package-release.sh` resolves and pins the version once for local packaging too.
+- Automatic official-theme seeding on startup: valid themes found in `MOTE_THEMES_SEED_DIR` (multiple directories separated by the OS path-list separator), `themes-seed/` next to the executable, or `themes/` next to the executable are copied into the writable theme directory on startup. Existing themes are skipped by directory name and installed theme ID and are never overwritten; copies use a temporary directory and atomic rename, and failures are logged without blocking startup.
+- New `mote theme install [--version <tag>] [--file <zip>] [--dest <dir>]` command: downloads and installs the official theme paired with the current build from GitHub Release for standalone binaries (development builds fall back to latest), supports offline zip files and `--dest`, and reuses server-side theme-package security validation.
+- Admin theme update checks: `GET /api/admin/themes/updates` and `POST /api/admin/themes/updates/check` return each installed theme's current version, latest stable release, update availability and check time. A newer version is flagged only on that theme's card and is updated only after admin confirmation — never automatically, and independently of Mote's own update notice.
+- The setup wizard adds a Theme step: an existing theme skips the step; otherwise it offers one-click official theme installation, a theme zip upload, or skipping for now and finishing later from Admin → System → Themes.
+- The admin theme empty state supports one-click official theme installation, and the public 503 theme-missing guide now gives actionable next steps.
+- New complete bundle release assets: `mote-<version>-<os>-<arch>-bundle.tar.gz|zip`, containing the binary, the official `themes/folio/` and a README; Docker images and the install script seed the official theme on first start.
+
+### Changed
+
+- Theme directory lookup keeps the order `MOTE_THEMES_DIR`, writable `themes/` next to the executable, then `themes/` in the data directory; setup and admin theme operations read and write the writable theme directory.
+- Updated the website, README and deployment, configuration, theme development, update-check, quick-start and FAQ docs: complete bundles are now the recommended download, with `MOTE_THEMES_SEED_DIR`, `mote theme install`, the pinning policy and theme update-check boundaries documented; synced Chinese/English messages and dictionaries.
+- Bumped static asset queries to `1.1.2` and the OpenAPI version to `1.1.2`.
+
+### Fixed
+
+- Fixed the retry release workflow using an old tag's packaging script; fixed nested download buttons and font cache queries on the website; fixed the theme update-check route being matched by `/{id}` first.
+- Fixed setup and admin theme management not being able to install the official theme directly in the empty-theme state; fixed the public 503 page only reporting failure without actionable next steps.
+- Fixed admin theme card styling and copy, keeping theme settings and theme updates independent.
+
+### Upgrade Notes
+
+1. Upgrading from 1.1.x needs no database migration; public routes and APIs remain compatible.
+2. Back up `MOTE_DATA_DIR` and `MOTE_THEMES_DIR` before upgrading. Complete bundles, Docker images and the install script ship the paired Mote Folio release and seed it into the writable theme directory on first start without overwriting existing themes.
+3. For standalone binaries, run `./mote theme install` to install the official theme paired with the current build; offline, use `./mote theme install --file folio.zip`.
+4. Admin theme management flags newer versions only on the matching theme card and updates only after confirmation; OpenAPI remains the source of truth for the API.
 
 ## [1.1.1] - 2026-12-28
 

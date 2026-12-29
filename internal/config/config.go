@@ -19,6 +19,7 @@ const (
 	StageSite     = "site"
 	StageDatabase = "database"
 	StageAdmin    = "admin"
+	StageTheme    = "theme"
 	StageDone     = "done"
 )
 
@@ -192,7 +193,22 @@ func (c *Config) AdminPathLocked() bool { return c != nil && c.adminPathEnv }
 // MOTE_DATA_DIR, MOTE_LISTEN, MOTE_ADMIN_PATH, MOTE_DB_DRIVER and MOTE_DB_DSN
 // take precedence.
 func Load() (*Config, error) {
-	dataDir := strings.TrimSpace(os.Getenv("MOTE_DATA_DIR"))
+	return loadConfig("", true)
+}
+
+// LoadReadOnly reads configuration like Load without creating the data
+// directory or writing configuration. A non-empty dataDirOverride takes
+// precedence over MOTE_DATA_DIR. It is intended for offline CLI helpers such as
+// "mote theme install" that must not disturb a running server's files.
+func LoadReadOnly(dataDirOverride string) (*Config, error) {
+	return loadConfig(dataDirOverride, false)
+}
+
+func loadConfig(dataDirOverride string, createDataDir bool) (*Config, error) {
+	dataDir := strings.TrimSpace(dataDirOverride)
+	if dataDir == "" {
+		dataDir = strings.TrimSpace(os.Getenv("MOTE_DATA_DIR"))
+	}
 	if dataDir == "" {
 		dataDir = "./data"
 	}
@@ -200,8 +216,10 @@ func Load() (*Config, error) {
 	if err != nil {
 		return nil, fmt.Errorf("resolve data dir: %w", err)
 	}
-	if err := os.MkdirAll(abs, 0o755); err != nil {
-		return nil, fmt.Errorf("create data dir %s: %w", abs, err)
+	if createDataDir {
+		if err := os.MkdirAll(abs, 0o755); err != nil {
+			return nil, fmt.Errorf("create data dir %s: %w", abs, err)
+		}
 	}
 
 	cfg := &Config{
@@ -336,22 +354,120 @@ func (c *Config) UploadsDir() string { return filepath.Join(c.DataDir, "uploads"
 // MOTE_THEMES_DIR environment variable always wins, which is useful for
 // containers and for tests.
 func (c *Config) ThemesDir() string {
+	exe, err := os.Executable()
+	if err != nil {
+		exe = ""
+	}
+	return c.ThemesDirForExecutable(exe)
+}
+
+// ThemesDirForExecutable resolves the themes directory as if the binary lived
+// at executable. An empty executable skips the binary-adjacent candidate.
+// The lookup matches ThemesDir exactly: MOTE_THEMES_DIR, writable themes/ next
+// to the binary, then the data directory fallback.
+func (c *Config) ThemesDirForExecutable(executable string) string {
 	if raw := strings.TrimSpace(os.Getenv("MOTE_THEMES_DIR")); raw != "" {
 		if abs, err := filepath.Abs(raw); err == nil {
 			return abs
 		}
 		return raw
 	}
-	if exe, err := os.Executable(); err == nil {
-		dir := filepath.Join(filepath.Dir(exe), "themes")
-		if info, err := os.Stat(dir); err == nil && info.IsDir() {
-			return dir
-		}
-		if err := os.MkdirAll(dir, 0o755); err == nil {
-			return dir
+	if executable != "" {
+		dir := filepath.Join(filepath.Dir(executable), "themes")
+		if info, err := os.Stat(dir); err == nil {
+			if info.IsDir() && dirWritable(dir) {
+				return dir
+			}
+		} else if errors.Is(err, os.ErrNotExist) {
+			if err := os.MkdirAll(dir, 0o755); err == nil && dirWritable(dir) {
+				return dir
+			}
 		}
 	}
 	return filepath.Join(c.DataDir, "themes")
+}
+
+// dirWritable reports whether a directory exists and accepts new files. A
+// read-only themes directory next to the binary is treated as unavailable so
+// the writable data-dir fallback can take over.
+func dirWritable(dir string) bool {
+	f, err := os.CreateTemp(dir, ".mote-write-test-*")
+	if err != nil {
+		return false
+	}
+	name := f.Name()
+	_ = f.Close()
+	_ = os.Remove(name)
+	return true
+}
+
+// ThemeSeedDirs returns the bundled theme source directories for this
+// executable and its resolved themes directory. MOTE_THEMES_SEED_DIR may hold
+// one path or a list separated by os.PathListSeparator; when set it overrides
+// the default executable-adjacent locations.
+func (c *Config) ThemeSeedDirs(executable string) []string {
+	resolved := c.ThemesDirForExecutable(executable)
+	return c.ThemeSeedDirsForTarget(executable, resolved)
+}
+
+// ThemeSeedDirsForTarget resolves seed sources against an already resolved
+// destination. Sources equal to the destination are omitted so a bundled
+// executable-adjacent themes/ directory never copies onto itself. Order:
+// MOTE_THEMES_SEED_DIR, executable-adjacent themes-seed/, then
+// executable-adjacent themes/ when it is not the destination itself.
+func (c *Config) ThemeSeedDirsForTarget(executable, themesDir string) []string {
+	if raw := strings.TrimSpace(os.Getenv("MOTE_THEMES_SEED_DIR")); raw != "" {
+		var out []string
+		for _, item := range filepath.SplitList(raw) {
+			item = strings.TrimSpace(item)
+			if item == "" {
+				continue
+			}
+			if abs, err := filepath.Abs(item); err == nil {
+				item = abs
+			}
+			out = append(out, item)
+		}
+		return out
+	}
+	if executable == "" {
+		return nil
+	}
+	exeDir := filepath.Dir(executable)
+	var out []string
+	for _, candidate := range []string{
+		filepath.Join(exeDir, "themes-seed"),
+		filepath.Join(exeDir, "themes"),
+	} {
+		if sameConfigPath(candidate, themesDir) {
+			continue
+		}
+		out = append(out, candidate)
+	}
+	return out
+}
+
+func sameConfigPath(a, b string) bool {
+	if strings.TrimSpace(a) == "" || strings.TrimSpace(b) == "" {
+		return false
+	}
+	absA, errA := filepath.Abs(a)
+	absB, errB := filepath.Abs(b)
+	if errA == nil {
+		a = filepath.Clean(absA)
+	}
+	if errB == nil {
+		b = filepath.Clean(absB)
+	}
+	if a == b {
+		return true
+	}
+	realA, errA := filepath.EvalSymlinks(a)
+	realB, errB := filepath.EvalSymlinks(b)
+	if errA == nil && errB == nil && filepath.Clean(realA) == filepath.Clean(realB) {
+		return true
+	}
+	return false
 }
 
 // SQLitePath is the default database file used when DSN is empty.

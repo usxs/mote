@@ -9,6 +9,15 @@ import (
 	"github.com/usxs/mote/internal/theme"
 )
 
+func (s *Server) getThemeUpdates() *themes.UpdateCache {
+	s.themeUpdatesOnce.Do(func() {
+		if s.themeUpdates == nil {
+			s.themeUpdates = themes.NewUpdateCache()
+		}
+	})
+	return s.themeUpdates
+}
+
 // themeService builds a stateless themes service with narrow ports back into
 // the server's live store, theme manager, GitHub test hooks and legacy hero
 // fallback. A server can be constructed as a struct literal in tests, so
@@ -21,6 +30,7 @@ func (s *Server) themeService() *themes.Service {
 		HTTPClient: func() *http.Client {
 			return s.themeHTTPClient
 		},
+		Updates: s.getThemeUpdates(),
 		HeroEnabled: func() (bool, error) {
 			sc, err := s.siteSettings()
 			return sc.HeroEnabled, err
@@ -68,6 +78,10 @@ func (s *Server) handleAdminThemeInstall(w http.ResponseWriter, r *http.Request)
 	s.themeService().HandleAdminThemeInstall(w, r)
 }
 
+func (s *Server) handleAdminThemeInstallOfficial(w http.ResponseWriter, r *http.Request) {
+	s.themeService().HandleAdminThemeInstallOfficial(w, r)
+}
+
 func (s *Server) handleAdminThemePreview(w http.ResponseWriter, r *http.Request) {
 	s.themeService().HandleAdminThemePreview(w, r)
 }
@@ -82,6 +96,14 @@ func (s *Server) themeHTTP() *http.Client {
 
 func (s *Server) handleAdminThemeUpdate(w http.ResponseWriter, r *http.Request) {
 	s.themeService().HandleAdminThemeUpdate(w, r)
+}
+
+func (s *Server) handleAdminThemeUpdates(w http.ResponseWriter, r *http.Request) {
+	s.themeService().HandleAdminThemeUpdates(w, r)
+}
+
+func (s *Server) handleAdminThemeUpdatesCheck(w http.ResponseWriter, r *http.Request) {
+	s.themeService().HandleAdminThemeUpdatesCheck(w, r)
 }
 
 func (s *Server) fetchThemeRelease(ctx context.Context, t theme.Theme) ([]byte, string, error) {

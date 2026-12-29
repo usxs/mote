@@ -8,6 +8,7 @@ ARG COMMIT=unknown
 ARG BUILD_DATE=unknown
 ARG MOTE_THEME_REPO=usxs/mote-theme-folio
 ARG MOTE_THEME_VERSION=latest
+ARG MOTE_THEME_SHA256=
 ARG MOTE_THEME_ASSET=folio.zip
 
 WORKDIR /src
@@ -19,20 +20,28 @@ RUN go mod download
 COPY . .
 
 ENV CGO_ENABLED=0 GOOS=linux
-RUN go build -trimpath -ldflags "-s -w \
+RUN set -eu; \
+    theme_version="${MOTE_THEME_VERSION}"; \
+    if [ "$theme_version" = "latest" ]; then theme_version=""; fi; \
+    go build -trimpath -ldflags "-s -w \
       -X github.com/usxs/mote/internal/version.Version=${VERSION} \
       -X github.com/usxs/mote/internal/version.Commit=${COMMIT} \
-      -X github.com/usxs/mote/internal/version.BuildDate=${BUILD_DATE}" \
+      -X github.com/usxs/mote/internal/version.BuildDate=${BUILD_DATE} \
+      -X github.com/usxs/mote/internal/version.ThemeVersion=${theme_version}" \
     -o /out/mote ./cmd/mote
 
 # Bundle the official theme release so fresh containers work out of the box.
-RUN apk add --no-cache ca-certificates curl unzip bash \
- && mkdir -p /out/themes-seed \
- && bash ./scripts/fetch-theme.sh \
+RUN set -eu; \
+    apk add --no-cache ca-certificates curl unzip bash; \
+    mkdir -p /out/themes-seed; \
+    set -- \
       --dest /out/themes-seed \
       --version "${MOTE_THEME_VERSION}" \
       --repo "${MOTE_THEME_REPO}" \
-      --asset "${MOTE_THEME_ASSET}"
+      --asset "${MOTE_THEME_ASSET}" \
+      --expect-id folio; \
+    if [ -n "${MOTE_THEME_SHA256}" ]; then set -- "$@" --sha256 "${MOTE_THEME_SHA256}"; fi; \
+    bash ./scripts/fetch-theme.sh "$@"
 
 # ---- Runtime stage ---------------------------------------------------------
 FROM alpine:3.22

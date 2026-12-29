@@ -6,14 +6,14 @@ import {
   formatNumber, formatDateTime, formatRelative, safeHref, isHttpUrl,
   setButtonBusy, statusBadge, initialOf, passkeySupported, passkeyErrorMessage,
   getPasskeyAssertion, credentialToJSON,
-} from './js/core.js?v=1.1.1';
-import { contentRoutes } from './js/content.js?v=1.1.1';
-import { navRoutes } from './js/nav.js?v=1.1.1';
-import { mobileRoutes } from './js/mobile.js?v=1.1.1';
-import { systemRoutes } from './js/system.js?v=1.1.1';
-import { insightRoutes } from './js/insight.js?v=1.1.1';
-import { menuRoutes } from './js/menu.js?v=1.1.1';
-import { batch2Routes } from './js/batch2.js?v=1.1.1';
+} from './js/core.js?v=1.1.2';
+import { contentRoutes } from './js/content.js?v=1.1.2';
+import { navRoutes } from './js/nav.js?v=1.1.2';
+import { mobileRoutes } from './js/mobile.js?v=1.1.2';
+import { systemRoutes } from './js/system.js?v=1.1.2';
+import { insightRoutes } from './js/insight.js?v=1.1.2';
+import { menuRoutes } from './js/menu.js?v=1.1.2';
+import { batch2Routes } from './js/batch2.js?v=1.1.2';
 
 /* ------------------------------------------------------------------ */
 /* Helpers                                                             */
@@ -529,6 +529,7 @@ const SETUP_STEPS = [
   { key: 'site', title: '网站信息', icon: 'sliders' },
   { key: 'database', title: '数据库', icon: 'database' },
   { key: 'admin', title: '管理员', icon: 'shield' },
+  { key: 'theme', title: '主题', icon: 'sun' },
 ];
 
 function stageIndex(stage) {
@@ -578,7 +579,7 @@ function setupPageShell(body) {
           h('strong', { class: 'brand-name' }, brandLabel()),
           h('span', { class: 'brand-sub' }, '初始化向导'))),
       h('div', { class: 'setup-header-side' },
-        h('span', { class: 'muted small' }, '整个流程大约需要 3 分钟'),
+        h('span', { class: 'muted small' }, '整个流程共 4 步，大约需要 3 分钟'),
         setupLanguageSwitch())),
     h('main', { class: 'setup-main' }, body));
 }
@@ -663,7 +664,8 @@ function renderSetupWizard(status, active) {
 
   const stepper = h('ol', { class: 'setup-steps', 'aria-label': '初始化步骤' },
     SETUP_STEPS.map((step, index) => {
-      const done = index < reached;
+      const themeReady = Boolean(status.theme && status.theme.available);
+      const done = index < reached || (step.key === 'theme' && index <= reached && themeReady);
       const isActive = index === current;
       const enabled = index <= reached;
       return h('li', { class: `setup-step ${done ? 'is-done' : ''} ${isActive ? 'is-active' : ''}`.trim() },
@@ -707,7 +709,8 @@ function renderSetupWizard(status, active) {
     const key = SETUP_STEPS[index].key;
     if (key === 'site') return buildSiteStep();
     if (key === 'database') return buildDatabaseStep();
-    return buildAdminStep();
+    if (key === 'admin') return buildAdminStep();
+    return buildThemeStep();
   }
 
   function buildSiteStep() {
@@ -889,11 +892,15 @@ function renderSetupWizard(status, active) {
     if (status.admin_exists) {
       return h('div', { class: 'form-stack' },
         h('div', { class: 'notice notice-success' }, svgIcon('check-circle'),
-          h('span', {}, '管理员账号已创建，站点可以开始使用。')),
+          h('span', {}, '管理员账号已创建，请继续完成主题设置。')),
         h('div', { class: 'setup-actions' },
           h('div', { class: 'setup-actions-left' }),
           h('div', { class: 'setup-actions-right' },
-            h('a', { class: 'btn btn-primary', href: loginPath() }, '进入管理后台'))));
+            button('继续主题设置', {
+              variant: 'primary',
+              icon: 'arrow-right',
+              onClick: () => renderSetupWizard(status, SETUP_STEPS.length - 1),
+            }))));
     }
 
     const usernameInput = h('input', {
@@ -950,11 +957,15 @@ function renderSetupWizard(status, active) {
       try {
         const res = await api('/api/setup/admin', {
           method: 'POST',
-          body: { username, password: passwordInput.value },
+          body: { username, password: passwordInput.value, defer_completion: true },
         });
         const next = (res.data && res.data.status) || null;
         if (next) state.me = (res.data && res.data.admin) || null;
         toast('管理员已创建，已自动登录', 'success');
+        if (next) {
+          applyStatus(next);
+          return;
+        }
         const redirect = (res.data && res.data.redirect) || loginPath();
         window.setTimeout(() => { location.href = redirect; }, 450);
       } catch (err) {
@@ -963,6 +974,152 @@ function renderSetupWizard(status, active) {
       }
     });
     return form;
+  }
+
+  function buildThemeStep() {
+    const themeInfo = status.theme || {};
+    const hasTheme = Boolean(themeInfo.available);
+    const uploadLimitMB = Number(themeInfo.upload_limit_mb) || 30;
+
+    async function completeSetup(skip) {
+      const res = await api('/api/setup/complete', {
+        method: 'POST',
+        body: { skip_theme: Boolean(skip) },
+      });
+      const redirect = (res.data && res.data.redirect) || (skip ? `${loginPath()}#/themes` : '/');
+      location.href = redirect;
+      return res.data || {};
+    }
+
+    if (hasTheme) {
+      const active = themeInfo.active || '';
+      const finishBtn = button('完成初始化并进入站点', {
+        variant: 'primary',
+        icon: 'check-circle',
+        onClick: async () => {
+          setError('');
+          setButtonBusy(finishBtn, true, '正在完成…');
+          try {
+            await completeSetup(false);
+          } catch (err) {
+            handleError(err);
+            setButtonBusy(finishBtn, false);
+          }
+        },
+      });
+      return h('div', { class: 'form-stack' },
+        h('div', { class: 'notice notice-success' }, svgIcon('check-circle'),
+          h('span', {}, active ? `已安装并启用主题「${active}」。` : '已检测到可用主题，无需重复安装。')),
+        h('div', { class: 'notice notice-info' }, svgIcon('info'),
+          h('span', {}, '主题已就绪，完成初始化后即可访问公开首页。')),
+        h('div', { class: 'setup-actions' },
+          h('div', { class: 'setup-actions-left' }),
+          h('div', { class: 'setup-actions-right' }, finishBtn)));
+    }
+
+    const fileInput = h('input', { type: 'file', accept: '.zip,application/zip', class: 'input' });
+    const officialBtn = button('安装官方主题 Mote Folio', { variant: 'primary', icon: 'download' });
+    const uploadBtn = button('上传并安装主题包', { variant: 'secondary', icon: 'upload' });
+    const skipBtn = button('暂时跳过，稍后在后台安装主题', { variant: 'ghost', icon: 'arrow-right' });
+
+    async function installThenComplete(btn, busyLabel, action, successMessage) {
+      setError('');
+      setButtonBusy(btn, true, busyLabel);
+      try {
+        const out = await action();
+        const data = out.data || {};
+        toast(typeof successMessage === 'function' ? successMessage(data) : successMessage, 'success');
+        try {
+          await completeSetup(false);
+          return;
+        } catch (err) {
+          handleError(err);
+          try {
+            const nextStatus = await fetchSetupStatus();
+            if (nextStatus) {
+              applyStatus(nextStatus);
+              return;
+            }
+          } catch { /* keep the installer available for retry */ }
+        }
+      } catch (err) {
+        handleError(err);
+      } finally {
+        setButtonBusy(btn, false);
+      }
+    }
+
+    officialBtn.addEventListener('click', () => {
+      installThenComplete(officialBtn, '下载安装中…', () =>
+        api('/api/setup/theme/official', { method: 'POST' }),
+      (data) => {
+        const name = (data.theme && data.theme.name) || 'Mote Folio';
+        return `官方主题「${name}」已安装并启用`;
+      });
+    });
+
+    uploadBtn.addEventListener('click', () => {
+      const file = fileInput.files && fileInput.files[0];
+      if (!file) {
+        setError('请选择 .zip 主题包。');
+        fileInput.focus();
+        return;
+      }
+      if (!/\.zip$/i.test(file.name)) {
+        setError('仅支持 .zip 主题包。');
+        fileInput.focus();
+        return;
+      }
+      if (file.size > uploadLimitMB * 1024 * 1024) {
+        setError(`主题包不能超过 ${uploadLimitMB}MB。`);
+        return;
+      }
+      const form = new FormData();
+      form.append('file', file);
+      installThenComplete(uploadBtn, '上传安装中…', () =>
+        api('/api/setup/theme/upload', { method: 'POST', body: form }),
+      (data) => {
+        const name = (data.theme && data.theme.name) || '主题';
+        return data.replaced ? `主题「${name}」已更新并启用` : `主题「${name}」已安装并启用`;
+      });
+    });
+
+    skipBtn.addEventListener('click', async () => {
+      setError('');
+      const ok = await confirmDialog({
+        title: '暂时跳过主题设置',
+        message: '公开页面在安装主题前会返回 503。完成初始化后将前往后台主题管理页，你可以在那里安装官方主题或上传主题包。',
+        confirmText: '仍然跳过',
+      });
+      if (!ok) return;
+      setButtonBusy(skipBtn, true, '正在完成…');
+      try {
+        await completeSetup(true);
+      } catch (err) {
+        handleError(err);
+        setButtonBusy(skipBtn, false);
+      }
+    });
+
+    return h('div', { class: 'form-stack' },
+      h('div', { class: 'notice notice-warning' }, svgIcon('info'),
+        h('span', {}, '当前没有可用主题。安装并启用主题后公开首页才能访问；也可以先完成初始化，稍后在后台主题管理页继续。')),
+      h('div', { class: 'notice notice-info' }, svgIcon('download'),
+        h('span', {}, '推荐一键安装官方主题 Mote Folio（固定官方来源下载并自动启用）；离线环境可上传本地 .zip 主题包。')),
+      h('div', { class: 'setup-theme-actions' },
+        h('div', { class: 'setup-theme-action' },
+          h('strong', {}, '官方主题'),
+          h('p', { class: 'muted small' }, '从 Mote 官方主题仓库下载并自动启用，需要能访问 GitHub。'),
+          officialBtn),
+        h('div', { class: 'setup-theme-action' },
+          h('strong', {}, '上传主题包'),
+          h('p', { class: 'muted small' }, `支持离线环境，仅接受根目录含 theme.json 与 index.html 的 .zip，最大 ${uploadLimitMB}MB。`),
+          field('主题包', fileInput),
+          uploadBtn)),
+      h('div', { class: 'setup-actions' },
+        h('div', { class: 'setup-actions-left' },
+          h('a', { class: 'btn btn-ghost', href: '#', onClick: (event) => { event.preventDefault(); goTo(2); } }, '上一步')),
+        h('div', { class: 'setup-actions-right' }, skipBtn)));
   }
 
   const layout = h('div', { class: 'setup-layout' },
@@ -977,6 +1134,7 @@ const SETUP_STEP_DESCRIPTIONS = {
   site: '先告诉 Mote 你的站点叫什么。之后都可以在设置里修改。',
   database: '选择数据存储方式。SQLite 适合大多数个人站点，MySQL 适合已有数据库的环境。',
   admin: '创建用于登录管理后台的账号。这是唯一的超级管理员。',
+  theme: '选择站点主题。已有可用主题时自动跳过；公开首页需要安装并启用主题后才能访问。',
 };
 
 function buildSetupTokenPanel() {
@@ -1010,12 +1168,13 @@ function renderSetupComplete(status) {
   const card = h('div', { class: 'setup-card card setup-complete' },
     h('span', { class: 'setup-complete-icon' }, svgIcon('check-circle')),
     h('h1', {}, '初始化完成'),
-    h('p', { class: 'muted' }, 'Mote 已经准备就绪。现在可以登录管理后台，开始写第一篇文章。'),
+    h('p', { class: 'muted' }, 'Mote 已经准备就绪。现在可以访问公开首页，或登录管理后台开始写第一篇文章。'),
     h('dl', { class: 'info-list compact' },
       h('div', { class: 'info-item' }, h('dt', {}, '版本'), h('dd', { class: 'mono' }, status.version || '—')),
       h('div', { class: 'info-item' }, h('dt', {}, '站点'), h('dd', {}, (status.site && status.site.name) || 'Mote'))),
     h('div', { class: 'setup-actions setup-complete-actions' },
-      h('a', { class: 'btn btn-primary btn-lg', href: loginPath() }, '进入管理后台')));
+      h('a', { class: 'btn btn-primary btn-lg', href: '/' }, '访问公开首页'),
+      h('a', { class: 'btn btn-ghost btn-lg', href: loginPath() }, '进入管理后台')));
   appRoot().replaceChildren(setupPageShell(card));
 }
 

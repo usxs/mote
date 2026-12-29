@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"path"
 	"path/filepath"
@@ -222,6 +223,14 @@ func (m *Manager) InstallZip(archive io.ReaderAt, size int64) (Theme, error) {
 // replaced, which lets the admin console offer manual updates without asking
 // operators to delete the active theme first.
 func (m *Manager) InstallZipUpdate(archive io.ReaderAt, size int64) (Theme, bool, error) {
+	return m.InstallZipExpecting(archive, size, "")
+}
+
+// InstallZipExpecting installs or atomically replaces a theme archive and,
+// when expectedID is non-empty, rejects packages declaring a different id
+// before anything is committed. Official-theme installs use this to pin the
+// downloaded archive to the official theme id.
+func (m *Manager) InstallZipExpecting(archive io.ReaderAt, size int64, expectedID string) (Theme, bool, error) {
 	root, staging, err := m.extractZip(archive, size)
 	if err != nil {
 		return Theme{}, false, err
@@ -230,6 +239,9 @@ func (m *Manager) InstallZipUpdate(archive io.ReaderAt, size int64) (Theme, bool
 	t, err := validateExtracted(root)
 	if err != nil {
 		return Theme{}, false, err
+	}
+	if expectedID != "" && t.ID != expectedID {
+		return Theme{}, false, fmt.Errorf("%w: 主题包 id 与预期主题 %s 不一致", ErrInvalidTheme, expectedID)
 	}
 	target := filepath.Join(m.dir, t.ID)
 	replaced := false
@@ -709,4 +721,198 @@ func safeRelativePath(raw string) (string, error) {
 
 func validID(id string) bool {
 	return idPattern.MatchString(id) && id != "." && id != ".."
+}
+
+// SeedThemes copies bundled theme directories from sources into destDir
+// without overwriting themes that are already installed. Only valid theme
+// directories with a parseable theme.json whose id matches the directory name
+// are copied. Hidden entries, symlinks and invalid paths are ignored; each
+// theme is staged in a temporary directory and atomically renamed into place.
+// Failures are logged and never stop the remaining themes or sources.
+func SeedThemes(destDir string, sources []string) []string {
+	destDir = strings.TrimSpace(destDir)
+	if destDir == "" {
+		return nil
+	}
+	if err := os.MkdirAll(destDir, 0o755); err != nil {
+		slog.Warn("seed bundled themes: create destination failed", "dir", destDir, "error", err)
+		return nil
+	}
+	installed := installedSeedIDs(destDir)
+	var copied []string
+	for _, sourceDir := range sources {
+		sourceDir = strings.TrimSpace(sourceDir)
+		if sourceDir == "" {
+			continue
+		}
+		info, err := os.Lstat(sourceDir)
+		if err != nil {
+			if !errors.Is(err, os.ErrNotExist) {
+				slog.Warn("seed bundled themes: read source failed", "source", sourceDir, "error", err)
+			}
+			continue
+		}
+		if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
+			continue
+		}
+		entries, err := os.ReadDir(sourceDir)
+		if err != nil {
+			slog.Warn("seed bundled themes: list source failed", "source", sourceDir, "error", err)
+			continue
+		}
+		for _, entry := range entries {
+			name := entry.Name()
+			if strings.HasPrefix(name, ".") || !validID(name) {
+				continue
+			}
+			if entry.Type()&os.ModeSymlink != 0 || !entry.IsDir() {
+				continue
+			}
+			src := filepath.Join(sourceDir, name)
+			srcInfo, err := os.Lstat(src)
+			if err != nil || srcInfo.Mode()&os.ModeSymlink != 0 || !srcInfo.IsDir() {
+				continue
+			}
+			t, err := readTheme(src)
+			if err != nil {
+				continue
+			}
+			if !validID(t.ID) || t.ID != name {
+				continue
+			}
+			if err := validateThemeFiles(src, t); err != nil {
+				continue
+			}
+			target := filepath.Join(destDir, name)
+			if _, err := os.Lstat(target); err == nil {
+				continue
+			}
+			if installed[t.ID] {
+				continue
+			}
+			if err := seedCopyTheme(src, target, destDir); err != nil {
+				if errors.Is(err, ErrExists) {
+					continue
+				}
+				slog.Warn("seed bundled themes: copy theme failed", "source", src, "theme", name, "error", err)
+				continue
+			}
+			installed[t.ID] = true
+			copied = append(copied, t.ID)
+			slog.Info("seeded bundled theme", "id", t.ID, "path", target)
+		}
+	}
+	return copied
+}
+
+func installedSeedIDs(destDir string) map[string]bool {
+	ids := map[string]bool{}
+	entries, err := os.ReadDir(destDir)
+	if err != nil {
+		return ids
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".") {
+			continue
+		}
+		if t, err := readTheme(filepath.Join(destDir, entry.Name())); err == nil && t.ID != "" {
+			ids[t.ID] = true
+		}
+	}
+	return ids
+}
+
+func seedCopyTheme(srcDir, target, destDir string) error {
+	if _, err := os.Lstat(target); err == nil {
+		return ErrExists
+	}
+	tmp, err := os.MkdirTemp(destDir, ".seed-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(tmp)
+	if err := copySeedTree(srcDir, tmp, new(int64), new(int)); err != nil {
+		return err
+	}
+	if err := os.Chmod(tmp, 0o755); err != nil {
+		return err
+	}
+	if _, err := os.Lstat(target); err == nil {
+		return ErrExists
+	}
+	return os.Rename(tmp, target)
+}
+
+func copySeedTree(src, dst string, total *int64, count *int) error {
+	entries, err := os.ReadDir(src)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		name := entry.Name()
+		if strings.HasPrefix(name, ".") {
+			continue
+		}
+		if name == "" || name == "." || name == ".." || strings.ContainsAny(name, "/\\\x00") {
+			return fmt.Errorf("%w: 非法路径 %s", ErrInvalidTheme, name)
+		}
+		*count++
+		if *count > maxThemeFiles {
+			return fmt.Errorf("%w: 文件数量异常", ErrInvalidTheme)
+		}
+		srcPath := filepath.Join(src, name)
+		dstPath := filepath.Join(dst, name)
+		info, err := os.Lstat(srcPath)
+		if err != nil {
+			return err
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("%w: 不允许符号链接", ErrInvalidTheme)
+		}
+		switch {
+		case info.IsDir():
+			if err := os.MkdirAll(dstPath, 0o755); err != nil {
+				return err
+			}
+			if err := copySeedTree(srcPath, dstPath, total, count); err != nil {
+				return err
+			}
+		case info.Mode().IsRegular():
+			if info.Size() > maxThemeFileSize {
+				return fmt.Errorf("%w: 单个文件超过 10MB", ErrInvalidTheme)
+			}
+			*total += info.Size()
+			if *total > maxThemeTotal {
+				return fmt.Errorf("%w: 解压后体积过大", ErrInvalidTheme)
+			}
+			perm := os.FileMode(0o644)
+			if info.Mode().Perm()&0o111 != 0 {
+				perm = 0o755
+			}
+			if err := copySeedFile(srcPath, dstPath, perm); err != nil {
+				return err
+			}
+		default:
+			return fmt.Errorf("%w: 不支持的文件类型 %s", ErrInvalidTheme, name)
+		}
+	}
+	return nil
+}
+
+func copySeedFile(src, dst string, perm os.FileMode) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, perm)
+	if err != nil {
+		return err
+	}
+	_, copyErr := io.Copy(out, io.LimitReader(in, maxThemeFileSize+1))
+	closeErr := out.Close()
+	if copyErr != nil {
+		return copyErr
+	}
+	return closeErr
 }
