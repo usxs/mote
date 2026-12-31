@@ -43,16 +43,16 @@ func TestDefaultNotificationTemplatesRenderStable(t *testing.T) {
 	cases := []struct {
 		lang, scene, subject, barkTitle, barkBody, barkGroup, htmlHash string
 	}{
-		{"en", SceneLinkApproved, `Link approved · Mote & "Friends" <Site>`, `Link approved · Camellia & "Co"`, `Camellia & "Co" is now listed on Mote & "Friends" <Site>.`, `Mote & "Friends" <Site>`, "fe2dfc746e98222350de43624c7ea0854ed4c408519c0170accc8c3128424f1f"},
-		{"en", SceneLinkRejected, `Link not approved · Mote & "Friends" <Site>`, `Link not approved · Camellia & "Co"`, `Camellia & "Co"'s link application was not approved: Not reachable & stable`, `Mote & "Friends" <Site>`, "15e161ba0a043576f7e4f5e4dace85cf6b1bf74ea811f12b284d648511344929"},
-		{"en", SceneCommentNew, `New comment: A "life" & own`, `New comment · Lin "L"`, "Thanks <3 & see you", `Mote & "Friends" <Site>`, "d80011c7338ad6b6f96d91e3d790830a63250bd9a29f3d6fefb5f76a2ea9885c"},
-		{"en", SceneCommentApproved, `Your comment is approved · A "life" & own`, `Comment approved · A "life" & own`, `Lin "L", your comment on “A "life" & own” has been approved.`, `Mote & "Friends" <Site>`, "6ca5d492869362afdb87f72acff9efcb6da7a49a8b1b29993892af514119a2e4"},
-		{"en", SceneCommentReply, `Someone replied to your comment · A "life" & own`, `New reply · A "life" & own`, "Thanks <3 & see you", `Mote & "Friends" <Site>`, "3d479d3f190c698de83d8820f88842e2875ef2c070d0f10ce40ad50629380779"},
-		{"zh-CN", SceneLinkApproved, `友链审核通过 · Mote & "Friends" <Site>`, `友链已通过 · Camellia & "Co"`, `Camellia & "Co" 已加入 Mote & "Friends" <Site> 的友链。`, `Mote & "Friends" <Site>`, "8b36a2b0804211fe1b959b584332a8aa05592d204f10623e7a9074ee1b79cacc"},
-		{"zh-CN", SceneLinkRejected, `友链审核未通过 · Mote & "Friends" <Site>`, `友链未通过 · Camellia & "Co"`, `Camellia & "Co" 的友链申请未通过：Not reachable & stable`, `Mote & "Friends" <Site>`, "6563e21514a960ef264628a3e7f5cfff2dc6174dcb587928fa416a8cd94230f0"},
-		{"zh-CN", SceneCommentNew, `新评论：A "life" & own`, `新评论 · Lin "L"`, "Thanks <3 & see you", `Mote & "Friends" <Site>`, "430ddb1f070a98c5b0d0ce3b4f03cad4f8062934a24e4253e99e5fa25fb3b7f8"},
-		{"zh-CN", SceneCommentApproved, `你的评论已通过审核 · A "life" & own`, `评论已通过 · A "life" & own`, `Lin "L"，你在《A "life" & own》下的评论已通过审核。`, `Mote & "Friends" <Site>`, "fa15163fb350999f2ccb74c9b5df056b4b73b21a6f81d4971316f3836d865713"},
-		{"zh-CN", SceneCommentReply, `有人回复了你的评论 · A "life" & own`, `收到回复 · A "life" & own`, "Thanks <3 & see you", `Mote & "Friends" <Site>`, "df2daae85ea08ce79ca506e1febd47dc43e391c81d577401b4588c1722252960"},
+		{"en", SceneLinkApproved, `Link approved · Mote & "Friends" <Site>`, `Link approved · Camellia & "Co"`, `Camellia & "Co" is now listed on Mote & "Friends" <Site>.`, `Mote & "Friends" <Site>`, "8cae743308079ce1d48c770f8fe581aa5198f767921e6961406e71cd2a75898f"},
+		{"en", SceneLinkRejected, `Link not approved · Mote & "Friends" <Site>`, `Link not approved · Camellia & "Co"`, `Camellia & "Co"'s link application was not approved: Not reachable & stable`, `Mote & "Friends" <Site>`, "bd29711a212f57db5fc55af399a26ad7b43b1867f313c72e55675514debe6a94"},
+		{"en", SceneCommentNew, `New comment: A "life" & own`, `New comment · Lin "L"`, "Thanks <3 & see you", `Mote & "Friends" <Site>`, "297cc589f3ed2c4c96c54a79503995b105fdc3037bcdbf0715e375f8050c82aa"},
+		{"en", SceneCommentApproved, `Your comment is approved · A "life" & own`, `Comment approved · A "life" & own`, `Lin "L", your comment on “A "life" & own” has been approved.`, `Mote & "Friends" <Site>`, "66fccd793947ae131f9efba84263c4ca1cbed1d77829652a6712efc9de13fd19"},
+		{"en", SceneCommentReply, `Someone replied to your comment · A "life" & own`, `New reply · A "life" & own`, "Thanks <3 & see you", `Mote & "Friends" <Site>`, "4d0a2d069deb858d26a43dcb2d7cd710bc22585e2e19627c39d72def23731724"},
+		{"zh-CN", SceneLinkApproved, `友链审核通过 · Mote & "Friends" <Site>`, `友链已通过 · Camellia & "Co"`, `Camellia & "Co" 已加入 Mote & "Friends" <Site> 的友链。`, `Mote & "Friends" <Site>`, "72a133be6fd90e46ff630f58e6db717da4d7f562121bf9025c40c098c8a1f22a"},
+		{"zh-CN", SceneLinkRejected, `友链审核未通过 · Mote & "Friends" <Site>`, `友链未通过 · Camellia & "Co"`, `Camellia & "Co" 的友链申请未通过：Not reachable & stable`, `Mote & "Friends" <Site>`, "5a060264a914376a1ffc0e9f0f7c62d15672fbe3eafeb8f42314c9cde859d4c7"},
+		{"zh-CN", SceneCommentNew, `新评论：A "life" & own`, `新评论 · Lin "L"`, "Thanks <3 & see you", `Mote & "Friends" <Site>`, "0c83d281da6acd7f4e51bb9f2b01b07a2d3da82caea28bb353293d56de0a14b7"},
+		{"zh-CN", SceneCommentApproved, `你的评论已通过审核 · A "life" & own`, `评论已通过 · A "life" & own`, `Lin "L"，你在《A "life" & own》下的评论已通过审核。`, `Mote & "Friends" <Site>`, "82cb744c33aad6e0db9d39b2dc9105698808ee3de310dd592eb83770699c7c7d"},
+		{"zh-CN", SceneCommentReply, `有人回复了你的评论 · A "life" & own`, `收到回复 · A "life" & own`, "Thanks <3 & see you", `Mote & "Friends" <Site>`, "3a45ee1c7362cbfada39a9cf28358347321c73fdb5af4f2e4500b98e4e93cc05"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.lang+"/"+tc.scene, func(t *testing.T) {

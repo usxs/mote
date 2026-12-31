@@ -4,9 +4,29 @@ All notable changes to Mote are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project aims
 to use [Semantic Versioning](https://semver.org/).
 
-The latest release is **v1.1.2**. An English mirror is maintained in
+The latest release is **v1.1.3**. An English mirror is maintained in
 [CHANGELOG.en.md](CHANGELOG.en.md); both files are used to build bilingual
 GitHub Release notes.
+
+## [1.1.3] - 2026-12-31
+
+### Changed
+
+- 后台管理与官网完成一轮 UI 与交互刷新：采用更克制的 Apple 风格浅色 / 深色配色、扁平表面层次与更清晰的视觉反馈，统一按钮、卡片、弹窗、导航与表单控件样式；配套官方主题 Mote Folio 1.0.6 同步更新视觉与动效。
+- 圆角升级为连续曲率（`corner-shape: squircle`），覆盖卡片、按钮、输入框、品牌标记、图标容器与表格裁剪，并在不支持该属性的浏览器中保持普通圆角降级。
+- 动效整体收敛：缩短页面与控件过渡时长、减小位移，新增并完善 `prefers-reduced-motion` 支持；仪表盘卡片提示红点更醒目，表格卡片四角与内部裁剪同心对齐。
+- 字体回退补齐：后台、官网与主题统一使用内置字体栈回退，避免字体缺失时版式跳动；静态资源查询串提升到 `1.1.3`，OpenAPI 版本更新到 `1.1.3`。
+
+### Fixed
+
+- 修复后台表格卡片四角与内部裁剪曲率不一致造成的双边错位；修复部分控件在深色模式下的对比度与边框层次。
+- 修复仪表盘统计图标尺寸与圆角不协调、提示红点不清晰的问题。
+
+### 升级说明
+
+1. 从 1.1.x 升级无需数据库迁移，公开路由与 API 保持兼容。
+2. 本次为视觉与交互刷新，静态资源查询串已提升到 `1.1.3`，升级后刷新浏览器缓存即可看到新界面。
+3. 完整包、Docker 镜像与安装脚本继续预置与本次发布配套的官方主题 Mote Folio 1.0.6；已有主题不会被覆盖，可在后台「系统 → 主题管理」中更新。
 
 ## [1.1.2] - 2026-12-29
 

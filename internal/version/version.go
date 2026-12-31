@@ -9,7 +9,7 @@ import (
 
 // These values are overridden at build time with -ldflags.
 var (
-	Version   = "1.1.2"
+	Version   = "1.1.3"
 	Commit    = "none"
 	BuildDate = "unknown"
 	// ThemeVersion is the official theme release tag paired with this build

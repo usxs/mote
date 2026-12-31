@@ -4,7 +4,27 @@ All notable changes to Mote are documented here. This file mirrors
 [CHANGELOG.md](CHANGELOG.md); release notes are generated from both files so
 every GitHub Release is bilingual.
 
-The latest release is **v1.1.2**.
+The latest release is **v1.1.3**.
+
+## [1.1.3] - 2026-12-31
+
+### Changed
+
+- Refreshed the admin UI and public website: a calmer Apple-inspired light/dark palette, flatter surface hierarchy and clearer visual feedback, with unified styling for buttons, cards, modals, navigation and form controls. The paired official theme Mote Folio 1.0.6 brings the same visual and motion update.
+- Upgraded corners to continuous curvature (`corner-shape: squircle`) across cards, buttons, inputs, brand marks, icon containers and table clipping, with a normal rounded fallback in browsers that do not support it.
+- Toned down motion throughout: shorter page and control transition durations, smaller travel, and improved `prefers-reduced-motion` support. Dashboard alert dots are clearer, and table card corners align concentrically with inner clipping.
+- Completed font fallback stacks across the admin, website and theme to prevent layout shifts when fonts are missing. Bumped static asset queries to `1.1.3` and the OpenAPI version to `1.1.3`.
+
+### Fixed
+
+- Fixed mismatched curvature between table card corners and inner clipping in the admin; fixed dark-mode contrast and border hierarchy on several controls.
+- Fixed mismatched dashboard stat icon sizing and corners, and unclear alert dots.
+
+### Upgrade Notes
+
+1. Upgrading from 1.1.x needs no database migration; public routes and APIs remain compatible.
+2. This is a visual and interaction refresh. Static asset queries are bumped to `1.1.3`, so refresh the browser cache after upgrading.
+3. Complete bundles, Docker images and the install script still ship the paired official theme Mote Folio 1.0.6 without overwriting existing themes; update it from Admin → System → Themes.
 
 ## [1.1.2] - 2026-12-29
 

@@ -6,8 +6,8 @@ import {
   textInput, formatDateTime, formatNumber, statusBadge, statusLabel, setButtonBusy, flashButtonSuccess,
   tsToLocalInput, localInputToTs, errorBox, isHttpUrl, labelTable, truncate,
   motionBehavior,
-} from './core.js?v=1.1.2';
-import { openMediaLightbox } from './system.js?v=1.1.2';
+} from './core.js?v=1.1.3';
+import { openMediaLightbox } from './system.js?v=1.1.3';
 
 /* ------------------------------------------------------------------ */
 /* Local helpers                                                       */
