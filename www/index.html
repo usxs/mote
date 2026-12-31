@@ -32,6 +32,12 @@
       document.documentElement.setAttribute('data-theme', theme);
       var meta = document.querySelector('meta[name="theme-color"]');
       if (meta) meta.setAttribute('content', theme === 'dark' ? '#131310' : '#f6f1e7');
+      if ('IntersectionObserver' in window && !(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)) {
+        document.documentElement.classList.add('has-reveal');
+        window.setTimeout(function () {
+          if (!window.__moteRevealReady) document.documentElement.classList.remove('has-reveal');
+        }, 2000);
+      }
     })();
   </script>
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
@@ -42,8 +48,8 @@
   <link rel="preload" as="font" href="assets/mote/fonts/files/SmileySans-Oblique.ttf.woff2" type="font/woff2" crossorigin>
   <link rel="preconnect" href="https://api.github.com" crossorigin>
   <link rel="stylesheet" href="assets/mote/fonts/fonts.css?v=1.1.2">
-  <link rel="stylesheet" href="assets/site.css?v=7">
-  <script src="assets/site.js?v=3" defer></script>
+  <link rel="stylesheet" href="assets/site.css?v=8">
+  <script src="assets/site.js?v=4" defer></script>
   <script type="application/ld+json">
     {
       "@context": "https://schema.org",
@@ -160,7 +166,7 @@
 
     <section class="section" id="release">
       <div class="wrap">
-        <header class="section-head">
+        <header class="section-head" data-reveal>
           <div>
             <p class="kicker">01 / Release 1.1.2</p>
             <h2>把主题分发，<br>收成<em>一条线。</em></h2>
@@ -169,7 +175,7 @@
         </header>
 
         <div class="release-grid">
-          <article class="release-card">
+          <article class="release-card" data-reveal>
             <div class="card-top"><span class="num">01</span><span class="pill">主题分发</span></div>
             <h3>官方主题，随版本同行</h3>
             <p>每次发布只解析一次 Mote Folio 稳定版本：完整包、Docker 镜像、Linux 安装脚本与离线包使用同一版本和校验和。首次启动把随附主题自动播种到可写主题目录，绝不覆盖已有主题；后台只在对应主题卡片提示新版本，由你确认后更新。裸二进制可用 <code>mote theme install</code> 安装与当前构建配套的官方主题。</p>
@@ -180,7 +186,7 @@
             </div>
           </article>
 
-          <article class="release-card">
+          <article class="release-card" data-reveal>
             <div class="card-top"><span class="num">02</span><span class="pill">1.1 底座</span></div>
             <h3>分层后端与主题目录</h3>
             <p><code>internal/server</code> 拆为 <code>httpx</code>、<code>sitecfg</code> 和 18 个服务子包；<code>internal/store</code> 保留模型、自动备份、搜索同步与生命周期。主题独立于程序，初始化向导与后台支持一键安装、上传 zip、热切换与在线更新。</p>
@@ -192,7 +198,7 @@
           </article>
         </div>
 
-        <div class="perf-panel">
+        <div class="perf-panel" data-reveal>
           <div>
             <div class="perf-big">65×<small>列表首页 p50 · 1914.98 ms → 29.50 ms</small></div>
             <h3>列表首页降到 29.50 ms</h3>
@@ -210,7 +216,7 @@
 
     <section class="section" id="gallery">
       <div class="wrap">
-        <header class="section-head">
+        <header class="section-head" data-reveal>
           <div>
             <p class="kicker">02 / Theme &amp; Surface</p>
             <h2>一套主题，<br>覆盖整个<em>站点。</em></h2>
@@ -219,37 +225,37 @@
         </header>
 
         <div class="gallery">
-          <figure class="shot span-7">
+          <figure data-reveal class="shot span-7">
             <div class="shot-frame"><img src="assets/img/home.webp" width="1440" height="900" alt="Mote Folio 首页文章列表，暖纸底色与衬线标题。" loading="lazy" decoding="async"></div>
             <figcaption><strong>首页 · 列表</strong><span>Mote Folio</span></figcaption>
           </figure>
-          <figure class="shot span-5">
+          <figure data-reveal class="shot span-5">
             <div class="shot-frame"><img src="assets/img/home-hero.webp" width="1440" height="900" alt="Mote Folio 首页 Hero 模式，大标题与个人简介。" loading="lazy" decoding="async"></div>
             <figcaption><strong>首页 · Hero 模式</strong><span>主题能力开关</span></figcaption>
           </figure>
-          <figure class="shot span-6">
+          <figure data-reveal class="shot span-6">
             <div class="shot-frame"><img src="assets/img/post.webp" width="1440" height="900" alt="文章详情页，Markdown 服务端渲染、目录与代码排版。" loading="lazy" decoding="async"></div>
             <figcaption><strong>文章页</strong><span>Markdown 服务端渲染</span></figcaption>
           </figure>
           <div class="phone-pair">
-            <figure class="shot">
+            <figure data-reveal class="shot">
               <div class="shot-frame"><img src="assets/img/mobile-home-hero.webp" width="780" height="1688" alt="手机端首页 Hero。" loading="lazy" decoding="async"></div>
               <figcaption><strong>移动端 · 首页</strong><span>390 × 844</span></figcaption>
             </figure>
-            <figure class="shot">
+            <figure data-reveal class="shot">
               <div class="shot-frame"><img src="assets/img/mobile-post.webp" width="780" height="1688" alt="手机端文章阅读页。" loading="lazy" decoding="async"></div>
               <figcaption><strong>移动端 · 文章</strong><span>390 × 844</span></figcaption>
             </figure>
           </div>
-          <figure class="shot">
+          <figure data-reveal class="shot">
             <div class="shot-frame"><img src="assets/img/moments.webp" width="1440" height="900" alt="瞬间页，短内容时间线。" loading="lazy" decoding="async"></div>
             <figcaption><strong>瞬间</strong><span>短内容时间线</span></figcaption>
           </figure>
-          <figure class="shot">
+          <figure data-reveal class="shot">
             <div class="shot-frame"><img src="assets/img/nav.webp" width="1440" height="900" alt="导航页，分组站点链接。" loading="lazy" decoding="async"></div>
             <figcaption><strong>导航</strong><span>分组站点链接</span></figcaption>
           </figure>
-          <figure class="shot">
+          <figure data-reveal class="shot">
             <div class="shot-frame"><img src="assets/img/links.webp" width="1440" height="900" alt="友链页，朋友站点与申请入口。" loading="lazy" decoding="async"></div>
             <figcaption><strong>友链</strong><span>朋友与申请入口</span></figcaption>
           </figure>
@@ -260,7 +266,7 @@
 
     <section class="section" id="themes">
       <div class="wrap">
-        <header class="section-head">
+        <header class="section-head" data-reveal>
           <div>
             <p class="kicker">03 / Themes</p>
             <h2>主题是目录，<em>不是补丁。</em></h2>
@@ -269,7 +275,7 @@
         </header>
 
         <div class="themes-grid">
-          <pre class="tree" tabindex="0" aria-label="Mote Folio 主题目录结构"><span class="tree-root">themes/</span>
+          <pre class="tree" data-reveal tabindex="0" aria-label="Mote Folio 主题目录结构"><span class="tree-root">themes/</span>
 └─ <span class="tree-branch">folio/</span>
    ├─ <span class="tree-em">theme.json</span>      <span class="tree-file"># 设置项与更新源</span>
    ├─ <span class="tree-em">index.html</span>      <span class="tree-file"># 首页</span>
@@ -278,13 +284,13 @@
    ├─ <span class="tree-em">nav.html</span>        <span class="tree-file"># 导航</span>
    ├─ <span class="tree-em">links.html</span>      <span class="tree-file"># 友链</span>
    └─ <span class="tree-em">assets/</span>         <span class="tree-file"># 样式、脚本与字体</span></pre>
-          <figure class="shot themes-shot">
+          <figure data-reveal class="shot themes-shot">
             <div class="shot-frame"><img src="assets/img/admin-themes.webp" width="1440" height="900" alt="后台主题管理页，显示当前激活的 Mote Folio、在线更新与删除保护。" loading="lazy" decoding="async"></div>
             <figcaption><strong>后台 · 主题管理</strong><span>激活、更新与删除保护</span></figcaption>
           </figure>
         </div>
 
-        <ul class="feature-list" role="list">
+        <ul class="feature-list" role="list" data-reveal>
           <li><span class="num">01</span><strong>独立目录</strong><span>查找顺序：<code>MOTE_THEMES_DIR</code>、可写程序同级 <code>themes/</code>、数据目录 <code>themes/</code>；启动时可从 <code>MOTE_THEMES_SEED_DIR</code>、<code>themes-seed/</code> 或同级 <code>themes/</code> 播种。</span></li>
           <li><span class="num">02</span><strong>安装与更新</strong><span>向导与后台可一键安装随版本固定的官方主题或上传 zip；完整包、镜像与安装脚本首次启动自动播种且不覆盖已有主题；新版本只在对应主题卡片提示，确认后按 <code>theme.json</code> 更新并保留主题设置。</span></li>
           <li><span class="num">03</span><strong>缺少主题时</strong><span>公开页返回 503，按站点语言提示到后台「系统 → 主题管理」安装官方主题或上传主题包；跳过向导主题步骤后可继续在后台安装，后台始终可登录与管理。</span></li>
@@ -295,7 +301,7 @@
 
     <section class="section" id="admin">
       <div class="wrap">
-        <header class="section-head">
+        <header class="section-head" data-reveal>
           <div>
             <p class="kicker">04 / Admin</p>
             <h2>写作与运营，<br>都在<em>一个后台。</em></h2>
@@ -303,7 +309,7 @@
           <p class="section-lead">原生 HTML、CSS 与 JavaScript，不需要前端构建。文章、页面、瞬间、媒体、评论、订阅与系统设置集中管理，模块可按需启停。</p>
         </header>
 
-        <div class="admin-tabs" data-tabs>
+        <div class="admin-tabs" data-tabs data-reveal>
           <div role="tablist" aria-label="后台界面">
             <button class="tab" type="button" role="tab" id="tab-admin-dashboard" aria-controls="panel-admin-dashboard" aria-selected="true" tabindex="0">仪表盘</button>
             <button class="tab" type="button" role="tab" id="tab-admin-editor" aria-controls="panel-admin-editor" aria-selected="false" tabindex="-1">Markdown 编辑器</button>
@@ -355,7 +361,7 @@
 
     <section class="section" id="security">
       <div class="wrap">
-        <header class="section-head">
+        <header class="section-head" data-reveal>
           <div>
             <p class="kicker">05 / Security &amp; Upgrade</p>
             <h2>安全边界，<br>落在<em>代码与测试里。</em></h2>
@@ -364,7 +370,7 @@
         </header>
 
         <div class="security-grid">
-          <article class="sec-card">
+          <article class="sec-card" data-reveal>
             <h3>账户与会话<span>身份</span></h3>
             <ul>
               <li><span><strong>MFA 单次有效：</strong>挑战、恢复码与 TOTP 不能并发或重放，敏感 TOTP 操作加入限流。</span></li>
@@ -372,7 +378,7 @@
               <li><span><strong>会话与入口：</strong>会话 Cookie 路径收窄，API Key 回退收紧，Passkey 与挑战流程补齐校验。</span></li>
             </ul>
           </article>
-          <article class="sec-card">
+          <article class="sec-card" data-reveal>
             <h3>出站与集成<span>SSRF / 凭据</span></h3>
             <ul>
               <li><span><strong>统一出站守卫：</strong><code>internal/safehttp</code> 阻断云元数据与链路本地地址，并在每次重定向时重新校验。</span></li>
@@ -380,7 +386,7 @@
               <li><span><strong>统一客户端：</strong>探测、监控、统计代理、Webhook、IndexNow、Favicon 与通知都走受控客户端。</span></li>
             </ul>
           </article>
-          <article class="sec-card">
+          <article class="sec-card" data-reveal>
             <h3>内容与订阅<span>数据与并发</span></h3>
             <ul>
               <li><span><strong>加密文章：</strong>不再出现在 RSS、IndexNow 或摘要中。</span></li>
@@ -388,7 +394,7 @@
               <li><span><strong>Newsletter：</strong>校验退订令牌，并发发送去重，退订后停止投递，通知模板净化敏感字段。</span></li>
             </ul>
           </article>
-          <article class="sec-card">
+          <article class="sec-card" data-reveal>
             <h3>文件与媒体<span>上传 / 导入导出</span></h3>
             <ul>
               <li><span><strong>校验真实类型：</strong>媒体上传按 MIME 校验，AVIF 检查文件头，响应带 <code>X-Content-Type-Options: nosniff</code>。</span></li>
@@ -398,7 +404,7 @@
           </article>
         </div>
 
-        <div class="upgrade-card">
+        <div class="upgrade-card" data-reveal>
           <div>
             <p class="kicker">升级前</p>
             <h3>从 1.1.x 升级到 1.1.2</h3>
@@ -416,7 +422,7 @@
 
     <section class="section" id="deploy">
       <div class="wrap">
-        <header class="section-head">
+        <header class="section-head" data-reveal>
           <div>
             <p class="kicker">06 / Deploy</p>
             <h2>选一种方式，<br><em>把 Mote 跑起来。</em></h2>
@@ -424,7 +430,7 @@
           <p class="section-lead">容器、Linux 一键安装或平台完整包（二进制 + 同期官方主题）。首次启动访问 <code>/setup</code>，按向导填写站点、数据库、管理员与主题信息（完整包、镜像和安装脚本已随附官方主题并自动播种，向导会自动跳过；裸二进制没有主题时可一键安装与当前构建配套的官方主题或上传主题包，也可暂跳过并在后台主题管理继续安装）。</p>
         </header>
 
-        <div class="deploy-tabs" data-tabs>
+        <div class="deploy-tabs" data-tabs data-reveal>
           <div role="tablist" aria-label="部署方式">
             <button class="tab" type="button" role="tab" id="tab-deploy-docker" aria-controls="panel-deploy-docker" aria-selected="true" tabindex="0">Docker</button>
             <button class="tab" type="button" role="tab" id="tab-deploy-linux" aria-controls="panel-deploy-linux" aria-selected="false" tabindex="-1">Linux 一键安装</button>
@@ -499,7 +505,7 @@ cd mote-&lt;version&gt;-linux-amd64-bundle
           </div>
         </div>
 
-        <div class="help-grid">
+        <div class="help-grid" data-reveal>
           <div class="help-item"><h3>部署与升级</h3><p>反向代理、HTTPS、可信代理、备份与恢复。</p><div class="help-links"><a href="docs/deployment/">部署指南</a></div></div>
           <div class="help-item"><h3>配置与主题</h3><p>环境变量、站点设置、模板占位符与主题开发。</p><div class="help-links"><a href="docs/configuration/">配置说明</a><a href="docs/theme-development/">主题开发</a></div></div>
           <div class="help-item"><h3>遇到问题时</h3><p>初始化、主题 503、升级迁移与常见报错。</p><div class="help-links"><a href="docs/faq/">常见问题</a><a href="docs/api/">API 文档</a></div></div>
@@ -509,7 +515,7 @@ cd mote-&lt;version&gt;-linux-amd64-bundle
 
     <section class="section" id="app">
       <div class="wrap">
-        <div class="app-band">
+        <div class="app-band" data-reveal>
           <div class="app-copy">
             <p class="kicker">07 / 管理端 App · 0.3.7 Beta</p>
             <h2>离开电脑，也能发布。</h2>
@@ -531,7 +537,7 @@ cd mote-&lt;version&gt;-linux-amd64-bundle
 
     <section class="section" id="repo">
       <div class="wrap">
-        <div class="repo-card">
+        <div class="repo-card" data-reveal>
           <div>
             <h2>源代码、更新日志与发布记录。</h2>
             <p>Mote 以 MITNC-1.0 许可开源。Release 提供跨平台完整包、裸二进制、官方主题包与镜像说明。</p>
@@ -551,7 +557,7 @@ cd mote-&lt;version&gt;-linux-amd64-bundle
     </section>
 
     <section class="cta">
-      <div class="wrap cta-grid">
+      <div class="wrap cta-grid" data-reveal>
         <h2>把内容放回<em>自己的服务器。</em></h2>
         <div>
           <p>一个二进制、一个主题目录、一个初始化向导。Mote 不替你决定界面，也不接管数据。</p>

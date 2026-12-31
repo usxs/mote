@@ -7,7 +7,7 @@ import {
   formatBytes, formatRelative, statusBadge, statusLabel, copyText, isHttpUrl, isHttpOrigin,
   safeHref, setButtonBusy, flashButtonSuccess, textInput, truncate,
   passkeySupported, passkeyErrorMessage, createPasskey, credentialToJSON, labelTable,
-  identifyDevice, deviceGlyph, collapsibleList,
+  identifyDevice, deviceGlyph, collapsibleList, motionBehavior, prefersReducedMotion,
 } from './core.js?v=1.1.2';
 import { autoBackupPanel } from './auto_backup.js?v=1.1.2';
 import { createRedirectsPanel } from './redirects.js?v=1.1.2';
@@ -266,22 +266,38 @@ function mediaLimitBytes() {
 
 let mediaLightbox = null;
 
-function closeMediaLightbox() {
+function closeMediaLightbox(options = {}) {
   if (!mediaLightbox) return;
   const current = mediaLightbox;
+  const immediate = Boolean(options && options.immediate) || prefersReducedMotion();
   mediaLightbox = null;
-  current.overlay.remove();
-  document.body.classList.remove('lightbox-open');
   document.removeEventListener('keydown', current.onKeyDown, true);
   window.removeEventListener('hashchange', current.onHashChange);
   if (current.previous && typeof current.previous.focus === 'function') {
     try { current.previous.focus({ preventScroll: true }); } catch { /* ignore */ }
   }
+  const cleanup = () => {
+    current.overlay.remove();
+    if (!mediaLightbox) document.body.classList.remove('lightbox-open');
+  };
+  if (immediate) {
+    cleanup();
+    return;
+  }
+  current.overlay.classList.add('is-closing');
+  let done = false;
+  const finish = () => {
+    if (done) return;
+    done = true;
+    cleanup();
+  };
+  current.overlay.addEventListener('animationend', finish, { once: true });
+  window.setTimeout(finish, 220);
 }
 
 export function openMediaLightbox(items, index = 0) {
   if (!Array.isArray(items) || !items.length) return;
-  closeMediaLightbox();
+  closeMediaLightbox({ immediate: true });
 
   const total = items.length;
   let current = Math.max(0, Math.min(index, total - 1));
@@ -2029,7 +2045,7 @@ export async function settingsPage({ ctx, query }) {
   function setFormError(el, message) {
     el.textContent = message || '';
     el.hidden = !message;
-    if (message) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    if (message) el.scrollIntoView({ behavior: motionBehavior(), block: 'center' });
   }
 
   function validateSite() {
@@ -2512,7 +2528,7 @@ export async function settingsPage({ ctx, query }) {
   function showNotifyError(message) {
     notifyError.textContent = message || '';
     notifyError.hidden = !message;
-    if (message) notifyError.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    if (message) notifyError.scrollIntoView({ behavior: motionBehavior(), block: 'center' });
   }
 
   notifyForm.addEventListener('submit', async (event) => {
@@ -2695,7 +2711,7 @@ export async function settingsPage({ ctx, query }) {
   function showTemplateError(message) {
     templateError.textContent = message || '';
     templateError.hidden = !message;
-    if (message) templateError.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    if (message) templateError.scrollIntoView({ behavior: motionBehavior(), block: 'nearest' });
   }
 
   [templateSubject, templateHTML, templateBarkTitle, templateBarkBody, templateBarkGroup, templateBarkIcon, templateBarkSound]
@@ -3808,7 +3824,7 @@ export async function settingsPage({ ctx, query }) {
     }
     const activeButton = tabButtons[index];
     if (activeButton && tabBar.scrollWidth > tabBar.clientWidth) {
-      activeButton.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' });
+      activeButton.scrollIntoView({ block: 'nearest', inline: 'center', behavior: motionBehavior() });
     }
   }
   tabItems.forEach((item, i) => {

@@ -78,6 +78,43 @@
     });
   });
 
+  /* Scroll reveal -------------------------------------------------------- */
+  var revealItems = all('[data-reveal]');
+  var reduceQuery = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+
+  function revealAll() {
+    revealItems.forEach(function (el) { el.classList.add('is-revealed'); });
+    root.classList.remove('has-reveal');
+  }
+
+  window.__moteRevealReady = true;
+
+  if (!revealItems.length) {
+    root.classList.remove('has-reveal');
+  } else if (typeof IntersectionObserver === 'undefined' || (reduceQuery && reduceQuery.matches)) {
+    revealAll();
+  } else {
+    var revealObserver = new IntersectionObserver(function (entries) {
+      entries.forEach(function (entry) {
+        if (!entry.isIntersecting) return;
+        entry.target.classList.add('is-revealed');
+        revealObserver.unobserve(entry.target);
+      });
+    }, { rootMargin: '0px 0px -8% 0px', threshold: 0.08 });
+
+    revealItems.forEach(function (el) { revealObserver.observe(el); });
+
+    if (reduceQuery) {
+      var onReduceChange = function (event) {
+        if (!event.matches) return;
+        revealObserver.disconnect();
+        revealAll();
+      };
+      if (reduceQuery.addEventListener) reduceQuery.addEventListener('change', onReduceChange);
+      else if (reduceQuery.addListener) reduceQuery.addListener(onReduceChange);
+    }
+  }
+
   /* Tabs ----------------------------------------------------------------- */
   var adminDesktop = window.matchMedia ? window.matchMedia('(min-width: 901px)') : null;
 

@@ -4,7 +4,7 @@ import {
   api, state, h, svgIcon, button, linkButton, field, setFieldError, checkboxField,
   toast, confirmDialog, formModal, openModal, emptyState, errorState, loadingState,
   formatDateTime, formatDate, formatNumber, formatRelative, statusBadge, statusLabel,
-  isHttpUrl, setButtonBusy, textInput, truncate,
+  isHttpUrl, setButtonBusy, textInput, truncate, motionBehavior,
 } from './core.js?v=1.1.2';
 import { themeSettingsPage } from './system.js?v=1.1.2';
 
@@ -962,7 +962,7 @@ export async function themesPage({ ctx }) {
         retryAction = retry || null;
         actionRetryBtn.hidden = !retryAction;
         actionError.hidden = false;
-        actionError.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        actionError.scrollIntoView({ behavior: motionBehavior(), block: 'center' });
       }
       actionRetryBtn.addEventListener('click', () => {
         const fn = retryAction;

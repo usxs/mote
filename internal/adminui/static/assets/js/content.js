@@ -5,6 +5,7 @@ import {
   toast, confirmDialog, formModal, openModal, emptyState, errorState, loadingState, pagination, formatDate,
   textInput, formatDateTime, formatNumber, statusBadge, statusLabel, setButtonBusy, flashButtonSuccess,
   tsToLocalInput, localInputToTs, errorBox, isHttpUrl, labelTable, truncate,
+  motionBehavior,
 } from './core.js?v=1.1.2';
 import { openMediaLightbox } from './system.js?v=1.1.2';
 
@@ -1402,7 +1403,7 @@ export async function postEditorPage({ params, ctx }) {
       } else {
         pageError.textContent = message;
         pageError.hidden = false;
-        pageError.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        pageError.scrollIntoView({ block: 'nearest', behavior: motionBehavior() });
         toast(message, 'error');
       }
     } finally {
@@ -1964,7 +1965,7 @@ function openMomentComments(moment, ctx) {
               replyTo = comment;
               replyHint.textContent = `正在回复 ${comment.name || '访客'}：${truncate(comment.content || '', 40)}`;
               replyInput.focus();
-              replyInput.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+              replyInput.scrollIntoView({ block: 'nearest', behavior: motionBehavior() });
             },
           }));
         return h('div', { class: `admin-comment-item${comment.parent_id ? ' is-child' : ''}` },

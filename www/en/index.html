@@ -32,6 +32,12 @@
       document.documentElement.setAttribute('data-theme', theme);
       var meta = document.querySelector('meta[name="theme-color"]');
       if (meta) meta.setAttribute('content', theme === 'dark' ? '#131310' : '#f6f1e7');
+      if ('IntersectionObserver' in window && !(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)) {
+        document.documentElement.classList.add('has-reveal');
+        window.setTimeout(function () {
+          if (!window.__moteRevealReady) document.documentElement.classList.remove('has-reveal');
+        }, 2000);
+      }
     })();
   </script>
   <link rel="icon" href="../favicon.svg" type="image/svg+xml">
@@ -42,8 +48,8 @@
   <link rel="preload" as="font" href="../assets/mote/fonts/files/SmileySans-Oblique.ttf.woff2" type="font/woff2" crossorigin>
   <link rel="preconnect" href="https://api.github.com" crossorigin>
   <link rel="stylesheet" href="../assets/mote/fonts/fonts.css?v=1.1.2">
-  <link rel="stylesheet" href="../assets/site.css?v=7">
-  <script src="../assets/site.js?v=3" defer></script>
+  <link rel="stylesheet" href="../assets/site.css?v=8">
+  <script src="../assets/site.js?v=4" defer></script>
   <script type="application/ld+json">
     {
       "@context": "https://schema.org",
@@ -160,7 +166,7 @@
 
     <section class="section" id="release">
       <div class="wrap">
-        <header class="section-head">
+        <header class="section-head" data-reveal>
           <div>
             <p class="kicker">01 / Release 1.1.2</p>
             <h2>Theme distribution,<br>on <em>one line.</em></h2>
@@ -169,7 +175,7 @@
         </header>
 
         <div class="release-grid">
-          <article class="release-card">
+          <article class="release-card" data-reveal>
             <div class="card-top"><span class="num">01</span><span class="pill">Theme delivery</span></div>
             <h3>The official theme ships in step</h3>
             <p>Each release resolves one stable Mote Folio version: complete bundles, Docker images, the Linux installer and offline packages share the same version and checksum. On first start the shipped theme is seeded into the writable theme directory without overwriting existing themes; a newer version is flagged only on that theme's card and updates only after you confirm. Standalone binaries can run <code>mote theme install</code> to install the official theme paired with the build.</p>
@@ -180,7 +186,7 @@
             </div>
           </article>
 
-          <article class="release-card">
+          <article class="release-card" data-reveal>
             <div class="card-top"><span class="num">02</span><span class="pill">1.1 foundation</span></div>
             <h3>Layered backend and theme directory</h3>
             <p><code>internal/server</code> is split into <code>httpx</code>, <code>sitecfg</code> and 18 service packages; <code>internal/store</code> keeps models, auto backup, search sync and lifecycle. Themes live outside the binary, and setup and admin support one-click install, zip upload, hot-swap and online updates.</p>
@@ -192,7 +198,7 @@
           </article>
         </div>
 
-        <div class="perf-panel">
+        <div class="perf-panel" data-reveal>
           <div>
             <div class="perf-big">65×<small>Post-list home p50 · 1914.98 ms → 29.50 ms</small></div>
             <h3>Post-list home down to 29.50 ms</h3>
@@ -210,7 +216,7 @@
 
     <section class="section" id="gallery">
       <div class="wrap">
-        <header class="section-head">
+        <header class="section-head" data-reveal>
           <div>
             <p class="kicker">02 / Theme &amp; Surface</p>
             <h2>One theme for<br>the <em>whole site.</em></h2>
@@ -219,37 +225,37 @@
         </header>
 
         <div class="gallery">
-          <figure class="shot span-7">
+          <figure data-reveal class="shot span-7">
             <div class="shot-frame"><img src="../assets/img/home.webp" width="1440" height="900" alt="Mote Folio home with post list, warm paper background and serif headings." loading="lazy" decoding="async"></div>
             <figcaption><strong>Home · list</strong><span>Mote Folio</span></figcaption>
           </figure>
-          <figure class="shot span-5">
+          <figure data-reveal class="shot span-5">
             <div class="shot-frame"><img src="../assets/img/home-hero.webp" width="1440" height="900" alt="Mote Folio home in hero mode, with a large heading and short bio." loading="lazy" decoding="async"></div>
             <figcaption><strong>Home · hero mode</strong><span>Theme capability toggle</span></figcaption>
           </figure>
-          <figure class="shot span-6">
+          <figure data-reveal class="shot span-6">
             <div class="shot-frame"><img src="../assets/img/post.webp" width="1440" height="900" alt="Post page with server-rendered Markdown, table of contents and code blocks." loading="lazy" decoding="async"></div>
             <figcaption><strong>Post page</strong><span>Server-rendered Markdown</span></figcaption>
           </figure>
           <div class="phone-pair">
-            <figure class="shot">
+            <figure data-reveal class="shot">
               <div class="shot-frame"><img src="../assets/img/mobile-home-hero.webp" width="780" height="1688" alt="Mobile home in hero mode." loading="lazy" decoding="async"></div>
               <figcaption><strong>Mobile · home</strong><span>390 × 844</span></figcaption>
             </figure>
-            <figure class="shot">
+            <figure data-reveal class="shot">
               <div class="shot-frame"><img src="../assets/img/mobile-post.webp" width="780" height="1688" alt="Mobile post reading view." loading="lazy" decoding="async"></div>
               <figcaption><strong>Mobile · post</strong><span>390 × 844</span></figcaption>
             </figure>
           </div>
-          <figure class="shot">
+          <figure data-reveal class="shot">
             <div class="shot-frame"><img src="../assets/img/moments.webp" width="1440" height="900" alt="Moments page with a short-form timeline." loading="lazy" decoding="async"></div>
             <figcaption><strong>Moments</strong><span>Short-form timeline</span></figcaption>
           </figure>
-          <figure class="shot">
+          <figure data-reveal class="shot">
             <div class="shot-frame"><img src="../assets/img/nav.webp" width="1440" height="900" alt="Navigation page with grouped site links." loading="lazy" decoding="async"></div>
             <figcaption><strong>Navigation</strong><span>Grouped site links</span></figcaption>
           </figure>
-          <figure class="shot">
+          <figure data-reveal class="shot">
             <div class="shot-frame"><img src="../assets/img/links.webp" width="1440" height="900" alt="Links page with friend sites and an application entry." loading="lazy" decoding="async"></div>
             <figcaption><strong>Links</strong><span>Friends and applications</span></figcaption>
           </figure>
@@ -260,7 +266,7 @@
 
     <section class="section" id="themes">
       <div class="wrap">
-        <header class="section-head">
+        <header class="section-head" data-reveal>
           <div>
             <p class="kicker">03 / Themes</p>
             <h2>A theme is a directory, <em>not a patch.</em></h2>
@@ -269,7 +275,7 @@
         </header>
 
         <div class="themes-grid">
-          <pre class="tree" tabindex="0" aria-label="Mote Folio theme directory structure"><span class="tree-root">themes/</span>
+          <pre class="tree" data-reveal tabindex="0" aria-label="Mote Folio theme directory structure"><span class="tree-root">themes/</span>
 └─ <span class="tree-branch">folio/</span>
    ├─ <span class="tree-em">theme.json</span>      <span class="tree-file"># settings and update source</span>
    ├─ <span class="tree-em">index.html</span>      <span class="tree-file"># home</span>
@@ -278,13 +284,13 @@
    ├─ <span class="tree-em">nav.html</span>        <span class="tree-file"># navigation</span>
    ├─ <span class="tree-em">links.html</span>      <span class="tree-file"># links</span>
    └─ <span class="tree-em">assets/</span>         <span class="tree-file"># styles, scripts and fonts</span></pre>
-          <figure class="shot themes-shot">
+          <figure data-reveal class="shot themes-shot">
             <div class="shot-frame"><img src="../assets/img/admin-themes.webp" width="1440" height="900" alt="Admin theme page showing active Mote Folio, online update and delete protection." loading="lazy" decoding="async"></div>
             <figcaption><strong>Admin · Themes</strong><span>Activate, update and delete protection</span></figcaption>
           </figure>
         </div>
 
-        <ul class="feature-list" role="list">
+        <ul class="feature-list" role="list" data-reveal>
           <li><span class="num">01</span><strong>Separate directory</strong><span>Lookup order: <code>MOTE_THEMES_DIR</code>, writable <code>themes/</code> next to the binary, then <code>themes/</code> in the data directory; startup can seed from <code>MOTE_THEMES_SEED_DIR</code>, <code>themes-seed/</code> or sibling <code>themes/</code>.</span></li>
           <li><span class="num">02</span><strong>Install and update</strong><span>Setup and admin install the official theme pinned to the build in one click or accept a zip upload; complete bundles, images and the install script seed on first start without overwriting existing themes; newer versions are flagged only on the matching card and update from <code>theme.json</code> after confirmation while keeping settings.</span></li>
           <li><span class="num">03</span><strong>No theme installed</strong><span>Public pages return 503 with localized instructions to open Admin → System → Themes and install the official theme or upload a package. Skipping the setup theme step leads to Admin → Themes to finish, and the admin always stays usable.</span></li>
@@ -295,7 +301,7 @@
 
     <section class="section" id="admin">
       <div class="wrap">
-        <header class="section-head">
+        <header class="section-head" data-reveal>
           <div>
             <p class="kicker">04 / Admin</p>
             <h2>Writing and running the site,<br>in <em>one admin.</em></h2>
@@ -303,7 +309,7 @@
           <p class="section-lead">Native HTML, CSS and JavaScript, with no front-end build. Posts, pages, moments, media, comments, subscriptions and settings live in one place; modules can be switched on or off.</p>
         </header>
 
-        <div class="admin-tabs" data-tabs>
+        <div class="admin-tabs" data-tabs data-reveal>
           <div role="tablist" aria-label="Admin screens">
             <button class="tab" type="button" role="tab" id="tab-admin-dashboard" aria-controls="panel-admin-dashboard" aria-selected="true" tabindex="0">Dashboard</button>
             <button class="tab" type="button" role="tab" id="tab-admin-editor" aria-controls="panel-admin-editor" aria-selected="false" tabindex="-1">Markdown editor</button>
@@ -355,7 +361,7 @@
 
     <section class="section" id="security">
       <div class="wrap">
-        <header class="section-head">
+        <header class="section-head" data-reveal>
           <div>
             <p class="kicker">05 / Security &amp; Upgrade</p>
             <h2>Security boundaries,<br>enforced in <em>code and tests.</em></h2>
@@ -364,7 +370,7 @@
         </header>
 
         <div class="security-grid">
-          <article class="sec-card">
+          <article class="sec-card" data-reveal>
             <h3>Accounts &amp; sessions<span>Identity</span></h3>
             <ul>
               <li><span><strong>Single-use MFA:</strong> challenges, recovery codes and TOTP cannot be replayed or raced, and sensitive TOTP actions are rate-limited.</span></li>
@@ -372,7 +378,7 @@
               <li><span><strong>Sessions and entry points:</strong> narrower session cookie paths, tighter API key fallback and completed validation for passkeys and challenges.</span></li>
             </ul>
           </article>
-          <article class="sec-card">
+          <article class="sec-card" data-reveal>
             <h3>Outbound &amp; integrations<span>SSRF / credentials</span></h3>
             <ul>
               <li><span><strong>Shared outbound guard:</strong> <code>internal/safehttp</code> blocks cloud metadata and link-local addresses, and re-checks every redirect.</span></li>
@@ -380,7 +386,7 @@
               <li><span><strong>One client everywhere:</strong> probes, monitoring, analytics proxy, webhooks, IndexNow, favicons and notifications all use the guarded client.</span></li>
             </ul>
           </article>
-          <article class="sec-card">
+          <article class="sec-card" data-reveal>
             <h3>Content &amp; subscriptions<span>Data and concurrency</span></h3>
             <ul>
               <li><span><strong>Encrypted posts:</strong> no longer exposed through RSS, IndexNow or summaries.</span></li>
@@ -388,7 +394,7 @@
               <li><span><strong>Newsletter:</strong> validates unsubscribe tokens, deduplicates concurrent sends, stops delivery after unsubscribe and sanitises sensitive fields in notification templates.</span></li>
             </ul>
           </article>
-          <article class="sec-card">
+          <article class="sec-card" data-reveal>
             <h3>Files &amp; media<span>Uploads / import-export</span></h3>
             <ul>
               <li><span><strong>Verify real types:</strong> media uploads are checked by MIME, AVIF headers are inspected, and responses send <code>X-Content-Type-Options: nosniff</code>.</span></li>
@@ -398,7 +404,7 @@
           </article>
         </div>
 
-        <div class="upgrade-card">
+        <div class="upgrade-card" data-reveal>
           <div>
             <p class="kicker">Before upgrading</p>
             <h3>Upgrading from 1.1.x to 1.1.2</h3>
@@ -416,7 +422,7 @@
 
     <section class="section" id="deploy">
       <div class="wrap">
-        <header class="section-head">
+        <header class="section-head" data-reveal>
           <div>
             <p class="kicker">06 / Deploy</p>
             <h2>Pick a path.<br><em>Run Mote.</em></h2>
@@ -424,7 +430,7 @@
           <p class="section-lead">Container, one-line Linux install or a complete platform bundle (binary + paired official theme). Complete bundles, images and the install script seed the paired theme on first start; setup skips the theme step when one exists. With a bare binary, install the paired official theme or upload a zip in setup, or skip and finish from Admin → Themes while public pages return 503.</p>
         </header>
 
-        <div class="deploy-tabs" data-tabs>
+        <div class="deploy-tabs" data-tabs data-reveal>
           <div role="tablist" aria-label="Deployment options">
             <button class="tab" type="button" role="tab" id="tab-deploy-docker" aria-controls="panel-deploy-docker" aria-selected="true" tabindex="0">Docker</button>
             <button class="tab" type="button" role="tab" id="tab-deploy-linux" aria-controls="panel-deploy-linux" aria-selected="false" tabindex="-1">Linux install</button>
@@ -499,7 +505,7 @@ cd mote-&lt;version&gt;-linux-amd64-bundle
           </div>
         </div>
 
-        <div class="help-grid">
+        <div class="help-grid" data-reveal>
           <div class="help-item"><h3>Deployment &amp; upgrades</h3><p>Reverse proxy, HTTPS, trusted proxies, backup and restore.</p><div class="help-links"><a href="../docs/deployment/">Deployment guide</a></div></div>
           <div class="help-item"><h3>Configuration &amp; themes</h3><p>Environment variables, site settings, template placeholders and theme development.</p><div class="help-links"><a href="../docs/configuration/">Configuration</a><a href="../docs/theme-development/">Theme development</a></div></div>
           <div class="help-item"><h3>Troubleshooting</h3><p>Setup, theme 503, upgrade migrations and common errors.</p><div class="help-links"><a href="../docs/faq/">FAQ</a><a href="../docs/api/">API docs</a></div></div>
@@ -509,7 +515,7 @@ cd mote-&lt;version&gt;-linux-amd64-bundle
 
     <section class="section" id="app">
       <div class="wrap">
-        <div class="app-band">
+        <div class="app-band" data-reveal>
           <div class="app-copy">
             <p class="kicker">07 / Admin app · 0.3.7 Beta</p>
             <h2>Publish from anywhere.</h2>
@@ -531,7 +537,7 @@ cd mote-&lt;version&gt;-linux-amd64-bundle
 
     <section class="section" id="repo">
       <div class="wrap">
-        <div class="repo-card">
+        <div class="repo-card" data-reveal>
           <div>
             <h2>Source code, changelog and releases.</h2>
             <p>Mote is open source under MITNC-1.0. Releases include complete cross-platform bundles, standalone binaries, the official theme package and image notes.</p>
@@ -551,7 +557,7 @@ cd mote-&lt;version&gt;-linux-amd64-bundle
     </section>
 
     <section class="cta">
-      <div class="wrap cta-grid">
+      <div class="wrap cta-grid" data-reveal>
         <h2>Put your content back on <em>your own server.</em></h2>
         <div>
           <p>One binary, one theme directory, one setup wizard. Mote does not choose your interface or take custody of your data.</p>

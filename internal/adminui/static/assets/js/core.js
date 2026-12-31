@@ -116,6 +116,16 @@ export async function apiData(path, opts) {
 /* ------------------------------------------------------------------ */
 
 let uidCounter = 0;
+
+export function prefersReducedMotion() {
+  return typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+export function motionBehavior(fallback = 'smooth') {
+  return prefersReducedMotion() ? 'auto' : fallback;
+}
+
 export function uid(prefix = 'el') {
   uidCounter += 1;
   return `${prefix}-${uidCounter}`;
@@ -659,14 +669,31 @@ export function toast(message, type = 'info', timeout = 4200) {
     }, svgIcon('x')));
   region.append(el);
 
-  let timer = setTimeout(dismiss, timeout);
-  el.addEventListener('mouseenter', () => clearTimeout(timer));
-  el.addEventListener('mouseleave', () => { timer = setTimeout(dismiss, 1500); });
+  let timer = 0;
+  let dismissed = false;
+  const schedule = (delay) => {
+    window.clearTimeout(timer);
+    timer = window.setTimeout(dismiss, delay);
+  };
+  const pause = () => window.clearTimeout(timer);
+  schedule(timeout);
+  el.addEventListener('mouseenter', pause);
+  el.addEventListener('mouseleave', () => { if (!dismissed) schedule(1500); });
+  el.addEventListener('focusin', pause);
+  el.addEventListener('focusout', () => { if (!dismissed) schedule(1500); });
 
   function dismiss() {
-    clearTimeout(timer);
+    if (dismissed) return;
+    dismissed = true;
+    window.clearTimeout(timer);
+    const remove = () => el.remove();
+    if (prefersReducedMotion()) {
+      remove();
+      return;
+    }
     el.classList.add('toast-out');
-    setTimeout(() => el.remove(), 180);
+    el.addEventListener('animationend', remove, { once: true });
+    window.setTimeout(remove, 260);
   }
   return dismiss;
 }
@@ -679,7 +706,7 @@ export function openModal({
   onClose = null,
   closeOnBackdrop = true,
 } = {}) {
-  if (state.activeModal) state.activeModal.close();
+  if (state.activeModal) state.activeModal.close({ immediate: true });
 
   const root = document.getElementById('modal-root');
   if (!root) throw new Error('缺少 modal-root 容器');
@@ -720,17 +747,31 @@ export function openModal({
   document.body.classList.add('modal-open');
 
   let closed = false;
-  const close = () => {
+  let cleanupTimer = 0;
+  const cleanup = () => {
+    if (cleanupTimer) {
+      window.clearTimeout(cleanupTimer);
+      cleanupTimer = 0;
+    }
+    if (root.contains(backdrop)) root.replaceChildren();
+    if (!state.activeModal) document.body.classList.remove('modal-open');
+  };
+  const close = (options = {}) => {
     if (closed) return;
     closed = true;
     document.removeEventListener('keydown', onKeyDown, true);
-    if (root.contains(backdrop)) root.replaceChildren();
-    document.body.classList.remove('modal-open');
     if (state.activeModal && state.activeModal.close === close) state.activeModal = null;
     if (previous && typeof previous.focus === 'function') {
       try { previous.focus({ preventScroll: true }); } catch { /* ignore */ }
     }
     if (typeof onClose === 'function') onClose();
+    if ((options && options.immediate) || prefersReducedMotion()) {
+      cleanup();
+      return;
+    }
+    backdrop.classList.add('is-closing');
+    backdrop.addEventListener('animationend', cleanup, { once: true });
+    cleanupTimer = window.setTimeout(cleanup, 280);
   };
 
   const focusableSelector = 'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -840,7 +881,7 @@ export function formModal({
   const showError = (message) => {
     errorBox.textContent = message || '操作失败，请稍后重试。';
     errorBox.hidden = false;
-    errorBox.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    errorBox.scrollIntoView({ block: 'nearest', behavior: motionBehavior() });
   };
 
   const modal = openModal({

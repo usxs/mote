@@ -3,7 +3,7 @@
 import {
   api, h, svgIcon, button, linkButton, field, setFieldStatus, checkboxField,
   toast, confirmDialog, formatBytes, setButtonBusy, flashButtonSuccess, textInput,
-  collapsibleList,
+  collapsibleList, motionBehavior,
 } from './core.js?v=1.1.2';
 
 const POLL_INTERVAL = 2000;
@@ -217,7 +217,7 @@ export function autoBackupPanel({ demo = false } = {}) {
   function showFormError(message) {
     errorBox.textContent = message || '';
     errorBox.hidden = !message;
-    if (message) errorBox.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    if (message) errorBox.scrollIntoView({ behavior: motionBehavior(), block: 'center' });
   }
 
   function updateFrequencyFields() {

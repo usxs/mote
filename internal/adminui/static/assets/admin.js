@@ -5,7 +5,7 @@ import {
   setFieldError, toast, confirmDialog, emptyState, errorState, loadingState,
   formatNumber, formatDateTime, formatRelative, safeHref, isHttpUrl,
   setButtonBusy, statusBadge, initialOf, passkeySupported, passkeyErrorMessage,
-  getPasskeyAssertion, credentialToJSON,
+  getPasskeyAssertion, credentialToJSON, motionBehavior, prefersReducedMotion,
 } from './js/core.js?v=1.1.2';
 import { contentRoutes } from './js/content.js?v=1.1.2';
 import { navRoutes } from './js/nav.js?v=1.1.2';
@@ -695,7 +695,7 @@ function renderSetupWizard(status, active) {
   function setError(message) {
     errorBox.textContent = message || '';
     errorBox.hidden = !message;
-    if (message) errorBox.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    if (message) errorBox.scrollIntoView({ behavior: motionBehavior(), block: 'center' });
   }
 
   function handleError(err) {
@@ -1256,8 +1256,41 @@ function visibleNavSections() {
 
 let shell = null;
 let routeToken = 0;
+let scrimHideCleanup = null;
+
+function cancelScrimHide() {
+  if (scrimHideCleanup) {
+    scrimHideCleanup();
+    scrimHideCleanup = null;
+  }
+}
+
+function hideScrimAfterClose() {
+  cancelScrimHide();
+  if (!shell) return;
+  const scrim = shell.scrim;
+  scrim.setAttribute('aria-hidden', 'true');
+  if (prefersReducedMotion()) {
+    scrim.hidden = true;
+    return;
+  }
+  const finish = () => {
+    cancelScrimHide();
+    if (shell && !shell.shellEl.classList.contains('nav-open')) shell.scrim.hidden = true;
+  };
+  const onEnd = (event) => {
+    if (event.target === scrim && event.propertyName === 'opacity') finish();
+  };
+  scrim.addEventListener('transitionend', onEnd);
+  const timer = window.setTimeout(finish, 320);
+  scrimHideCleanup = () => {
+    scrim.removeEventListener('transitionend', onEnd);
+    window.clearTimeout(timer);
+  };
+}
 
 function renderShell() {
+  cancelScrimHide();
   if (!state.me) {
     renderLogin();
     return;
@@ -1294,7 +1327,7 @@ function renderShell() {
         onClick: logout,
       })));
 
-  const scrim = h('div', { class: 'sidebar-scrim', hidden: true });
+  const scrim = h('div', { class: 'sidebar-scrim', hidden: true, 'aria-hidden': 'true' });
   const menuBtn = h('button', {
     type: 'button',
     class: 'icon-btn menu-btn',
@@ -1331,6 +1364,9 @@ function renderShell() {
     if (event.key === 'Escape') toggleDrawer(false);
   });
   scrim.addEventListener('click', () => toggleDrawer(false));
+  sidebar.addEventListener('click', (event) => {
+    if (event.target.closest('.nav-link')) closeDrawer();
+  });
   document.addEventListener('keydown', onShellKeydown);
 
   renderRoute();
@@ -1345,8 +1381,14 @@ function onShellKeydown(event) {
 
 function toggleDrawer(open) {
   if (!shell) return;
+  cancelScrimHide();
   shell.shellEl.classList.toggle('nav-open', open);
-  shell.scrim.hidden = !open;
+  if (open) {
+    shell.scrim.hidden = false;
+    shell.scrim.setAttribute('aria-hidden', 'false');
+  } else {
+    hideScrimAfterClose();
+  }
   shell.menuBtn.setAttribute('aria-expanded', String(open));
   shell.menuBtn.setAttribute('aria-label', open ? '关闭导航菜单' : '打开导航菜单');
   if (open) {
@@ -1357,8 +1399,9 @@ function toggleDrawer(open) {
 
 function closeDrawer() {
   if (!shell) return;
+  cancelScrimHide();
   shell.shellEl.classList.remove('nav-open');
-  shell.scrim.hidden = true;
+  hideScrimAfterClose();
   shell.menuBtn.setAttribute('aria-expanded', 'false');
   shell.menuBtn.setAttribute('aria-label', '打开导航菜单');
 }
@@ -1521,7 +1564,7 @@ function statsGrid(stats) {
     h('span', { class: 'stat-icon' }, svgIcon(def.icon)),
     h('span', { class: 'stat-value' }, formatNumber(value)),
     h('span', { class: 'stat-label' }, def.label),
-    highlight ? h('span', { class: 'stat-hint' }, '需要处理') : null);
+    highlight ? h('span', { class: 'stat-alert-dot', role: 'status', 'aria-label': '需要处理' }) : null);
   }));
 }
 
