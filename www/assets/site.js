@@ -9,35 +9,70 @@
   var root = document.documentElement;
   var themeToggle = document.querySelector('[data-theme-toggle]');
   var darkQuery = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+  var isEnglish = (root.lang || '').toLowerCase().indexOf('en') === 0;
+  var themeLabels = isEnglish
+    ? { auto: 'Auto', light: 'Light', dark: 'Dark', system: 'follows system', currently: 'currently', next: 'click to switch' }
+    : { auto: '自动', light: '亮色', dark: '暗色', system: '跟随系统', currently: '当前', next: '点击切换' };
 
-  function storedTheme() {
+  function validMode(value) {
+    return value === 'auto' || value === 'light' || value === 'dark';
+  }
+
+  function storedMode() {
     try {
       var value = localStorage.getItem('mote.theme');
-      return value === 'dark' || value === 'light' ? value : null;
+      return validMode(value) ? value : 'auto';
     } catch (error) {
-      return null;
+      return 'auto';
     }
   }
 
-  function syncTheme(theme) {
-    if (themeToggle) themeToggle.setAttribute('aria-pressed', String(theme === 'dark'));
+  function systemTheme() {
+    return darkQuery && darkQuery.matches ? 'dark' : 'light';
+  }
+
+  function resolvedTheme(mode) {
+    return mode === 'auto' ? systemTheme() : mode;
+  }
+
+  function nextMode(mode) {
+    var system = systemTheme();
+    if (mode === 'auto') return system === 'dark' ? 'light' : 'dark';
+    if (mode !== system) return system;
+    return 'auto';
+  }
+
+  function syncTheme(mode, theme) {
+    if (themeToggle) {
+      var label = isEnglish
+        ? 'Theme: ' + themeLabels[mode] + (mode === 'auto' ? ' (' + themeLabels.system + ', ' + themeLabels.currently + ' ' + themeLabels[theme] + ')' : '') + ' · ' + themeLabels.next
+        : '主题：' + themeLabels[mode] + (mode === 'auto' ? '（' + themeLabels.system + '，' + themeLabels.currently + themeLabels[theme] + '）' : '') + ' · ' + themeLabels.next;
+      themeToggle.setAttribute('aria-label', label);
+      themeToggle.setAttribute('title', label);
+      themeToggle.removeAttribute('aria-pressed');
+    }
     var color = theme === 'dark' ? '#131310' : '#f6f1e7';
     all('meta[name="theme-color"]').forEach(function (meta) {
       meta.setAttribute('content', color);
     });
   }
 
-  function applyTheme(theme) {
+  var currentMode = storedMode();
+
+  function applyTheme(mode) {
+    currentMode = validMode(mode) ? mode : 'auto';
+    var theme = resolvedTheme(currentMode);
     root.dataset.theme = theme;
-    syncTheme(theme);
+    root.dataset.themeMode = currentMode;
+    syncTheme(currentMode, theme);
   }
 
-  applyTheme(storedTheme() || (darkQuery && darkQuery.matches ? 'dark' : 'light'));
+  applyTheme(currentMode);
 
   document.addEventListener('click', function (event) {
     var toggle = event.target.closest('[data-theme-toggle]');
     if (!toggle) return;
-    var next = root.dataset.theme === 'dark' ? 'light' : 'dark';
+    var next = nextMode(currentMode);
     try {
       localStorage.setItem('mote.theme', next);
     } catch (error) {
@@ -47,8 +82,8 @@
   });
 
   if (darkQuery) {
-    var onSchemeChange = function (event) {
-      if (!storedTheme()) applyTheme(event.matches ? 'dark' : 'light');
+    var onSchemeChange = function () {
+      if (currentMode === 'auto') applyTheme('auto');
     };
     if (darkQuery.addEventListener) darkQuery.addEventListener('change', onSchemeChange);
     else if (darkQuery.addListener) darkQuery.addListener(onSchemeChange);
@@ -56,7 +91,7 @@
 
   window.addEventListener('storage', function (event) {
     if (event.key !== 'mote.theme') return;
-    applyTheme(event.newValue === 'dark' ? 'dark' : event.newValue === 'light' ? 'light' : darkQuery && darkQuery.matches ? 'dark' : 'light');
+    applyTheme(validMode(event.newValue) ? event.newValue : 'auto');
   });
 
   /* Mobile menu ---------------------------------------------------------- */

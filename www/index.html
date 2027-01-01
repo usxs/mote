@@ -23,13 +23,14 @@
   <meta name="twitter:image" content="https://www.mote.blog/og.png">
   <script>
     (function () {
-      var theme;
+      var mode = 'auto', theme;
       try {
         var saved = localStorage.getItem('mote.theme');
-        if (saved === 'light' || saved === 'dark') theme = saved;
+        if (saved === 'auto' || saved === 'light' || saved === 'dark') mode = saved;
       } catch (e) {}
-      if (!theme) theme = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+      theme = mode === 'auto' ? (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : mode;
       document.documentElement.setAttribute('data-theme', theme);
+      document.documentElement.setAttribute('data-theme-mode', mode);
       var meta = document.querySelector('meta[name="theme-color"]');
       if (meta) meta.setAttribute('content', theme === 'dark' ? '#131310' : '#f6f1e7');
       if ('IntersectionObserver' in window && !(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)) {
@@ -48,8 +49,8 @@
   <link rel="preload" as="font" href="assets/mote/fonts/files/SmileySans-Oblique.ttf.woff2" type="font/woff2" crossorigin>
   <link rel="preconnect" href="https://api.github.com" crossorigin>
   <link rel="stylesheet" href="assets/mote/fonts/fonts.css?v=1.1.3">
-  <link rel="stylesheet" href="assets/site.css?v=8">
-  <script src="assets/site.js?v=4" defer></script>
+  <link rel="stylesheet" href="assets/site.css?v=12">
+  <script src="assets/site.js?v=5" defer></script>
   <script type="application/ld+json">
     {
       "@context": "https://schema.org",
@@ -90,7 +91,8 @@
 
       <div class="top-actions">
         <a class="lang-link" href="./en/" hreflang="en" lang="en" aria-label="Switch to English">EN</a>
-        <button class="theme-toggle" type="button" data-theme-toggle aria-label="深色模式" aria-pressed="false">
+        <button class="theme-toggle" type="button" data-theme-toggle aria-label="主题：自动（跟随系统）· 点击切换">
+          <svg class="icon-auto" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>
           <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A8.5 8.5 0 1 1 11.2 3a6.5 6.5 0 0 0 9.8 9.8Z"/></svg>
           <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
         </button>
@@ -125,7 +127,7 @@
       <div class="wrap hero-grid">
         <div class="hero-copy">
           <p class="eyebrow"><span class="dot"></span><strong>Mote 1.1.3</strong><span class="sep">/</span><span>2026-12-31</span><span class="sep">/</span><span>自托管内容系统</span></p>
-          <h1>内容是你的，<br><em>界面也可以是。</em></h1>
+          <h1><span class="phrase">内容是你的，</span><em class="phrase">界面也可以是。</em></h1>
           <p class="hero-lede">Mote 1.1.3 带来一轮完整的视觉与交互刷新：后台与官网统一为更克制的 Apple 风格浅色 / 深色语言，卡片、表格与控件采用连续曲率圆角，动效更柔和并支持减弱动态效果。文章、瞬间、导航、评论与订阅仍在一个后台，数据留在自己的服务器。</p>
           <div class="hero-actions">
             <a class="btn btn-primary" href="#deploy">部署 Mote
@@ -169,7 +171,7 @@
         <header class="section-head" data-reveal>
           <div>
             <p class="kicker">01 / Release 1.1.3</p>
-            <h2>视觉与动效，<br>统一成<em>一种语言。</em></h2>
+            <h2><span class="phrase">视觉与动效，</span><span class="phrase">统一成<em>一种语言。</em></span></h2>
           </div>
           <p class="section-lead">1.1.3 刷新后台与官网的界面：更清晰的层次、自适应的浅色 / 深色配色、连续曲率圆角与克制动效；配套的 Mote Folio 1.0.6 同步带来主题视觉更新，后台与主题设置保持兼容。</p>
         </header>
@@ -219,7 +221,7 @@
         <header class="section-head" data-reveal>
           <div>
             <p class="kicker">02 / Theme &amp; Surface</p>
-            <h2>一套主题，<br>覆盖整个<em>站点。</em></h2>
+            <h2><span class="phrase">一套主题，</span><span class="phrase">覆盖整个<em>站点。</em></span></h2>
           </div>
           <p class="section-lead">官方主题 <strong>Mote Folio</strong> 独立维护：暖纸底色、衬线正文、克制的强调色。下面都是演示站实拍。</p>
         </header>
@@ -269,7 +271,7 @@
         <header class="section-head" data-reveal>
           <div>
             <p class="kicker">03 / Themes</p>
-            <h2>主题是目录，<em>不是补丁。</em></h2>
+            <h2><span class="phrase">主题是目录，</span><span class="phrase"><em>不是补丁。</em></span></h2>
           </div>
           <p class="section-lead">主题是一组静态模板和资源，放进主题目录就能被 Mote 发现。不用改后端，也不用把默认主题塞进二进制。</p>
         </header>
@@ -304,7 +306,7 @@
         <header class="section-head" data-reveal>
           <div>
             <p class="kicker">04 / Admin</p>
-            <h2>写作与运营，<br>都在<em>一个后台。</em></h2>
+            <h2><span class="phrase">写作与运营，</span><span class="phrase">都在<em>一个后台。</em></span></h2>
           </div>
           <p class="section-lead">原生 HTML、CSS 与 JavaScript，不需要前端构建。文章、页面、瞬间、媒体、评论、订阅与系统设置集中管理，模块可按需启停。</p>
         </header>
@@ -364,7 +366,7 @@
         <header class="section-head" data-reveal>
           <div>
             <p class="kicker">05 / Security &amp; Upgrade</p>
-            <h2>安全边界，<br>落在<em>代码与测试里。</em></h2>
+            <h2><span class="phrase">安全边界，</span><span class="phrase">落在<em>代码与测试里。</em></span></h2>
           </div>
           <p class="section-lead">1.1 完成了一轮完整的安全审计：修复 2 个 High、18 个 Medium 和若干 Low 问题，并为关键路径补上回归测试；这些边界在 1.1.3 中继续生效。</p>
         </header>
@@ -425,7 +427,7 @@
         <header class="section-head" data-reveal>
           <div>
             <p class="kicker">06 / Deploy</p>
-            <h2>选一种方式，<br><em>把 Mote 跑起来。</em></h2>
+            <h2><span class="phrase">选一种方式，</span><span class="phrase"><em>把 Mote 跑起来。</em></span></h2>
           </div>
           <p class="section-lead">容器、Linux 一键安装或平台完整包（二进制 + 同期官方主题）。首次启动访问 <code>/setup</code>，按向导填写站点、数据库、管理员与主题信息（完整包、镜像和安装脚本已随附官方主题并自动播种，向导会自动跳过；裸二进制没有主题时可一键安装与当前构建配套的官方主题或上传主题包，也可暂跳过并在后台主题管理继续安装）。</p>
         </header>
@@ -518,7 +520,7 @@ cd mote-&lt;version&gt;-linux-amd64-bundle
         <div class="app-band" data-reveal>
           <div class="app-copy">
             <p class="kicker">07 / 管理端 App · 0.3.7 Beta</p>
-            <h2>离开电脑，也能发布。</h2>
+            <h2><span class="phrase">离开电脑，</span><span class="phrase">也能发布。</span></h2>
             <p>原生客户端连接同一个 Mote 站点：查看文章、发布瞬间、上传图片、管理媒体。</p>
             <p class="app-meta"><span>iPhone · iOS 17+</span><span>Android · 8.0+</span><span>Beta</span></p>
             <div class="app-actions">
@@ -558,7 +560,7 @@ cd mote-&lt;version&gt;-linux-amd64-bundle
 
     <section class="cta">
       <div class="wrap cta-grid" data-reveal>
-        <h2>把内容放回<em>自己的服务器。</em></h2>
+        <h2><span class="phrase">把内容放回</span><span class="phrase"><em>自己的服务器。</em></span></h2>
         <div>
           <p>一个二进制、一个主题目录、一个初始化向导。Mote 不替你决定界面，也不接管数据。</p>
           <div class="cta-actions">

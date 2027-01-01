@@ -9,22 +9,35 @@
   <meta name="theme-color" content="#f6f1e7">
   <script>
     (function () {
-      var theme;
+      var mode = 'auto', theme;
       try {
         var saved = localStorage.getItem('mote.theme');
-        if (saved === 'light' || saved === 'dark') theme = saved;
+        if (saved === 'auto' || saved === 'light' || saved === 'dark') mode = saved;
       } catch (e) {}
-      if (!theme) theme = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+      theme = mode === 'auto' ? (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : mode;
       document.documentElement.setAttribute('data-theme', theme);
+      document.documentElement.setAttribute('data-theme-mode', mode);
       var meta = document.querySelector('meta[name="theme-color"]');
       if (meta) meta.setAttribute('content', theme === 'dark' ? '#131310' : '#f6f1e7');
+      if (window.matchMedia) {
+        var darkQuery = window.matchMedia('(prefers-color-scheme: dark)');
+        var onSchemeChange = function (event) {
+          if (document.documentElement.getAttribute('data-theme-mode') !== 'auto') return;
+          var next = event.matches ? 'dark' : 'light';
+          document.documentElement.setAttribute('data-theme', next);
+          var colorMeta = document.querySelector('meta[name="theme-color"]');
+          if (colorMeta) colorMeta.setAttribute('content', next === 'dark' ? '#131310' : '#f6f1e7');
+        };
+        if (darkQuery.addEventListener) darkQuery.addEventListener('change', onSchemeChange);
+        else if (darkQuery.addListener) darkQuery.addListener(onSchemeChange);
+      }
     })();
   </script>
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
   <link rel="alternate icon" href="favicon-32.png" type="image/png">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
   <link rel="stylesheet" href="/assets/mote/fonts/fonts.css?v=1.1.3">
-  <link rel="stylesheet" href="/assets/site.css?v=8">
+  <link rel="stylesheet" href="/assets/site.css?v=12">
   <style>
     .not-found { display: grid; min-height: 100vh; place-items: center; padding: 64px 20px; text-align: center; }
     .not-found-inner { max-width: 560px; }

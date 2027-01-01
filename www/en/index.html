@@ -23,13 +23,14 @@
   <meta name="twitter:image" content="https://www.mote.blog/og.png">
   <script>
     (function () {
-      var theme;
+      var mode = 'auto', theme;
       try {
         var saved = localStorage.getItem('mote.theme');
-        if (saved === 'light' || saved === 'dark') theme = saved;
+        if (saved === 'auto' || saved === 'light' || saved === 'dark') mode = saved;
       } catch (e) {}
-      if (!theme) theme = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+      theme = mode === 'auto' ? (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : mode;
       document.documentElement.setAttribute('data-theme', theme);
+      document.documentElement.setAttribute('data-theme-mode', mode);
       var meta = document.querySelector('meta[name="theme-color"]');
       if (meta) meta.setAttribute('content', theme === 'dark' ? '#131310' : '#f6f1e7');
       if ('IntersectionObserver' in window && !(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)) {
@@ -48,8 +49,8 @@
   <link rel="preload" as="font" href="../assets/mote/fonts/files/SmileySans-Oblique.ttf.woff2" type="font/woff2" crossorigin>
   <link rel="preconnect" href="https://api.github.com" crossorigin>
   <link rel="stylesheet" href="../assets/mote/fonts/fonts.css?v=1.1.3">
-  <link rel="stylesheet" href="../assets/site.css?v=8">
-  <script src="../assets/site.js?v=4" defer></script>
+  <link rel="stylesheet" href="../assets/site.css?v=12">
+  <script src="../assets/site.js?v=5" defer></script>
   <script type="application/ld+json">
     {
       "@context": "https://schema.org",
@@ -90,7 +91,8 @@
 
       <div class="top-actions">
         <a class="lang-link" href="../" hreflang="zh-Hans" lang="zh-CN" aria-label="切换到中文">中文</a>
-        <button class="theme-toggle" type="button" data-theme-toggle aria-label="Dark mode" aria-pressed="false">
+        <button class="theme-toggle" type="button" data-theme-toggle aria-label="Theme: Auto (follows system) · click to switch">
+          <svg class="icon-auto" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>
           <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A8.5 8.5 0 1 1 11.2 3a6.5 6.5 0 0 0 9.8 9.8Z"/></svg>
           <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
         </button>
@@ -125,7 +127,7 @@
       <div class="wrap hero-grid">
         <div class="hero-copy">
           <p class="eyebrow"><span class="dot"></span><strong>Mote 1.1.3</strong><span class="sep">/</span><span>2026-12-31</span><span class="sep">/</span><span>Self-hosted content system</span></p>
-          <h1>Your content.<br><em>Your interface, too.</em></h1>
+          <h1><span class="phrase">Your content.</span> <em class="phrase">Your interface, too.</em></h1>
           <p class="hero-lede">Mote 1.1.3 brings a complete visual and interaction refresh: the admin and website share a calmer Apple-inspired light/dark language, continuous squircle corners across cards, tables and controls, and gentler motion with reduced-motion support. Posts, moments, navigation, comments and subscriptions still live in one admin, with your data on your own server.</p>
           <div class="hero-actions">
             <a class="btn btn-primary" href="#deploy">Deploy Mote
@@ -169,7 +171,7 @@
         <header class="section-head" data-reveal>
           <div>
             <p class="kicker">01 / Release 1.1.3</p>
-            <h2>One visual language,<br>across every <em>surface.</em></h2>
+            <h2>One visual language, across every <em>surface.</em></h2>
           </div>
           <p class="section-lead">1.1.3 refreshes the admin and website with clearer hierarchy, adaptive light/dark colors, continuous squircle corners and restrained motion. The paired Mote Folio 1.0.6 brings the same visual update to the theme while keeping admin and theme settings compatible.</p>
         </header>
@@ -219,7 +221,7 @@
         <header class="section-head" data-reveal>
           <div>
             <p class="kicker">02 / Theme &amp; Surface</p>
-            <h2>One theme for<br>the <em>whole site.</em></h2>
+            <h2>One theme for the <em>whole site.</em></h2>
           </div>
           <p class="section-lead">The official <strong>Mote Folio</strong> theme is maintained separately: warm paper background, serif body text and restrained accent colour. Every image below is from the demo.</p>
         </header>
@@ -304,7 +306,7 @@
         <header class="section-head" data-reveal>
           <div>
             <p class="kicker">04 / Admin</p>
-            <h2>Writing and running the site,<br>in <em>one admin.</em></h2>
+            <h2>Writing and running the site, in <em>one admin.</em></h2>
           </div>
           <p class="section-lead">Native HTML, CSS and JavaScript, with no front-end build. Posts, pages, moments, media, comments, subscriptions and settings live in one place; modules can be switched on or off.</p>
         </header>
@@ -364,7 +366,7 @@
         <header class="section-head" data-reveal>
           <div>
             <p class="kicker">05 / Security &amp; Upgrade</p>
-            <h2>Security boundaries,<br>enforced in <em>code and tests.</em></h2>
+            <h2>Security boundaries, enforced in <em>code and tests.</em></h2>
           </div>
           <p class="section-lead">1.1 completed a full security audit — 2 High, 18 Medium and several Low findings fixed with regression tests; those boundaries remain in force in 1.1.3, and the new theme install path validates every package.</p>
         </header>
@@ -425,7 +427,7 @@
         <header class="section-head" data-reveal>
           <div>
             <p class="kicker">06 / Deploy</p>
-            <h2>Pick a path.<br><em>Run Mote.</em></h2>
+            <h2>Pick a path. <em>Run Mote.</em></h2>
           </div>
           <p class="section-lead">Container, one-line Linux install or a complete platform bundle (binary + paired official theme). Complete bundles, images and the install script seed the paired theme on first start; setup skips the theme step when one exists. With a bare binary, install the paired official theme or upload a zip in setup, or skip and finish from Admin → Themes while public pages return 503.</p>
         </header>
